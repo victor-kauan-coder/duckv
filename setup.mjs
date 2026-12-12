@@ -3,6 +3,7 @@
 // cada conta ao duckV e cria os atalhos. Pode ser executado de novo sem problema.
 //   node setup.mjs            instala ou atualiza
 //   node setup.mjs --remover  desfaz o que a instalacao configurou
+//   node setup.mjs --rapido   instala sem perguntas: as contas entram depois pelo celular
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,6 +15,7 @@ import { ROOT, ACCOUNTS_FILE, ensureConfig, loadAccounts, defaultAccounts, readJ
 import { WIN, MAC, lancador, criarAtalho, criarAtalhoApp, removerAtalhoApp, lancadorApp, ligarComSistema, ligaComSistema, removerAtalhos, removerAntigos } from './lib/atalhos.mjs';
 
 const remover = process.argv.includes('--remover');
+const rapido = !remover && process.argv.includes('--rapido');
 const fwd = (p) => p.replace(/\\/g, '/');
 const HOOK = path.join(ROOT, 'agent', 'hook.mjs');
 const STATUS = path.join(ROOT, 'agent', 'statusline.mjs');
@@ -194,8 +196,10 @@ if (!remover) {
 }
 
 // Perguntas S/N do assistente. Sem teclado (rodando por outro programa), a resposta e sempre nao.
-const rl = process.stdin.isTTY ? readline.createInterface({ input: process.stdin, output: process.stdout }) : null;
-async function pergunta(texto, padrao = true) {
+// Na instalacao rapida nada e perguntado: vale a resposta "noRapido" de cada pergunta.
+const rl = process.stdin.isTTY && !rapido ? readline.createInterface({ input: process.stdin, output: process.stdout }) : null;
+async function pergunta(texto, padrao = true, noRapido = padrao) {
+  if (rapido) return noRapido;
   if (!rl) return false;
   const r = (await rl.question(`${texto} ${padrao ? '(S/n)' : '(s/N)'} `)).trim().toLowerCase();
   return r ? r.startsWith('s') : padrao;
@@ -284,7 +288,7 @@ if (remover) {
         console.log(`${conta.nome}: ja entrou (${email}).`);
         continue;
       }
-      if (!(await pergunta(`\nEntrar agora na ${conta.nome}? O navegador abre para voce escolher a conta Claude.`))) continue;
+      if (!(await pergunta(`\nEntrar agora na ${conta.nome}? O navegador abre para voce escolher a conta Claude.`, true, false))) continue;
       const env = { ...process.env };
       if (!conta.padrao) env.CLAUDE_CONFIG_DIR = conta.dir;
       console.log('Se a pagina mostrar um codigo, copie e cole aqui.');
@@ -298,7 +302,7 @@ if (remover) {
     { shell: true, encoding: 'utf8' },
   ).stdout.trim() !== '';
   const temBrew = MAC && spawnSync('sh', ['-c', 'command -v brew'], { encoding: 'utf8' }).status === 0;
-  if (!temTailscale && (WIN || temBrew || !MAC) && (await pergunta('\nInstalar o Tailscale? Ele liga o celular a este computador de forma segura, de qualquer lugar.'))) {
+  if (!temTailscale && (WIN || temBrew || !MAC) && (await pergunta('\nInstalar o Tailscale? Ele liga o celular a este computador de forma segura, de qualquer lugar.', true, false))) {
     // Linux: script oficial do Tailscale (ele mesmo pede a senha do sudo).
     if (rodar(WIN ? 'winget install -e --id Tailscale.Tailscale' : MAC ? 'brew install --cask tailscale' : 'curl -fsSL https://tailscale.com/install.sh | sh')) {
       if (WIN) console.log('\nAbra o Tailscale (icone perto do relogio) e entre com uma conta.');
@@ -319,7 +323,7 @@ if (remover) {
   fs.writeFileSync(path.join(os.homedir(), '.duckv', 'instalacao.json'), JSON.stringify({ pasta: ROOT }, null, 2));
   // No Mac o duckV abre no navegador (o app com janela propria e so para Windows e Linux).
   if (MAC) console.log('\nNo Mac, o duckV abre no navegador: o atalho da Mesa liga o duckV e abre a tela dele. Na primeira vez, digite no Terminal os 4 numeros que o navegador mostrar.');
-  else if (await pergunta('\nInstalar o app do duckV com janela propria (contas, sessoes e terminal numa janela so)? O terminal continua funcionando.')) {
+  else if (await pergunta('\nInstalar o app do duckV com janela propria (contas, sessoes e terminal numa janela so)? O terminal continua funcionando.', true, false)) {
     if (rodar(`npm install --prefix "${path.join(ROOT, 'desktop')}" --no-fund --no-audit`)) console.log(criarAtalhoApp(ROOT));
     else console.log(`Nao consegui instalar o app agora. Ele se instala sozinho na primeira vez que voce abrir ${path.basename(lancadorApp(ROOT))}.`);
   }
@@ -338,7 +342,13 @@ Instalacao concluida.
 
 Contas que ficaram sem login podem entrar pelo proprio celular, no botao "Entrar nesta conta".
 `);
-  const abrir = await pergunta('Abrir o duckV agora?');
+  if (rapido) {
+    console.log('Instalacao rapida: as contas entram pelo celular ("Entrar nesta conta"); o login no computador fica para depois.');
+    if (!temTailscale) console.log(`Para usar fora de casa, instale o Tailscale: ${WIN || MAC ? 'https://tailscale.com/download' : 'curl -fsSL https://tailscale.com/install.sh | sh'}`);
+    if (!MAC) console.log(`App com janela propria: abra ${path.basename(lancadorApp(ROOT))} (ele se instala na primeira vez).\n`);
+  }
+  // Na instalacao rapida o duckV abre sozinho, mas so com um terminal para mostrar o codigo.
+  const abrir = await pergunta('Abrir o duckV agora?', true, Boolean(process.stdin.isTTY));
   rl?.close();
   if (abrir && WIN) spawnSync('start "duckV" "' + lancador(ROOT) + '"', { shell: true });
   // Nos outros sistemas o duckV liga nesta mesma janela de terminal.

@@ -21,5 +21,5 @@ set "PATH=%ProgramFiles%\nodejs;%APPDATA%\npm;%PATH%"
 :temNode
 echo Baixando as dependencias, isso leva um minuto...
 call npm install --omit=dev --no-fund --no-audit || (echo. & echo A instalacao das dependencias falhou. Confira a internet e tente de novo. & pause & exit /b 1)
-node setup.mjs
+node setup.mjs %*
 pause
