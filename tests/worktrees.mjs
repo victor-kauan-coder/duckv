@@ -129,7 +129,10 @@ if (!estado.host.available) {
   ok(sg.instances.every((id) => norm(estado.instances.find((i) => i.id === id).cwd) === norm(semGit)), 'as sessões abrem na própria pasta');
   const des = await pedir({ t: 'equipe', cwd: repo, texto: 'Sem cópias desta vez.', isolar: false });
   ok(des.t === 'ack' && des.isolamento?.isolado === false && git(repo, 'branch', '--list', 'duckv/*') === '', 'com isolar desligado, nenhuma cópia é criada');
-  for (const id of [...sg.instances, ...des.instances]) await pedir({ t: 'stop', instance: id });
+  const ultimas = [...sg.instances, ...des.instances];
+  for (const id of ultimas) await pedir({ t: 'stop', instance: id });
+  // desligar o servidor antes de elas fecharem deixaria os terminais orfaos, segurando a pasta
+  await ate(() => ultimas.every((id) => estado.instances.find((i) => i.id === id)?.status === 'ended'));
 }
 
 ws.close();

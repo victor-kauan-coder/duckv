@@ -91,6 +91,7 @@ const peloApp = typeof process.send === 'function';
 const hub = spawn(process.execPath, [path.join(ROOT, 'hub', 'server.mjs'), ...process.argv.slice(2)], { env, stdio: peloApp ? ['inherit', 'inherit', 'inherit', 'ipc'] : 'inherit' });
 if (peloApp) {
   process.on('message', (m) => hub.connected && hub.send(m));
+  hub.on('message', (m) => process.connected && process.send(m));
   process.on('disconnect', () => hub.kill());
 }
 hub.on('exit', (code) => process.exit(code ?? 0));

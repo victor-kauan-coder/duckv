@@ -25,6 +25,8 @@ object Hub {
     val estado = MutableStateFlow<Estado?>(null)
     val ligado = MutableStateFlow<Boolean?>(null)
     val pareado = MutableStateFlow(false)
+    /** Fotos da tela escolhidas para uma sessao (caminho no computador e url): a caixa de mensagem dela pega ao abrir. */
+    val fotosDaTela = HashMap<String, Pair<String, String>>()
     val conversa = MutableStateFlow<List<Msg>>(emptyList())
     val tela = MutableStateFlow<Tela?>(null)
     val opcoes = MutableStateFlow(OpcoesLocais())
@@ -167,11 +169,11 @@ object Hub {
     private val imagens = android.util.LruCache<String, android.graphics.Bitmap>(24)
 
     /** Baixa uma imagem da conversa (so celulares pareados conseguem). Chame fora da thread principal. */
-    /** GET num caminho do duckV com a chave deste celular (a tela de previa busca cada pedaco por aqui). Fora da thread principal. */
-    fun buscar(caminho: String): Response? {
+    /** GET num caminho do duckV com a chave deste celular (a tela de previa busca cada pedaco por aqui). [prazo] em segundos; 0 espera quanto for. Fora da thread principal. */
+    fun buscar(caminho: String, prazo: Long = 0): Response? {
         val b = base ?: return null
         // O cabecalho X-DuckV-Previa abre as rotas de previa, que um link no navegador nao alcanca.
-        return runCatching { cliente.newCall(Request.Builder().url(b + caminho).header("Cookie", "painel=$token").header("X-DuckV-Previa", "1").build()).execute() }.getOrNull()
+        return runCatching { cliente.newCall(Request.Builder().url(b + caminho).header("Cookie", "painel=$token").header("X-DuckV-Previa", "1").build()).apply { timeout().timeout(prazo, TimeUnit.SECONDS) }.execute() }.getOrNull()
     }
 
     fun imagem(id: String): android.graphics.Bitmap? {

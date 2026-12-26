@@ -53,6 +53,9 @@ data class Tarefa(val assunto: String, val status: String)
 data class Contexto(val pct: Double?, val entrada: Long, val tamanho: Long)
 data class PedidoLocal(val tool: String?, val texto: String)
 
+/** O turno do agente: quando comecou, quando acabou (null enquanto trabalha), acoes e tokens novos. */
+data class Turno(val em: Long, val fim: Long?, val acoes: Int, val tokens: Long)
+
 data class Sessao(
     val id: String,
     val conta: String,
@@ -92,6 +95,8 @@ data class Sessao(
     val equipe: Equipe? = null,
     /** Mensagens que esperam o turno do agente acabar ("Na fila"), so nas sessoes abertas pelo duckV. */
     val fila: List<NaFila> = emptyList(),
+    val atualizado: Long = 0,
+    val turno: Turno? = null,
 ) {
     val viva get() = status != "ended"
     val precisa get() = status == "waiting" || perms.isNotEmpty()
@@ -168,12 +173,25 @@ data class Estado(
     val retomaveis: List<Retomavel> = emptyList(),
     /** As automacoes agendadas, da proxima a rodar para a mais distante. */
     val automacoes: List<Automacao> = emptyList(),
+    /** A tela do computador: o que este celular pode fazer com ela e quem a esta usando. */
+    val computador: Computador? = null,
 ) {
     fun conta(id: String) = contas.find { it.id == id }
-        ?: Conta(id, id, 0xFFFF7A1A, Padroes(null, null, null, null), null, null, null, null, null)
+        ?: Conta(id, id, 0xFFD97757, Padroes(null, null, null, null), null, null, null, null, null)
     fun vivas(conta: String) = sessoes.filter { it.conta == conta && it.viva }
     fun agente(id: String?) = host.agentes.find { it.id == id } ?: host.agentes.find { it.id == "claude" } ?: CLAUDE_PADRAO
     fun agenteDa(conta: String) = agente(conta(conta).agente)
+}
+
+/** Uso da tela por um agente. [pedido] e o que ele espera de voce; [pausada] e voce no comando. */
+data class UsoTela(val sessao: String, val ate: Long, val pausada: Boolean, val pedido: String?, val fazendo: String?)
+
+/** Uma linha do registro do que foi feito na tela. */
+data class FeitoNaTela(val em: Long, val quem: String, val texto: String, val erro: Boolean)
+
+data class Computador(val ok: Boolean, val motivo: String?, val celular: String, val uso: UsoTela?, val registro: List<FeitoNaTela>) {
+    val podeVer get() = ok && (celular == "ver" || celular == "controlar")
+    val podeMexer get() = ok && celular == "controlar"
 }
 
 /** Quem esta logado no GitHub do computador e, durante o login, o codigo de dispositivo. */
@@ -206,7 +224,7 @@ private inline fun <T> JSONArray?.mapa(f: (JSONObject) -> T): List<T> =
 fun corDe(hex: String?): Long = try {
     0xFF000000 or hex!!.removePrefix("#").toLong(16)
 } catch (_: Exception) {
-    0xFFFF7A1A
+    0xFFD97757
 }
 
 private fun uso(o: JSONObject?) = o?.let { Uso(it.d("pct"), it.l("resetsAt"), it.optBoolean("fresh")) }
@@ -277,6 +295,8 @@ fun lerEstado(m: JSONObject): Estado {
                 q.s("id")?.takeIf { it.isNotEmpty() }?.let { Equipe(it, q.optInt("ordem"), q.optInt("total"), q.s("branch"), q.optBoolean("isolado"), q.s("motivo"), q.s("principal")) }
             },
             fila = i.optJSONArray("fila").mapa { NaFila(it.optString("id"), it.optString("texto")) },
+            atualizado = i.optLong("updatedAt"),
+            turno = i.optJSONObject("turno")?.let { Turno(it.optLong("em"), it.l("fim"), it.optInt("acoes"), it.optLong("tokens")) },
         )
     }
     val h = m.optJSONObject("host") ?: JSONObject()
@@ -322,6 +342,13 @@ fun lerEstado(m: JSONObject): Estado {
         } ?: GithubEstado(),
         app = lerVersaoApp(m.optJSONObject("app")),
         automacoes = m.optJSONArray("automacoes").mapa(::lerAutomacao),
+        computador = m.optJSONObject("tela")?.let { t ->
+            Computador(
+                t.optBoolean("ok"), t.s("motivo"), t.optString("celular", "nao"),
+                t.optJSONObject("uso")?.let { u -> UsoTela(u.optString("sessao"), u.optLong("ate"), u.optBoolean("pausada"), u.s("pedido"), u.s("fazendo")) },
+                t.optJSONArray("registro").mapa { r -> FeitoNaTela(r.optLong("em"), r.optString("quem"), r.optString("texto"), r.optBoolean("erro")) },
+            )
+        },
     )
 }
 

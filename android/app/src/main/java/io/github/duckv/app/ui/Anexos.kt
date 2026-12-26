@@ -53,8 +53,8 @@ import kotlinx.coroutines.withContext
 // a pasta data/anexos do duckV e o caminho vai no fim da mensagem, um por linha. Na conversa, o caminho
 // sai do texto e vira miniatura (imagem) ou cartao (outro arquivo).
 
-/** Um anexo pronto para sair com a proxima mensagem. [uri] e o arquivo no celular, para a miniatura. */
-data class AnexoPronto(val nome: String, val caminho: String, val uri: Uri?, val imagem: Boolean)
+/** Um anexo pronto para sair com a proxima mensagem. [uri] e o arquivo no celular, para a miniatura; [url], a rota do duckV quando ele so existe no computador. */
+data class AnexoPronto(val nome: String, val caminho: String, val uri: Uri?, val imagem: Boolean, val url: String? = null)
 
 /** Um anexo citado numa mensagem ja enviada: [url] e a rota do duckV que devolve o arquivo. */
 data class AnexoNaMsg(val nome: String, val url: String, val imagem: Boolean)
@@ -115,8 +115,8 @@ fun AnexosAntesDeEnviar(anexos: List<AnexoPronto>, subindo: Int, cor: Color, aoT
     ) {
         for (a in anexos) {
             val forma = RoundedCornerShape(14.dp)
-            if (a.imagem && a.uri != null) {
-                val bmp by produceState<Bitmap?>(null, a.uri) { value = withContext(Dispatchers.IO) { miniaturaLocal(ctx, a.uri) } }
+            if (a.imagem && (a.uri != null || a.url != null)) {
+                val bmp by produceState<Bitmap?>(null, a.uri, a.url) { value = withContext(Dispatchers.IO) { a.uri?.let { miniaturaLocal(ctx, it) } ?: a.url?.let(Hub::imagemDoDuckv) } }
                 Box(Modifier.size(72.dp).clip(forma).background(c.elevada).border(1.dp, c.linha, forma)) {
                     bmp?.let { Image(it.asImageBitmap(), a.nome, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                     BotaoTirar(a.nome, Modifier.align(Alignment.TopEnd).padding(4.dp)) { aoTirar(a) }

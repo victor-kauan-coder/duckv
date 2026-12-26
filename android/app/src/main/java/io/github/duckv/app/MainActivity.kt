@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import io.github.duckv.app.ui.Inicio
 import io.github.duckv.app.ui.TelaAutomacao
 import io.github.duckv.app.ui.TelaAutomacoes
+import io.github.duckv.app.ui.TelaComputador
 import io.github.duckv.app.ui.TelaHistorico
 import io.github.duckv.app.ui.LocalAviso
 import io.github.duckv.app.ui.TelaNova
@@ -52,6 +53,7 @@ sealed interface Rota {
     data class Sessao(val id: String) : Rota
     data class Nova(val conta: String?, val cwd: String = "", val texto: String = "") : Rota
     data object Opcoes : Rota
+    data object Computador : Rota
     data class Historico(val conta: String) : Rota
     data object Automacoes : Rota
     /** Uma automacao: [id] nulo e uma automacao nova. */
@@ -67,6 +69,7 @@ sealed interface Rota {
                 is Sessao -> "s$SEP${it.id}"
                 is Nova -> "n$SEP${it.conta.orEmpty()}$SEP${it.cwd}$SEP${it.texto}"
                 Opcoes -> "o"
+                Computador -> "c"
                 is Historico -> "h$SEP${it.conta}"
                 Automacoes -> "a"
                 is UmaAutomacao -> "u$SEP${it.id.orEmpty()}"
@@ -79,6 +82,7 @@ sealed interface Rota {
                 "s" -> p.getOrNull(1)?.let(::Sessao)
                 "n" -> Nova(p.getOrNull(1)?.ifEmpty { null }, p.getOrNull(2).orEmpty(), p.getOrNull(3).orEmpty())
                 "o" -> Opcoes
+                "c" -> Computador
                 "h" -> p.getOrNull(1)?.let(::Historico)
                 "a" -> Automacoes
                 "u" -> UmaAutomacao(p.getOrNull(1)?.ifEmpty { null })
@@ -145,8 +149,9 @@ class MainActivity : ComponentActivity() {
                                         aoOpcoes = { pilha.add(Rota.Opcoes) },
                                         aoHistorico = { pilha.add(Rota.Historico(it)) },
                                         aoVerTela = { pilha.add(Rota.Sessao(it.id)) },
+                                        aoComputador = { pilha.add(Rota.Computador) },
                                     )
-                                    is Rota.Sessao -> TelaSessao(e, rota.id, opcoes.pato, opcoes.ferramentas, { voltar() }, { id ->
+                                    is Rota.Sessao -> TelaSessao(e, rota.id, opcoes.pato, opcoes.ferramentas, { voltar() }, { pilha.add(Rota.Computador) }, { id ->
                                         pilha.removeAt(pilha.lastIndex)
                                         pilha.add(Rota.Sessao(id))
                                     }) { pilha.add(Rota.Nova(it)) }
@@ -160,6 +165,11 @@ class MainActivity : ComponentActivity() {
                                         pilha.add(Rota.Sessao(id))
                                     }
                                     Rota.Opcoes -> TelaOpcoes(e, { pilha.add(Rota.Automacoes) }) { voltar() }
+                                    Rota.Computador -> TelaComputador(e, { voltar() }) { id ->
+                                        // a foto espera na caixa de mensagem da sessao escolhida
+                                        pilha.remove(Rota.Sessao(id))
+                                        pilha.add(Rota.Sessao(id))
+                                    }
                                     Rota.Automacoes -> TelaAutomacoes(e, { voltar() }) { id -> pilha.add(Rota.UmaAutomacao(id)) }
                                     is Rota.UmaAutomacao -> TelaAutomacao(e, rota.id, { voltar() }) { id -> pilha.add(Rota.Sessao(id)) }
                                     is Rota.Historico -> TelaHistorico(e, rota.conta, { voltar() }) { id -> pilha.add(Rota.Sessao(id)) }
@@ -194,6 +204,13 @@ class MainActivity : ComponentActivity() {
         if (i?.getBooleanExtra("atualizar", false) == true) {
             i.removeExtra("atualizar")
             Atualizacao.folha.value = true
+        }
+        if (i?.getBooleanExtra("computador", false) == true) {
+            i.removeExtra("computador")
+            pilha.clear()
+            pilha.add(Rota.Inicio)
+            pilha.add(Rota.Computador)
+            return
         }
         i?.getStringExtra("equipe")?.let { eq ->
             i.removeExtra("equipe")

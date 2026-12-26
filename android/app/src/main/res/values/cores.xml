@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="laranja">#FF7A1A</color>
-    <color name="fundo">#F6F3F1</color>
-    <color name="fundo_escuro">#17110E</color>
+    <color name="laranja">#D97757</color>
+    <color name="fundo">#FAF9F5</color>
+    <color name="fundo_escuro">#262624</color>
 </resources>

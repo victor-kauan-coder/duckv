@@ -12,7 +12,7 @@ import { WebSocketServer } from 'ws';
 import webpush from 'web-push';
 import qrcode from 'qrcode-terminal';
 import { ROOT, DATA, CONFIG_FILE, ACCOUNTS_FILE, ensureConfig, loadAccounts, defaultAccounts, readJson, writeJson, DEFAULT_COLORS } from '../lib/config.mjs';
-import { Tail, parseEntry, TaskTracker, scanWindowTokens } from './transcript.mjs';
+import { Tail, parseEntry, TaskTracker, scanWindowTokens, nomeFerramenta } from './transcript.mjs';
 import { hostedAvailable, hostedError, startHosted, loginConta, folderAllowed, listFolders, readPrompt, readFooter } from './hosted.mjs';
 import * as previas from './previas.mjs';
 import * as nuvem from './nuvem.mjs';
@@ -28,6 +28,8 @@ import { semBlocos } from '../lib/texto.mjs';
 import { textoPerigoso as filtrarTexto } from './filtro.mjs';
 import { terminalLinux, comandoMac } from '../lib/atalhos.mjs';
 import { lerDiff, buscarArquivos } from './diff.mjs';
+import { criarTela, MINUTOS as MINUTOS_TELA } from './tela.mjs';
+import { NOMES_TELA } from '../agent/ferramentas-tela.mjs';
 
 // O gerador de QR que o qrcode-terminal traz dentro dele: o app do notebook desenha o QR com a matriz.
 const requerer = createRequire(import.meta.url);
@@ -70,10 +72,13 @@ if (cfg.token) {
 // chave so vale em conexoes do proprio computador (nunca pelo Tailscale ou pela rede local).
 let hashDesktop = null;
 const DESKTOP = { id: 'desktop', nome: 'Este computador', desktop: true };
-if (argv.has('--desktop') && typeof process.send === 'function') {
+const DESKTOP_IPC = argv.has('--desktop') && typeof process.send === 'function';
+if (DESKTOP_IPC) {
   process.on('message', (m) => {
     if (!hashDesktop && m?.t === 'desktop' && typeof m.chave === 'string' && m.chave.length >= 43) hashDesktop = hashDe(m.chave);
   });
+  // Parar o uso da tela vem direto do app (selo, bandeja e atalho), sem depender da janela dele.
+  process.on('message', (m) => m?.t === 'telaParar' && tela.parar('Uso da tela encerrado no computador'));
   // O app fechou: o servidor vai junto, para nao ficar um duckV sem dono rodando escondido.
   process.on('disconnect', () => process.exit(0));
 }
@@ -129,6 +134,9 @@ const prefs = { contas: {}, avisos: { perm: true, fim: true, reset: true, limiar
 prefs.avisos = { perm: true, fim: true, reset: true, limiar: 80, ...(prefs.avisos || {}) };
 if (!prefs.contas || typeof prefs.contas !== 'object') prefs.contas = {};
 if (!Array.isArray(prefs.rapidas)) prefs.rapidas = RAPIDAS_PADRAO;
+// Tela do computador: "celular" diz o que os aparelhos pareados podem (nao, ver ou controlar) e "agentes",
+// se as sessoes podem pedir para usa-la. As duas so mudam no proprio computador.
+prefs.tela = { celular: ['ver', 'controlar'].includes(prefs.tela?.celular) ? prefs.tela.celular : 'nao', agentes: prefs.tela?.agentes !== false };
 const savePrefs = () => writeJson(PREFS_FILE, prefs);
 // O celular so escolhe valores das listas fechadas de cada agente.
 const temOpcao = (lista, v) => lista.some(([id]) => id === v);
@@ -383,8 +391,17 @@ function setTranscript(inst, file) {
   for (const c of phones) if (olha(c, inst.id)) send(c, { t: 'history', instance: inst.id, items: [] });
 }
 
+// O turno do agente: desde quando trabalha, quantas acoes ja fez e quantos tokens escreveu. Os apps contam
+// o tempo a partir daqui, entao quem abre no meio ve o mesmo numero de quem esta desde o comeco.
+function marcarTurno(i) {
+  const ativo = i.status === 'working' || i.status === 'waiting';
+  if (ativo && (!i.turno || i.turno.fim)) i.turno = { em: now(), fim: 0, base: i.tokens.out, acoes: 0 };
+  else if (!ativo && i.turno && !i.turno.fim) i.turno.fim = now();
+}
+
 function pubInst(i) {
   const tasks = i.tracker.list;
+  marcarTurno(i);
   return {
     id: i.id,
     account: i.account,
@@ -395,6 +412,7 @@ function pubInst(i) {
     activity: i.activity,
     startedAt: i.startedAt,
     updatedAt: i.updatedAt,
+    turno: i.turno ? { em: i.turno.em, fim: i.turno.fim || null, acoes: i.turno.acoes, tokens: Math.max(0, i.tokens.out - i.turno.base) } : null,
     ctx: i.ctx,
     cost: i.cost,
     lines: i.lines,
@@ -457,6 +475,7 @@ function snapshot() {
       padrao: !!a.padrao,
     })),
     instances: [...instances.values()].map(pubInst),
+    tela: { ...tela.publico(), ...prefs.tela, vendo: [...vendo.values()].map((v) => v.nome) },
     // sessoes que estavam abertas quando o duckV desligou, esperando "Retomar" ou "Descartar"
     retomaveis: retomaveis.map((r) => ({ sid: r.sessionId, account: r.account, name: r.name, cwd: r.cwd })),
     host: {
@@ -515,7 +534,19 @@ const send = (c, obj) => {
 // A conversa que o aparelho tem aberta; o app do notebook pode ter varias, lado a lado.
 const olha = (c, id) => c.open === id || !!c.abertas?.has(id);
 // O estado vai igual para todos; o app do notebook recebe tambem o pareamento e os aparelhos.
-const estadoPara = (c, snap = snapshot()) => (c.desktop ? { ...snap, desktop: extrasDesktop() } : snap);
+// "maquina" diz que esta janela esta no proprio computador: so ela mexe nas permissoes da tela.
+const estadoPara = (c, snap = snapshot()) => (naMaquina(c) ? { ...snap, tela: { ...snap.tela, maquina: true }, ...(c.desktop ? { desktop: extrasDesktop() } : {}) } : snap);
+
+// O app do computador mostra um selo por cima de tudo enquanto um agente usa a tela.
+let seloTela = '';
+function avisarAppDaTela(uso) {
+  if (!DESKTOP_IPC) return;
+  const inst = uso && instances.get(uso.sessao);
+  const texto = !uso ? '' : `${inst?.name || nomeDe(getAccount(uso.conta))} ${uso.pedido ? 'precisa de você na tela' : uso.pausada ? 'espera você devolver a tela' : 'está usando a tela'}`;
+  if (texto === seloTela) return;
+  seloTela = texto;
+  if (process.connected) process.send({ t: 'tela', texto });
+}
 
 let dirtyTimer = null;
 function dirty() {
@@ -523,6 +554,7 @@ function dirty() {
   dirtyTimer = setTimeout(() => {
     dirtyTimer = null;
     const snap = snapshot();
+    avisarAppDaTela(snap.tela.uso);
     for (const c of phones) send(c, estadoPara(c, snap));
   }, 80);
 }
@@ -537,6 +569,7 @@ function pushMsgs(inst, items) {
     inst.msgIds.add(it.id);
     inst.messages.push(it);
     fresh.push(it);
+    if (it.role === 'tool' && inst.turno && !inst.turno.fim && !(it.ts < inst.turno.em - 2000)) inst.turno.acoes++;
     if (it.role === 'assistant') inst.lastText = clip(semMarkdown(it.text), 200);
     // um localhost:porta ou um link de artefato na conversa vira algo para abrir no celular
     if (previas.lerTexto(inst, it.text, PORT)) inst.previaMudou = true;
@@ -558,6 +591,188 @@ const SEM_CANAL =
 
 function sysMsg(inst, text) {
   pushMsgs(inst, [{ id: `sys:${now()}:${Math.random().toString(36).slice(2, 7)}`, role: 'sys', text, ts: now() }]);
+}
+
+// ---------------------------------------------------------------- tela do computador
+// O ajudante, a liberacao e o registro moram em tela.mjs; aqui ficam quem pode e por onde chega.
+const tela = criarTela({ raiz: ROOT, dados: DATA, aoMudar: () => dirty(), ajudante: process.env.PAINEL_TELA || null });
+const naMaquina = (c) => !!(c.desktop || c.local);
+const podeTela = (quem, controlar = false) => naMaquina(quem) || prefs.tela.celular === 'controlar' || (!controlar && prefs.tela.celular === 'ver');
+const nomeAparelho = (id) => (id === DESKTOP.id ? DESKTOP.nome : aparelhos.find((a) => a.id === id)?.nome || 'Aparelho');
+
+// Quem esta olhando a tela agora: aparece no computador enquanto durar.
+const vendo = new Map(); // aparelho -> { nome, ate }
+function estaVendo(aparelho) {
+  const novo = !vendo.has(aparelho.id);
+  vendo.set(aparelho.id, { nome: aparelho.nome, ate: now() + 12_000 });
+  if (!novo) return;
+  tela.acordado(true);
+  tela.anotar(aparelho.nome, 'Abriu a tela ao vivo');
+}
+setInterval(() => {
+  let saiu = false;
+  for (const [id, v] of vendo) if (v.ate < now()) saiu = vendo.delete(id);
+  if (!saiu) return;
+  if (!vendo.size) tela.acordado(false);
+  dirty();
+}, 4000).unref();
+
+// Foto ao vivo. O aparelho manda o resumo da ultima que tem, e a resposta segura ate a tela mudar.
+let quadrosAbertos = 0;
+async function servirTela(req, res, url, aparelho) {
+  if (!podeTela({ desktop: aparelho.desktop, local: local(req) })) return json(res, 403, { erro: 'Ver a tela pelo celular está desligado. Ligue no computador, na tela "Computador" do duckV.' });
+  if (quadrosAbertos >= 6) return json(res, 429, { erro: 'Aparelhos demais olhando a tela.' });
+  const num = (k, min, max, padrao) => Math.max(min, Math.min(max, Math.trunc(Number(url.searchParams.get(k))) || padrao));
+  const op = { mon: num('mon', 0, 7, 0), lado: num('lado', 320, 2560, 1280), qualidade: num('q', 30, 90, 60), hash: /^[0-9a-f]{16}$/.test(url.searchParams.get('h') || '') ? url.searchParams.get('h') : '' };
+  let foi = false;
+  res.on('close', () => (foi = true));
+  quadrosAbertos++;
+  try {
+    estaVendo(aparelho);
+    const fim = now() + 8000;
+    while (!foi) {
+      const f = await tela.quadro(op);
+      if (f) {
+        res.writeHead(200, { ...SEC_HEADERS, 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'X-Hash': f.hash, 'X-Tela': `${f.w}x${f.h}` });
+        return res.end(f.jpg);
+      }
+      if (now() > fim) return res.writeHead(204, { ...SEC_HEADERS, 'Cache-Control': 'no-store' }).end();
+      await new Promise((r) => setTimeout(r, 160));
+    }
+  } catch (e) {
+    if (!foi) json(res, 503, { erro: e.message });
+  } finally {
+    quadrosAbertos--;
+  }
+}
+
+// Mensagens dos aparelhos sobre a tela. Devolve o erro, ou o que juntar na resposta.
+async function mensagemTela(c, m) {
+  const quem = nomeAparelho(c.aparelho);
+  switch (m.t) {
+    case 'telaPermissao': {
+      if (!naMaquina(c)) throw new Error('Por segurança, isso só muda no próprio computador.');
+      if (['nao', 'ver', 'controlar'].includes(m.celular)) prefs.tela.celular = m.celular;
+      if (typeof m.agentes === 'boolean') prefs.tela.agentes = m.agentes;
+      if (!prefs.tela.agentes) tela.parar();
+      savePrefs();
+      dirty();
+      return {};
+    }
+    // Encerrar vale de qualquer aparelho, sempre.
+    case 'telaParar':
+      tela.parar(`${quem} encerrou o controle da tela`);
+      return {};
+    case 'telaDevolver':
+      tela.pausar(false);
+      return {};
+    case 'telaMais': {
+      const i = tela.uso && instances.get(tela.uso.sessao);
+      if (!i) throw new Error('Nenhuma sessão está usando a tela.');
+      tela.liberar(i.id, i.account);
+      return {};
+    }
+    case 'telaAcao':
+      if (!podeTela(c, true)) throw new Error('Controlar a tela pelo celular está desligado. Ligue no computador, na tela "Computador" do duckV.');
+      await tela.daPessoa(m.a, quem);
+      return {};
+    case 'telaJanelas':
+      if (!podeTela(c)) throw new Error('Ver a tela pelo celular está desligado.');
+      return { janelas: await tela.janelas(), monitores: await tela.monitores() };
+    // A foto de agora vira anexo, para a pessoa mandar a uma sessao com o texto dela.
+    case 'telaFoto': {
+      if (!podeTela(c)) throw new Error('Ver a tela pelo celular está desligado.');
+      const f = await tela.quadro({ mon: Math.max(0, Math.min(7, Math.trunc(Number(m.mon)) || 0)), lado: 1920, qualidade: 88 });
+      return guardarAnexo(`tela-${new Date().toISOString().slice(11, 19).replace(/:/g, '-')}.jpg`, f.jpg);
+    }
+    default:
+      return null;
+  }
+}
+
+// Pedido de um agente para usar a tela: vira um pedido de permissao comum, que ja aparece no app, no
+// computador e na notificacao do celular.
+const pedidosTela = new Map(); // sessao -> Promise
+const recusouTela = new Map(); // sessao -> quando
+function pedirTela(inst, motivo, res) {
+  if (now() - (recusouTela.get(inst.id) || 0) < 60_000) return Promise.resolve('Você acabou de receber um não para usar a tela. Siga sem ela ou explique na conversa por que precisa.');
+  if (!pedidosTela.has(inst.id)) {
+    const p = new Promise((resolve) => {
+      const perm = { id: permId(), tool: 'Usar a tela', desc: `Ver a tela e usar o mouse e o teclado por ${MINUTOS_TELA} minutos`, preview: texto(motivo, 400) || 'O agente não disse para quê.', at: now() };
+      const fim = (behavior, nota) => {
+        if (!pedidosTela.has(inst.id)) return;
+        pedidosTela.delete(inst.id);
+        clearTimeout(prazo);
+        const k = inst.perms.indexOf(perm);
+        if (k >= 0) inst.perms.splice(k, 1);
+        if (!behavior && inst.status === 'waiting' && !inst.perms.length) inst.status = 'working';
+        if (behavior === 'allow') tela.liberar(inst.id, inst.account);
+        else if (behavior) recusouTela.set(inst.id, now());
+        dirty();
+        resolve(behavior === 'allow' ? null : behavior ? `A pessoa não liberou a tela.${nota ? ` Recado dela: ${nota}` : ''}` : 'Ninguém respondeu ao pedido de usar a tela.');
+      };
+      perm.resolve = fim;
+      const prazo = setTimeout(() => fim(null), 10 * 60_000);
+      res.on('close', () => !res.writableEnded && fim(null));
+      setImmediate(() => addPerm(inst, perm));
+    });
+    pedidosTela.set(inst.id, p);
+  }
+  return pedidosTela.get(inst.id);
+}
+
+async function telaDoAgente(b, res) {
+  const inst = instances.get(b?.instancia);
+  if (!inst || inst.status === 'ended') return { erro: 'Esta sessão não está ligada ao duckV.' };
+  if (!prefs.tela.agentes) return { erro: 'A pessoa desligou o uso da tela por agentes, nas opções do duckV.' };
+  if (!NOMES_TELA.has(b.ferramenta)) return { erro: 'Ferramenta desconhecida.' };
+  if (b.ferramenta === 'largar_tela') return tela.ativa(inst.id) ? (tela.parar('O agente terminou de usar a tela'), { texto: 'Tela liberada.' }) : { texto: 'Você não estava usando a tela.' };
+  if (tela.uso && !tela.ativa(inst.id)) return { erro: 'Outra sessão está usando a tela agora. Tente mais tarde.' };
+  if (!tela.ativa(inst.id)) {
+    const nao = await pedirTela(inst, b.motivo, res);
+    if (nao) return { erro: nao };
+  }
+  const quem = nomeDe(getAccount(inst.account));
+  if (b.ferramenta === 'janelas') {
+    const js = await tela.janelas(true);
+    tela.anotar(quem, 'Listou as janelas');
+    return { texto: js.length ? js.map((j) => `${j.id}  ${j.programa}${j.estado ? ` (${j.estado})` : ''}: ${j.titulo}`).join('\n') : 'Nenhuma janela aberta.' };
+  }
+  let acoes = b.acoes;
+  let aviso = '';
+  if (b.ferramenta === 'pedir_pessoa') {
+    const motivo = texto(b.motivo, 300) || 'O agente precisa de você na tela';
+    tela.pausar(true);
+    tela.uso.pedido = motivo;
+    tela.anotar(quem, `Pediu você: ${motivo}`);
+    sysMsg(inst, `Precisa de você na tela: ${motivo}`);
+    if (!anyVisiblePhone()) pushNotify({ title: `${quem} precisa de você na tela`, body: clip(motivo, 180), tag: `tela-${inst.id}`, url: '/#/computador' });
+    acoes = [{ acao: 'ver' }];
+    aviso = 'A pessoa devolveu o controle.';
+  }
+  // A pessoa esta com o controle: espera ela devolver.
+  for (const fim = now() + 15 * 60_000; tela.uso?.pausada && tela.ativa(inst.id); ) {
+    if (now() > fim || res.destroyed) return { erro: 'A pessoa ainda está com o controle da tela. Pergunte na conversa se pode continuar.' };
+    await new Promise((r) => setTimeout(r, 400));
+    if (!tela.uso?.pausada) aviso ||= 'A pessoa tinha assumido o controle e acabou de devolver: a tela pode ter mudado.';
+  }
+  const r = await tela.doAgente(inst.id, acoes, { modelo: inst.model, quem });
+  const f = r.foto;
+  const linhas = [aviso, ...r.linhas, r.erro];
+  if (f) linhas.push(f.recorte ? `Recorte ampliado. Para clicar, use as coordenadas da foto inteira (${tela.uso?.foto?.iw}x${tela.uso?.foto?.ih}).` : `Foto da tela: ${f.iw}x${f.ih}.`);
+  const saida = linhas.filter(Boolean).join('\n');
+  return { texto: saida, erro: r.erro ? saida : undefined, imagem: f ? f.jpg.toString('base64') : undefined };
+}
+
+// Espera longa sem perder a ligacao: o fetch do Node desiste depois de 5 minutos sem nada, entao a
+// resposta comeca ja e manda um espaco por minuto (que o JSON ignora) ate ficar pronta.
+async function responderDepois(res, promessa) {
+  res.writeHead(200, { ...SEC_HEADERS, 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store' });
+  res.flushHeaders();
+  const pulso = setInterval(() => res.write(' '), 60_000);
+  const r = await promessa.catch((e) => ({ erro: e.message }));
+  clearInterval(pulso);
+  if (!res.destroyed) res.end(JSON.stringify(r));
 }
 
 // ---------------------------------------------------------------- arquivos para o celular
@@ -745,6 +960,15 @@ function comandosDe(inst, fresco = false) {
 async function onPhoneMessage(c, m) {
   if (!m || typeof m !== 'object') return;
   if (c.desktop && onDesktopMessage(c, m)) return;
+  if (typeof m.t === 'string' && m.t.startsWith('tela')) {
+    try {
+      const r = await mensagemTela(c, m);
+      if (r) send(c, { t: 'ack', ref: m.ref, ...r });
+    } catch (e) {
+      send(c, { t: 'err', ref: m.ref, msg: e.message });
+    }
+    return;
+  }
   switch (m.t) {
     case 'open': {
       const inst = instances.get(m.instance);
@@ -1319,6 +1543,8 @@ function matrizQr(texto) {
 const LETTERS = 'abcdefghijkmnopqrstuvwxyz';
 const permId = () => Array.from(crypto.randomBytes(5), (b) => LETTERS[b % LETTERS.length]).join('');
 
+const ferramentaDeTela = (n) => /^mcp__painel__/.test(String(n)) && NOMES_TELA.has(String(n).slice(13));
+
 function addPerm(inst, perm) {
   inst.perms.push(perm);
   linkPerms(inst);
@@ -1345,6 +1571,8 @@ function waitPermission(body, res) {
     const inst = instances.get(body?.instance);
     const ev = body?.event || {};
     if (!inst?.hosted) return resolve({ behavior: null });
+    // As ferramentas de tela tem liberacao propria (telaDoAgente): perguntar duas vezes so cansaria.
+    if (ferramentaDeTela(ev.tool_name)) return resolve({ behavior: 'allow' });
     let done = false;
     const perm = {
       id: permId(),
@@ -1875,6 +2103,7 @@ function linkPerms(inst) {
 
 function markEnded(inst) {
   if (inst.status === 'ended') return;
+  if (tela.uso?.sessao === inst.id) tela.parar('A sessão terminou');
   inst.status = 'ended';
   inst.activity = '';
   inst.endedAt = now();
@@ -1906,7 +2135,7 @@ function onHook(body) {
   if (ev.permission_mode) inst.permMode = ev.permission_mode;
   if (ev.transcript_path) setTranscript(inst, ev.transcript_path);
   const tool = ev.tool_name;
-  const label = tool ? `${tool}${ev.tool_summary ? `: ${ev.tool_summary}` : ''}` : '';
+  const label = tool ? `${nomeFerramenta(tool)}${ev.tool_summary ? `: ${ev.tool_summary}` : ''}` : '';
 
   switch (ev.hook_event_name) {
     case 'SessionStart':
@@ -1983,6 +2212,8 @@ function onHook(body) {
       break;
     default:
   }
+  // aqui, e nao so ao publicar: um turno pode acabar e o proximo comecar entre dois envios
+  marcarTurno(inst);
   pollInst(inst);
   persistSoon();
   dirty();
@@ -2988,6 +3219,14 @@ function originOk(req) {
   return ok.has(host);
 }
 
+function guardarAnexo(nome, conteudo) {
+  const pasta = path.join(DATA, 'anexos', `${new Date().toISOString().slice(0, 10)}-${crypto.randomBytes(4).toString('hex')}`);
+  fs.mkdirSync(pasta, { recursive: true });
+  const caminho = path.join(pasta, nome);
+  fs.writeFileSync(caminho, conteudo);
+  return { caminho, url: `/api/anexo/${path.basename(pasta)}/${encodeURIComponent(nome)}` };
+}
+
 function json(res, code, obj) {
   res.writeHead(code, { ...SEC_HEADERS, 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(obj));
@@ -3110,7 +3349,8 @@ const server = http.createServer(async (req, res) => {
       }
       if (p === '/ingest/status') onStatus(body);
       else if (p === '/ingest/hook') onHook(body);
-      else if (p === '/ingest/permission') return json(res, 200, await waitPermission(body, res));
+      else if (p === '/ingest/permission') return responderDepois(res, waitPermission(body, res));
+      else if (p === '/ingest/tela') return responderDepois(res, telaDoAgente(body, res));
       else return json(res, 404, { erro: 'rota' });
       return json(res, 200, { ok: true });
     }
@@ -3133,6 +3373,7 @@ const server = http.createServer(async (req, res) => {
       if (!aparelho) return json(res, 401, { erro: 'nao pareado' });
       if (!originOk(req)) return json(res, 403, { erro: 'origem' });
       if (p === '/api/state' && req.method === 'GET') return json(res, 200, snapshot());
+      if (p === '/api/tela' && req.method === 'GET') return servirTela(req, res, url, aparelho);
       if (p.startsWith('/api/arquivo/') && (req.method === 'GET' || req.method === 'HEAD')) return servirArquivo(req, res, p.slice(13));
       if (p === '/api/atualizacao/apk' && (req.method === 'GET' || req.method === 'HEAD')) {
         const a = atualizacao.arquivo();
@@ -3168,11 +3409,7 @@ const server = http.createServer(async (req, res) => {
           partes.push(ch);
         }
         if (!total) return json(res, 400, { erro: 'Arquivo vazio.' });
-        const pasta = path.join(DATA, 'anexos', `${new Date().toISOString().slice(0, 10)}-${crypto.randomBytes(4).toString('hex')}`);
-        fs.mkdirSync(pasta, { recursive: true });
-        const caminho = path.join(pasta, nome);
-        fs.writeFileSync(caminho, Buffer.concat(partes));
-        return json(res, 200, { caminho, url: `/api/anexo/${path.basename(pasta)}/${encodeURIComponent(nome)}` });
+        return json(res, 200, guardarAnexo(nome, Buffer.concat(partes)));
       }
       // Um anexo ja enviado, para a miniatura na conversa. So a pasta data/anexos, so nomes no formato
       // que o proprio duckV cria; imagem comum abre na pagina, o resto (inclusive SVG) so baixa.
@@ -3272,7 +3509,7 @@ server.on('upgrade', (req, socket, head) => {
 });
 
 wssPhone.on('connection', (ws, req, aparelho) => {
-  const c = { ws, open: null, term: null, visible: true, aparelho: aparelho.id };
+  const c = { ws, open: null, term: null, visible: true, aparelho: aparelho.id, local: local(req) };
   if (aparelho.desktop) Object.assign(c, { desktop: true, abertas: new Set(), crus: new Set() });
   phones.add(c);
   send(c, estadoPara(c));
@@ -3321,6 +3558,7 @@ wssAgent.on('connection', (ws) => {
     if (!inst) return;
     if (m.t === 'perm' && /^[a-km-z]{5}$/.test(m.request_id || '')) {
       if (inst.perms.some((p) => p.id === m.request_id)) return;
+      if (ferramentaDeTela(m.tool_name)) return ws.send(JSON.stringify({ t: 'verdict', request_id: m.request_id, behavior: 'allow' }));
       const perm = {
         id: m.request_id,
         tool: clip(m.tool_name || 'Ferramenta', 60),

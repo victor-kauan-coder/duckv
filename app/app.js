@@ -1,10 +1,9 @@
 'use strict';
 // duckV: app do celular. Mostra as contas, o uso, as sessoes e os pedidos de
 // permissao, e comanda as sessoes abertas por aqui.
-/* global icone */
+/* global icone, markdown, fimDaConversa, escritorDaConversa, esqueletoDaConversa, modoDoEnviar, acoesDaMensagem, copiarTexto, atividadeDe, turnoDe, haQuanto, criarFaixaTela, criarTelaViva, registroDaTela, podeVerTela, podeMexerNaTela, pegarFotoDaTela */
 
 // ------------------------------------------------------------ utilidades
-const SVG = 'http://www.w3.org/2000/svg';
 
 function el(tag, props, ...kids) {
   const node = document.createElement(tag);
@@ -114,22 +113,6 @@ function confirmarNoCelular({ titulo, texto, sim = 'Confirmar', perigo = false }
   });
 }
 
-const compacto = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
-const fHora = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
-const fDia = new Intl.DateTimeFormat('pt-BR', { weekday: 'long' });
-
-function falta(ms) {
-  const m = Math.max(1, Math.ceil(ms / 60000));
-  if (m < 60) return `${m} min`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
-  const d = Math.floor(h / 24);
-  return h % 24 ? `${d} d ${h % 24} h` : `${d} d`;
-}
-
-const pasta = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';
-const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
-
 let avisoTimer = null;
 function avisar(texto) {
   const a = document.getElementById('aviso');
@@ -182,47 +165,12 @@ function guardarLocal(chave, valor) {
 aplicarLocal();
 
 // ------------------------------------------------------------ o bichinho
-// Pato em pixels, desenhado para este app. Letras: O/B contorno e penas da
-// cabeca, o/b contorno e penas do corpo, T/t rabo, w asa, k bico de cima,
-// q bico de baixo, e olho, f e g os dois pes.
-const SPRITE = [
-  '.........OOOO...',
-  '........OBBBBO..',
-  '........OBBeBkkk',
-  '........OBBBBqq.',
-  '.T......obbbo...',
-  'TtT...oobbbbo...',
-  'Tttooobbbbbbbo..',
-  'obbbbwwwbbbbbo..',
-  '.obbbbwwwbbbo...',
-  '..obbbbbbbbo....',
-  '...oooooooo.....',
-  '.....f...g......',
-  '....ff..gg......',
-];
-// grupo de cada letra: [parte que se move, classe de cor]
-const PARTES = {
-  O: ['cabeca', 'contorno'], B: ['cabeca', 'penas'], e: ['cabeca', 'olho'], k: ['cabeca', 'bico'], q: ['cabeca', 'queixo'],
-  o: ['tronco', 'contorno'], b: ['tronco', 'penas'], w: ['tronco', 'asa'],
-  T: ['rabo', 'contorno'], t: ['rabo', 'penas'], f: ['pes', 'pe pe-a'], g: ['pes', 'pe pe-b'],
-};
 const EXTRAS = {
   'olho-fechado': [[10, 2.6, 2, 0.45]],
   som: [[17, 1], [18, 0], [17, 3.6]],
   'sinal exclama': [[11, -5], [11, -4], [11, -3], [11, -1]],
   'sinal sono': [[14, -4], [15, -4], [16, -4], [15, -3], [14, -2], [15, -2], [16, -2]],
 };
-// De vez em quando o pato faz uma gracinha sozinho. Cada estado tem as suas.
-const TRUQUES = {
-  parado: ['grasna', 'bate', 'rabo', 'pisca', 'cisca', 'olha', 'pulinho'],
-  trabalha: ['grasna', 'bate', 'rabo', 'pisca', 'pulinho'],
-  festa: ['grasna', 'bate'],
-  dorme: ['espia', 'rabo'],
-  pede: [],
-  cansado: [],
-};
-const DURACAO = { grasna: 900, bate: 800, rabo: 800, pisca: 320, cisca: 1300, olha: 1200, pulinho: 480, espia: 1100 };
-const semMovimento = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 // `truques` desligado: o pato fica parado no estado que receber, para os patinhos pequenos dos chips.
 function bicho(truques = true) {
@@ -302,8 +250,10 @@ const S = {
   ligado: null,
   pareado: true,
   aberta: null,
-  conversa: [],
+  conversa: null, // null enquanto o computador ainda nao mandou
+  arquivos: [],
   tela: null, // ultima tela do terminal recebida
+  computador: null, // a tela do computador: quem pode ver, quem esta usando e o que ja fez
 };
 const agora = () => Date.now() - S.desvio;
 
@@ -351,6 +301,8 @@ function ligar() {
       S.host = m.host || S.host;
       S.demo = !!m.demo;
       S.retomaveis = m.retomaveis || [];
+      S.arquivos = m.arquivos || [];
+      S.computador = m.tela || null;
       if (m.prefs) S.prefs = m.prefs;
       S.desvio = Date.now() - m.now;
       desenhar();
@@ -358,7 +310,7 @@ function ligar() {
       S.conversa = m.items;
       telaAtual?.conversa?.(true);
     } else if (m.t === 'msgs' && m.instance === S.aberta) {
-      S.conversa.push(...m.items);
+      (S.conversa ||= []).push(...m.items);
       telaAtual?.conversa?.(false, m.items);
     } else if (m.t === 'screen' && m.instance === S.aberta) {
       S.tela = m;
@@ -394,8 +346,6 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // ------------------------------------------------------------ regras de exibicao
-const vivas = (contaId) => S.sessoes.filter((s) => s.account === contaId && s.status !== 'ended');
-const precisa = (s) => s.status === 'waiting' || s.perms.length > 0;
 const contaDe = (s) => S.contas.find((c) => c.id === s.account) || { id: s.account, nome: s.account, cor: '#ff7a1a' };
 
 function estadoDaConta(conta) {
@@ -417,8 +367,6 @@ function estadoDaConta(conta) {
   return { bicho: 'dorme', vida: 'apagada', texto: 'Nenhuma sessão aberta' };
 }
 
-const nomeDaSessao = (s) => s.name || pasta(s.cwd) || 'Sessão';
-
 function oQueFaz(s) {
   if (s.status === 'ended') return 'Encerrada';
   if (precisa(s)) return s.perms.length ? 'Pedindo permissão' : 'Pedindo permissão no computador';
@@ -426,8 +374,6 @@ function oQueFaz(s) {
   if (s.status === 'error') return s.activity || 'Parou com erro';
   return s.lastText || 'Esperando sua mensagem';
 }
-
-const estadoDoPato = (s) => (s.status === 'ended' ? 'dorme' : precisa(s) ? 'pede' : s.status === 'working' ? 'trabalha' : 'parado');
 
 // "Todas as contas": as contas que entram numa equipe sao as instaladas, com login e com limite sobrando.
 const contasDaEquipe = () =>
@@ -475,7 +421,6 @@ function celulas(caixa, total, cheias, opts = {}) {
 }
 
 const MODELOS = { default: 'Padrão da conta', best: 'O melhor disponível', fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', opusplan: 'Opus para planejar' };
-const ESFORCOS = { low: 'Baixo', medium: 'Médio', high: 'Alto', xhigh: 'Extra alto', max: 'Máximo' };
 const MODOS = {
   manual: ['Perguntar sempre', 'O Claude pede sua permissão antes de editar arquivos e rodar comandos.'],
   acceptEdits: ['Aceitar edições', 'Edita arquivos sem perguntar. Comandos ainda pedem permissão.'],
@@ -564,11 +509,13 @@ function cartaoLocal(conta, sessao) {
   return el(
     'section',
     { class: 'pedido local', 'data-id': `local-${sessao.id}` },
-    el('h2', { text: `${conta.nome} espera uma resposta ${sessao.hosted ? 'na tela da sessão' : 'no computador'}` }),
+    el('h2', { text: `${nomeDaSessao(sessao)} espera você ${sessao.hosted ? 'na tela da sessão' : sessao.origem === 'nuvem' || sessao.origem === 'cowork' ? 'na nuvem' : 'no computador'}` }),
     el('p', {
       class: 'oque',
       text: sessao.hosted
         ? 'O pedido está na tela do terminal desta sessão. Abra Controles e toque em Ver a tela do terminal.'
+        : sessao.origem === 'nuvem' || sessao.origem === 'cowork'
+          ? sessao.activity || 'Responda no site ou no app do Claude.'
         : sessao.localAsk?.tool
           ? `${sessao.localAsk.tool} ${sessao.localAsk.text || ''}`.trim()
           : 'Esse pedido não chegou ao celular. Responda na janela da sessão.',
@@ -586,6 +533,7 @@ function sincronizarPedidos(caixa, itens) {
 
 function pedidosDe(sessoes) {
   const itens = [];
+  const noComputador = []; // so da para responder la: ficam por ultimo
   for (const s of sessoes) {
     if (s.status === 'ended') continue;
     const conta = contaDe(s);
@@ -593,9 +541,9 @@ function pedidosDe(sessoes) {
     if (s.hosted && s.pergunta && !s.perms.length) {
       const id = `q:${s.id}:${s.pergunta.titulo}:${s.pergunta.opcoes.map((o) => o.rotulo).join('|')}`.slice(0, 300);
       itens.push({ id, criar: () => cartaoPergunta(conta, s, id) });
-    } else if (!s.perms.length && s.status === 'waiting') itens.push({ id: `local-${s.id}`, criar: () => cartaoLocal(conta, s) });
+    } else if (!s.perms.length && s.status === 'waiting') noComputador.push({ id: `local-${s.id}`, criar: () => cartaoLocal(conta, s) });
   }
-  return itens;
+  return [...itens, ...noComputador];
 }
 
 // ------------------------------------------------------------ cartao da equipe ("Todas as contas")
@@ -811,18 +759,18 @@ function criarConta(conta) {
     const valor = el('span', { class: 'valor' });
     const cels = el('div', { class: 'celulas', role: 'meter', 'aria-label': rotulo, 'aria-valuemin': '0', 'aria-valuemax': '100' });
     const quando = el('p', { class: 'quando' });
-    medidores[chave] = { valor, cels, quando };
-    caixaMedidores.append(el('div', { class: 'medidor' }, el('span', { class: 'rotulo', text: rotulo }), valor, cels, quando));
+    const ritmoTxt = el('p', { class: 'quando ritmo', hidden: true });
+    medidores[chave] = { valor, cels, quando, ritmo: ritmoTxt };
+    caixaMedidores.append(el('div', { class: 'medidor' }, el('span', { class: 'rotulo', text: rotulo }), valor, cels, quando, ritmoTxt));
   }
   const gasto = el('p', { class: 'gasto' });
-  const lista = el('ul', { class: 'sessoes' });
-  const vazio = el('p', { class: 'vazio' });
-  const raiz = el('section', { class: 'conta', 'aria-label': conta.nome }, faixa, caixaMedidores, gasto, lista, vazio);
+  const raiz = el('section', { class: 'conta', 'aria-label': conta.nome }, faixa, caixaMedidores, gasto);
 
   function medidor(chave, u, lidoEm, erro) {
     const m = medidores[chave];
     const t = agora();
     if (!u || typeof u.pct !== 'number') {
+      m.ritmo.hidden = true;
       m.valor.className = 'valor sem';
       m.valor.textContent = 'sem leitura';
       celulas(m.cels, 20, 0);
@@ -848,26 +796,11 @@ function criarConta(conta) {
     } else texto = 'Horário de reinício ainda não informado.';
     if (lidoEm && t - lidoEm > 5 * 60000 && !u.fresh) texto += ` Leitura de ${falta(t - lidoEm)} atrás.`;
     m.quando.textContent = texto;
-  }
-
-  let ultimaLista = '';
-  function desenharLista(ss) {
-    lista.replaceChildren(
-      ...ss.map((s) =>
-        el(
-          'li',
-          null,
-          el(
-            'button',
-            { class: 'sessao', type: 'button', onclick: () => (location.hash = `#/s/${encodeURIComponent(s.id)}`) },
-            el('span', { class: 'marca', 'data-s': s.status }),
-            el('span', null, el('span', { class: 'nome', text: nomeDaSessao(s) }), el('span', { class: 'fazendo', text: oQueFaz(s) })),
-            s.ctx?.pct != null ? el('span', { class: 'ctx', title: 'Contexto usado', text: `${Math.round(s.ctx.pct)}%` }) : el('span'),
-            icone('caret-right', 18),
-          ),
-        ),
-      ),
-    );
+    // No ritmo de agora: da ate reiniciar ou acaba antes, e a que horas.
+    const r = ritmo(u, chave === 'five_hour' ? 5 * 3600e3 : 7 * 86400e3, t);
+    m.ritmo.hidden = !r;
+    m.ritmo.dataset.aperta = r?.acaba ? 'sim' : 'nao';
+    if (r) m.ritmo.textContent = r.acaba ? `Nesse ritmo, acaba ${chave === 'five_hour' ? '' : `${fDia.format(r.acaba)} `}às ${fHora.format(r.acaba)}, antes de reiniciar.` : `Nesse ritmo, chega a ${r.chega}% e reinicia.`;
   }
 
   function atualizar(c) {
@@ -892,25 +825,347 @@ function criarConta(conta) {
     }
     gasto.hidden = !c.tokens;
 
-    const ss = S.sessoes.filter((s) => s.account === c.id).sort((a, b) => a.startedAt - b.startedAt);
-    // So refaz a lista quando algo visivel mudou, para nao perder um toque no meio.
-    const marca = JSON.stringify(ss.map((s) => [s.id, s.status, nomeDaSessao(s), oQueFaz(s), Math.round(s.ctx?.pct ?? -1)]));
-    if (marca !== ultimaLista) {
-      ultimaLista = marca;
-      desenharLista(ss);
-    }
-    lista.hidden = !ss.length;
-    vazio.hidden = !!ss.length;
-    vazio.textContent = S.host.available
-      ? `Para pôr esta conta para trabalhar, toque em Abrir sessão no topo ou abra o atalho ${c.id} no computador.`
-      : `Para pôr esta conta para trabalhar, abra o atalho ${c.id} no computador.`;
   }
   return { raiz, atualizar };
 }
 
+// ------------------------------------------------------------ uma sessao numa linha
+// A mesma linha no Inicio e em Conversas: o nome, ha quanto tempo, o que faz agora (ou a ultima resposta)
+// e, embaixo, a conta, a pasta, o modelo, as tarefas e as linhas mudadas.
+const ORDEM_ESTADO = { waiting: 0, working: 1, error: 2, idle: 3 };
+const abertasEmOrdem = () =>
+  S.sessoes.filter((s) => s.status !== 'ended').sort((a, b) => (precisa(a) ? 0 : ORDEM_ESTADO[a.status] ?? 4) - (precisa(b) ? 0 : ORDEM_ESTADO[b.status] ?? 4) || (b.updatedAt || 0) - (a.updatedAt || 0));
+function linhaSessao(s) {
+  const conta = contaDe(s);
+  const pede = precisa(s);
+  const trabalha = !pede && s.status === 'working';
+  const a = trabalha ? atividadeDe(s) : null;
+  const t = trabalha ? turnoDe(s) : null;
+  const agoraFaz = trabalha ? [a.titulo, a.detalhe].filter(Boolean).join(': ') : oQueFaz(s);
+  const feitas = s.tasks.filter((x) => x.status === 'completed').length;
+  const extra = [
+    nomeModelo(s.model),
+    s.tasks.length ? `${feitas} de ${s.tasks.length} tarefas` : '',
+    s.lines && (s.lines.add || s.lines.rem) ? `+${s.lines.add} −${s.lines.rem}` : '',
+    s.ctx?.pct != null ? `${Math.round(s.ctx.pct)}% do contexto` : '',
+  ].filter(Boolean);
+  const b = el(
+    'button',
+    { class: 'linha-sessao', type: 'button', 'data-como': pede ? 'pede' : s.status, onclick: () => (location.hash = `#/s/${encodeURIComponent(s.id)}`) },
+    el('span', { class: 'marca', 'data-s': pede ? 'waiting' : s.status }),
+    el('span', { class: 'ls-nome', text: nomeDaSessao(s) }),
+    el('span', { class: 'ls-quando', text: t ? falta(agora() - t.em) : haQuanto(s.updatedAt || s.startedAt) }),
+    el('span', { class: 'ls-faz', text: agoraFaz }),
+    el('span', { class: 'ls-onde' }, el('b', { text: conta.nome }), pasta(s.cwd) ? ` em ${pasta(s.cwd)}` : ''),
+    extra.length ? el('span', { class: 'ls-extra' }, extra.map((x) => el('span', { text: x }))) : null,
+  );
+  pintar(b, conta.cor);
+  return el('li', null, b);
+}
+// So refaz a lista quando algo visivel mudou, para nao perder um toque no meio.
+function listaDeSessoes() {
+  const raiz = el('ul', { class: 'linhas-sessao' });
+  let marca = '';
+  return {
+    raiz,
+    atualizar(ss) {
+      const m = JSON.stringify(ss.map((s) => [s.id, s.status, precisa(s), nomeDaSessao(s), oQueFaz(s), s.tasks.map((t) => t.status), s.lines, Math.round(s.ctx?.pct ?? -1), s.model, Math.floor((agora() - (s.updatedAt || 0)) / 60000), s.turno?.em, contaDe(s).nome, contaDe(s).cor]));
+      if (m === marca) return;
+      marca = m;
+      raiz.replaceChildren(...ss.map(linhaSessao));
+    },
+  };
+}
+
+// ------------------------------------------------------------ navegacao do pe da tela
+const ABAS = [
+  ['inicio', 'Início', 'house', ''],
+  ['conversas', 'Conversas', 'chats-circle', '#/conversas'],
+  ['uso', 'Uso', 'gauge', '#/uso'],
+  ['computador', 'Computador', 'monitor', '#/computador'],
+];
+const navegacao = (() => {
+  const botoes = new Map();
+  const raiz = el(
+    'nav',
+    { class: 'navega', 'aria-label': 'Telas' },
+    ABAS.map(([id, rotulo, ic, hash]) => {
+      const b = el('button', { type: 'button', onclick: () => (location.hash = hash) }, el('span', { class: 'navega-ic' }, icone(ic, 24), el('i', { hidden: true })), el('span', { text: rotulo }));
+      botoes.set(id, b);
+      return b;
+    }),
+  );
+  return {
+    raiz,
+    atualizar(aba) {
+      raiz.hidden = !botoes.has(aba);
+      const pedem = S.sessoes.filter(precisa).length;
+      for (const [id, b] of botoes) {
+        b.toggleAttribute('aria-current', id === aba);
+        if (id === aba) b.setAttribute('aria-current', 'page');
+        const selo = b.querySelector('i');
+        const n = id === 'inicio' ? pedem : id === 'computador' && S.computador?.uso ? 1 : 0;
+        selo.hidden = !n;
+        selo.textContent = id === 'inicio' ? String(n) : '';
+        b.setAttribute('aria-label', `${b.lastChild.textContent}${n ? (id === 'inicio' ? `, ${n === 1 ? '1 pedido' : `${n} pedidos`} esperando você` : ', em uso agora') : ''}`);
+      }
+    },
+  };
+})();
+
+// ------------------------------------------------------------ conversas: abertas e guardadas
+const ORIGEM_GUARDADA = { desktop: ['monitor', 'App Claude'], nuvem: ['cloud', 'Nuvem'], cowork: ['briefcase', 'Cowork'] };
+const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function criarConversas() {
+  let filtro = 'abertas'; // abertas | guardadas | nuvem
+  let guardadas = null; // [{ conta, sid, titulo, mtime, cwd, origem... }] ou null enquanto le
+  let mostrar = 40;
+  const erros = [];
+  const campo = el('input', { type: 'search', placeholder: 'Buscar por título, pasta ou conta', 'aria-label': 'Buscar conversas', enterKeyHint: 'search', autocomplete: 'off' });
+  const chips = el('div', { class: 'opcoes', role: 'radiogroup', 'aria-label': 'Quais conversas' });
+  const abertas = listaDeSessoes();
+  const lista = el('div', { class: 'guardadas' });
+  const nada = el('p', { class: 'vazio' });
+  const aviso = el('p', { class: 'nota-leve', hidden: true });
+  const raiz = el(
+    'div',
+    { class: 'pagina' },
+    el('header', { class: 'barra' }, el('h1', { text: 'Conversas' }), el('div', { class: 'barra-acoes' }, el('button', { class: 'so-icone', type: 'button', 'aria-label': 'Ler de novo', onclick: () => (ler(true), desenharTudo()) }, icone('arrows-clockwise', 22)), el('button', { class: 'so-icone', type: 'button', 'aria-label': 'Abrir uma sessão nova', onclick: () => (location.hash = '#/nova/_') }, icone('plus', 24)))),
+    el('div', { class: 'conversas' }, el('div', { class: 'busca-campo' }, icone('magnifying-glass', 20), campo), chips, aviso, abertas.raiz, lista, nada),
+  );
+  const daNuvem = (x) => x.origem === 'nuvem' || x.origem === 'cowork';
+  const bate = (...textos) => {
+    const q = semAcento(campo.value.trim());
+    return !q || q.split(/\s+/).every((p) => semAcento(textos.join(' ')).includes(p));
+  };
+  // Uma leitura por conta; a primeira que chega ja aparece, sem esperar as outras.
+  function ler(denovo) {
+    guardadas = null;
+    erros.length = 0;
+    let faltam = S.contas.length;
+    for (const c of S.contas) {
+      mandar({ t: 'historico', account: c.id, atualizar: !!denovo }, (erro, r) => {
+        faltam--;
+        if (erro || r.nuvem?.erro) erros.push(`${c.nome}: ${erro || r.nuvem.erro}`);
+        if (!erro) guardadas = [...(guardadas || []), ...r.itens.map((x) => ({ ...x, conta: c.id }))].sort((a, b) => b.mtime - a.mtime);
+        if (!faltam) guardadas ||= [];
+        desenharTudo();
+      });
+    }
+  }
+  const dia = (ts) => {
+    const d = Math.floor((new Date(agora()).setHours(0, 0, 0, 0) - new Date(ts).setHours(0, 0, 0, 0)) / 86_400_000);
+    return d <= 0 ? 'Hoje' : d === 1 ? 'Ontem' : d < 7 ? 'Últimos 7 dias' : d < 30 ? 'Últimos 30 dias' : 'Mais antigas';
+  };
+  function guardada(x) {
+    const conta = contaDe({ account: x.conta });
+    const [ic, origem] = ORIGEM_GUARDADA[x.origem] || ['chat-text', ''];
+    const b = el(
+      'button',
+      {
+        class: 'linha-guardada',
+        type: 'button',
+        onclick: () => {
+          b.disabled = true;
+          mandar({ t: 'abrirHistorico', account: x.conta, sid: x.sid }, (erro, r) => {
+            b.disabled = false;
+            if (erro) return avisar(erro);
+            location.hash = `#/s/${encodeURIComponent(r.instance)}`;
+          });
+        },
+      },
+      icone(ic, 20),
+      el('span', { class: 'ls-nome', text: x.titulo || 'Sem título' }),
+      el('span', { class: 'ls-quando', text: haQuanto(x.mtime) }),
+      el('span', { class: 'ls-onde' }, el('b', { text: conta.nome }), [x.repo || pasta(x.cwd) ? ` em ${x.repo || pasta(x.cwd)}` : '', origem ? `, ${origem}` : ''].join('')),
+    );
+    return el('li', null, b);
+  }
+  function desenharTudo() {
+    const ss = abertasEmOrdem();
+    const contagem = { abertas: ss.length, guardadas: guardadas?.filter((x) => !daNuvem(x)).length, nuvem: guardadas?.filter(daNuvem).length };
+    chips.replaceChildren(
+      ...[['abertas', 'Abertas'], ['guardadas', 'Guardadas'], ['nuvem', 'Nuvem']]
+        .filter(([id]) => id !== 'nuvem' || contagem.nuvem || filtro === 'nuvem')
+        .map(([id, rotulo]) =>
+          el('button', { class: 'botao', type: 'button', role: 'radio', 'aria-checked': String(filtro === id), onclick: () => ((filtro = id), (mostrar = 40), desenharTudo(), id !== 'abertas' && chips.querySelector("[aria-checked='true']")?.focus()) }, rotulo, contagem[id] != null ? el('span', { class: 'n', text: String(contagem[id]) }) : null),
+        ),
+    );
+    const soAbertas = filtro === 'abertas';
+    abertas.raiz.hidden = !soAbertas;
+    lista.hidden = soAbertas;
+    aviso.hidden = soAbertas || !erros.length;
+    aviso.textContent = erros.join(' ');
+    if (soAbertas) {
+      const achadas = ss.filter((s) => bate(nomeDaSessao(s), s.cwd, contaDe(s).nome, s.lastText));
+      abertas.atualizar(achadas);
+      nada.hidden = !!achadas.length;
+      nada.textContent = ss.length ? 'Nenhuma conversa aberta com esse texto.' : 'Nenhuma conversa aberta agora. As antigas ficam em Guardadas.';
+      return;
+    }
+    if (!guardadas) {
+      nada.hidden = true;
+      lista.replaceChildren(el('div', { class: 'conversa-esqueleto', 'aria-hidden': 'true' }, ...Array.from({ length: 7 }, (_, i) => el('i', { class: i % 2 ? 'ele curta' : 'ele' }))));
+      return;
+    }
+    const achadas = guardadas.filter((x) => daNuvem(x) === (filtro === 'nuvem') && bate(x.titulo, x.cwd, x.repo, contaDe({ account: x.conta }).nome));
+    const grupos = new Map();
+    for (const x of achadas.slice(0, mostrar)) grupos.set(dia(x.mtime), [...(grupos.get(dia(x.mtime)) || []), x]);
+    lista.replaceChildren(
+      ...[...grupos].map(([titulo, xs]) => el('section', null, el('h2', { text: titulo }), el('ul', null, xs.map(guardada)))),
+      ...(achadas.length > mostrar ? [el('button', { class: 'botao cheio', type: 'button', text: `Mostrar mais ${Math.min(40, achadas.length - mostrar)}`, onclick: () => ((mostrar += 40), desenharTudo()) })] : []),
+    );
+    nada.hidden = !!achadas.length;
+    nada.textContent = campo.value.trim() ? 'Nada com esse texto.' : 'Nenhuma conversa guardada ainda.';
+  }
+  let espera = null;
+  campo.addEventListener('input', () => {
+    clearTimeout(espera);
+    espera = setTimeout(desenharTudo, 120);
+  });
+  let leu = false;
+  return {
+    raiz,
+    atualizar() {
+      if (!S.pronto) return;
+      if (!leu) (leu = true), ler();
+      if (filtro === 'abertas' || !chips.firstChild) desenharTudo();
+    },
+  };
+}
+
+// ------------------------------------------------------------ uso das contas
+function criarUso() {
+  const contas = el('div');
+  const porId = new Map();
+  const gastadoras = el('ol', { class: 'gastadoras' });
+  const blocoGasto = el('section', { class: 'uso-sessoes', hidden: true }, el('h2', { text: 'Sessões que mais gastaram' }), el('p', { class: 'nota-leve', text: 'Tokens novos de cada sessão aberta, sem contar o que foi relido do cache.' }), gastadoras);
+  const raiz = el('div', { class: 'pagina' }, el('header', { class: 'barra' }, el('h1', { text: 'Uso' })), contas, blocoGasto);
+  return {
+    raiz,
+    atualizar() {
+      sincronizarContas(contas, porId);
+      const novos = (s) => (s.tokens?.in || 0) + (s.tokens?.cw || 0) + (s.tokens?.out || 0);
+      const ss = S.sessoes.filter((s) => s.status !== 'ended' && novos(s)).sort((a, b) => novos(b) - novos(a)).slice(0, 6);
+      blocoGasto.hidden = !ss.length;
+      const maior = ss.length ? novos(ss[0]) : 1;
+      gastadoras.replaceChildren(
+        ...ss.map((s) => {
+          const barra = el('i');
+          barra.style.setProperty('--parte', String(novos(s) / maior));
+          const li = el('li', null, el('button', { type: 'button', onclick: () => (location.hash = `#/s/${encodeURIComponent(s.id)}`) }, el('span', { class: 'ls-nome', text: nomeDaSessao(s) }), el('b', { text: compacto.format(novos(s)) }), barra));
+          pintar(li, contaDe(s).cor);
+          return li;
+        }),
+      );
+    },
+  };
+}
+// Mantem um cartao por conta dentro da caixa.
+function sincronizarContas(caixa, porId) {
+  for (const c of S.contas) {
+    let v = porId.get(c.id);
+    if (!v) {
+      v = criarConta(c);
+      porId.set(c.id, v);
+      caixa.append(v.raiz);
+    }
+    v.atualizar(c);
+  }
+  for (const [id, v] of porId) {
+    if (S.contas.some((c) => c.id === id)) continue;
+    v.raiz.remove();
+    porId.delete(id);
+  }
+}
+
+// ------------------------------------------------------------ detalhes de uma sessao
+// Tudo o que o computador sabe dela, numa folha que sobe do pe da tela e continua viva enquanto aberta.
+function folhaDeDetalhes(id) {
+  const corpo = el('div', { class: 'detalhes' });
+  const d = el('dialog', { class: 'folha', 'aria-label': 'Detalhes da sessão' }, el('div', { class: 'folha-alca', 'aria-hidden': 'true' }), el('h2', { text: 'Detalhes da sessão', tabIndex: -1, autofocus: true }), corpo);
+  d.addEventListener('click', (ev) => ev.target === d && d.close());
+  d.addEventListener('close', () => setTimeout(() => d.remove(), 260));
+  let marca = '';
+  const linha = (rotulo, valor, aoTocar) => (valor ? el('div', { class: 'det-linha' }, el('dt', { text: rotulo }), el('dd', null, valor.nodeType ? valor : String(valor), aoTocar || null)) : null);
+  function atualizar(s) {
+    if (!s || !d.isConnected) return;
+    const minuto = Math.floor(agora() / 60000);
+    const m = JSON.stringify([s.status, s.activity, s.model, s.effort, s.permMode, s.ctx, s.tokens, s.lines, s.tasks, s.turns, s.links, minuto]);
+    if (m === marca) return;
+    marca = m;
+    const conta = contaDe(s);
+    pintar(corpo, conta.cor);
+    const tk = s.tokens || {};
+    const partes = [['Relido do cache', tk.cr, 'var(--cor)'], ['Gravado no cache', tk.cw, 'color-mix(in srgb, var(--cor) 50%, var(--linha))'], ['Resposta', tk.out, 'var(--texto)'], ['Entrada nova', tk.in, 'var(--apoio)']].filter(([, v]) => v);
+    const soma = partes.reduce((n, [, v]) => n + v, 0);
+    const barra = el('div', { class: 'det-barra', 'aria-hidden': 'true' }, partes.map(([, v, cor]) => {
+      const i = el('i');
+      i.style.flexGrow = String(v / soma);
+      i.style.background = cor;
+      return i;
+    }));
+    const legenda = el('ul', { class: 'det-legenda' }, partes.map(([rotulo, v, cor]) => {
+      const i = el('i');
+      i.style.background = cor;
+      return el('li', null, i, rotulo, el('b', { text: compacto.format(v) }));
+    }));
+    const ctx = s.ctx?.size ? s.ctx : null;
+    const enchimento = el('i');
+    if (ctx) enchimento.style.setProperty('--parte', String(Math.min(1, (ctx.pct || 0) / 100)));
+    const feitas = s.tasks.filter((t) => t.status === 'completed').length;
+    const copiar = s.cwd ? el('button', { class: 'det-copiar', type: 'button', 'aria-label': 'Copiar o caminho da pasta', onclick: (ev) => copiarTexto(s.cwd, ev.currentTarget) }, icone('copy', 17)) : null;
+    corpo.replaceChildren(
+      ...[
+        ctx
+          ? el('section', null, el('h3', { text: 'Contexto da conversa' }), el('p', { class: 'det-numero' }, el('b', { text: `${Math.round(ctx.pct || 0)}%` }), ` ${compacto.format(ctx.in)} de ${compacto.format(ctx.size)} tokens, cabem mais ${compacto.format(Math.max(0, ctx.size - ctx.in))}`), el('div', { class: 'det-ctx', 'data-alto': (ctx.pct || 0) >= 80 ? 'sim' : 'nao' }, enchimento), (ctx.pct || 0) >= 80 ? el('p', { class: 'nota-leve', text: 'Quase cheio. Em Controles, Compactar conversa libera espaço.' }) : null)
+          : null,
+        s.tasks.length ? el('section', null, el('h3', { text: `Tarefas: ${feitas} de ${s.tasks.length} feitas` }), el('ol', { class: 'det-tarefas' }, s.tasks.map((t) => el('li', { 'data-s': t.status }, icone(t.status === 'completed' ? 'check-circle' : t.status === 'in_progress' ? 'caret-right' : 'clock', 18), el('span', { text: t.subject }))))) : null,
+        soma ? el('section', null, el('h3', { text: 'Tokens da sessão' }), barra, legenda) : null,
+        el(
+          'section',
+          null,
+          el('h3', { text: 'Sobre' }),
+          el(
+            'dl',
+            null,
+            linha('Agora', s.status === 'working' ? [atividadeDe(s).titulo, atividadeDe(s).detalhe].filter(Boolean).join(': ') : s.status === 'idle' ? 'Esperando sua mensagem' : oQueFaz(s)),
+            linha('Conta', conta.nome),
+            linha('Agente', agenteDaConta(conta).nome),
+            linha('Modelo', nomeModelo(s.model)),
+            linha('Esforço', ESFORCOS[s.effort] || s.effort),
+            linha('Permissões', s.permMode && nomeDoModo(s.permMode)),
+            linha('Pasta', s.cwd, copiar),
+            linha('Aberta', s.startedAt && `${haQuanto(s.startedAt)}, às ${fHora.format(s.startedAt)}`),
+            linha('Última atividade', s.updatedAt && haQuanto(s.updatedAt)),
+            linha('Linhas mudadas', s.lines && (s.lines.add || s.lines.rem) ? `+${s.lines.add} −${s.lines.rem}` : ''),
+            linha('Respostas', s.turns || ''),
+            linha('Custo equivalente', s.cost ? `US$ ${s.cost.toFixed(2).replace('.', ',')} no preço da API` : ''),
+          ),
+        ),
+        s.links?.length ? el('section', null, el('h3', { text: 'Links na tela' }), el('ul', { class: 'det-links' }, s.links.filter((u) => /^https?:\/\//.test(u)).slice(0, 8).map((u) => el('li', null, el('a', { href: u, target: '_blank', rel: 'noopener noreferrer', text: u }))))) : null,
+      ].filter(Boolean),
+    );
+  }
+  return {
+    atualizar,
+    fechar: () => d.open && d.close(),
+    abrir() {
+      document.body.append(d);
+      marca = '';
+      atualizar(sessaoPorId(id));
+      d.showModal();
+    },
+  };
+}
+
 function criarInicio() {
-  const ligacao = el('p', { class: 'ligacao' }, el('i'), el('span'));
-  const abrir = el('button', { class: 'botao quieto', type: 'button', hidden: true, onclick: () => (location.hash = '#/nova/_') }, icone('plus', 18), 'Abrir sessão');
+  const ligacao = el('span', { class: 'ligacao' }, el('i'), el('span'));
+  // A caixa do topo leva para a tela de abrir sessao, onde se escolhe a conta e a pasta.
+  const saudacao = el('h2');
+  const abrir = el('button', { class: 'comecar', type: 'button', 'aria-label': 'Abrir uma sessão nova', onclick: () => (location.hash = '#/nova/_') }, el('span', { text: 'O que vamos fazer?' }), el('i', null, icone('arrow-up', 20)));
+  const resumo = el('p', { class: 'resumo-dia' });
+  const inicio = el('section', { class: 'boas-vindas', hidden: true }, el('div', null, saudacao, resumo), abrir);
   const semLigacao = el(
     'div',
     { class: 'faixa-aviso', role: 'alert', hidden: true },
@@ -941,15 +1196,42 @@ function criarInicio() {
   const pedidos = el('div', { class: 'pedidos' });
   const equipes = el('div', { class: 'equipes' });
   const blocosEquipe = new Map();
-  const contas = el('div');
+  // Em andamento: as que pedem voce primeiro, depois as que trabalham. O resto fica em Conversas.
+  const lista = listaDeSessoes();
+  const todas = el('button', { class: 'ligacao-texto', type: 'button', onclick: () => (location.hash = '#/conversas') });
+  const vazio = el('p', { class: 'vazio' });
+  const andamentoBloco = el('section', { class: 'bloco-inicio' }, el('div', { class: 'bloco-cab' }, el('h2', { text: 'Conversas abertas' }), todas), lista.raiz, vazio);
+  const limites = el('ul', { class: 'limites' });
+  const blocoLimites = el('section', { class: 'bloco-inicio' }, el('div', { class: 'bloco-cab' }, el('h2', { text: 'Limites' }), el('button', { class: 'ligacao-texto', type: 'button', text: 'Ver o uso', onclick: () => (location.hash = '#/uso') })), limites);
+  let marcaLimites = '';
+  function desenharLimites() {
+    const t = agora();
+    const parte = (u, rotulo) => {
+      const pct = typeof u?.pct === 'number' ? Math.round(u.pct) : null;
+      const i = el('i');
+      i.style.setProperty('--parte', String(Math.min(1, (pct || 0) / 100)));
+      return el('span', { class: 'limite', 'data-aperta': pct >= 85 ? 'sim' : 'nao' }, el('span', { class: 'limite-rotulo' }, rotulo, el('b', { text: pct == null ? 'sem leitura' : `${pct}%` })), el('span', { class: 'limite-barra', 'aria-hidden': 'true' }, i));
+    };
+    const m = JSON.stringify(S.contas.map((c) => [c.id, c.nome, c.cor, c.usage, Math.floor(t / 60000)]));
+    if (m === marcaLimites) return;
+    marcaLimites = m;
+    limites.replaceChildren(
+      ...S.contas.map((c) => {
+        const cinco = c.usage?.five_hour;
+        const b = el('button', { type: 'button', onclick: () => (location.hash = '#/uso') }, el('span', { class: 'ls-nome', text: c.nome }), el('span', { class: 'ls-quando', text: cinco?.resetsAt > t ? `reinicia em ${falta(cinco.resetsAt - t)}` : '' }), parte(cinco, '5 horas'), parte(c.usage?.seven_day, 'Semana'));
+        pintar(b, c.cor);
+        return el('li', null, b);
+      }),
+    );
+  }
   const esqueleto = el('div', { 'aria-hidden': 'true' }, ...[0, 1].map(() => el('div', { class: 'esqueleto' }, el('i'), el('i'), el('i'))));
-  const porId = new Map();
   const botaoAvisos = el('button', { class: 'botao quieto', type: 'button', onclick: ativarAvisos }, icone('bell', 18), 'Ativar avisos neste celular');
   const notaAvisos = el('p');
   const semTerminal = el('p', { hidden: true });
-  const rodape = el('footer', { class: 'rodape' }, ligacao, botaoAvisos, notaAvisos, semTerminal);
+  const rodape = el('footer', { class: 'rodape' }, botaoAvisos, notaAvisos, semTerminal);
   const opcoes = el('button', { class: 'so-icone', type: 'button', 'aria-label': 'Opções', onclick: () => (location.hash = '#/opcoes') }, icone('gear-six', 24));
-  const raiz = el('div', null, el('header', { class: 'barra' }, el('h1', { text: 'duckV' }), el('div', { class: 'barra-acoes' }, abrir, opcoes)), semLigacao, demo, retomar, pedidos, equipes, esqueleto, contas, rodape);
+  const faixa = criarFaixaTela(() => (location.hash = '#/computador'));
+  const raiz = el('div', null, el('header', { class: 'barra' }, el('h1', { 'aria-label': 'duckV' }, 'duck', el('b', { text: 'V' })), el('div', { class: 'barra-acoes' }, ligacao, opcoes)), faixa.raiz, inicio, semLigacao, retomar, pedidos, equipes, esqueleto, andamentoBloco, blocoLimites, demo, rodape);
 
   function avisos() {
     const pode = 'serviceWorker' in navigator && 'PushManager' in window && window.isSecureContext;
@@ -974,9 +1256,10 @@ function criarInicio() {
   }
 
   function atualizar() {
-    ligacao.lastChild.textContent = S.ligado ? 'Ligado ao computador' : S.ligado === false ? 'Sem conexão' : 'Conectando';
+    ligacao.lastChild.textContent = S.ligado ? 'Ligado' : S.ligado === false ? 'Sem conexão' : 'Conectando';
     ligacao.dataset.ok = S.ligado ? 'sim' : S.ligado === false ? 'nao' : '';
     semLigacao.hidden = S.ligado !== false;
+    faixa.atualizar();
     demo.hidden = !S.demo;
     const rs = S.retomaveis || [];
     retomar.hidden = !rs.length;
@@ -985,7 +1268,9 @@ function criarInicio() {
       retomarQuais.textContent = `${rs.slice(0, 3).map((r) => `${r.name || pasta(r.cwd) || 'Sessão'} (${contaDe({ account: r.account }).nome})`).join(', ')}${rs.length > 3 ? ` e mais ${rs.length - 3}` : ''}. Retomar continua cada conversa de onde parou.`;
     }
     esqueleto.hidden = S.pronto;
-    abrir.hidden = !S.pronto || !S.host.available;
+    inicio.hidden = !S.pronto || !S.host.available;
+    const h = new Date().getHours();
+    saudacao.textContent = h < 5 || h >= 18 ? 'Boa noite' : h < 12 ? 'Bom dia' : 'Boa tarde';
     rodape.hidden = !S.pronto;
     sincronizarPedidos(pedidos, pedidosDe(S.sessoes));
     // As equipes vem acima das contas, porque as sessoes delas chegam juntas e se leem juntas.
@@ -995,21 +1280,17 @@ function criarInicio() {
       blocosEquipe.get(equipeFoco).raiz.scrollIntoView({ block: 'nearest', behavior: semMovimento.matches ? 'auto' : 'smooth' });
       equipeFoco = null;
     }
-    for (const c of S.contas) {
-      let v = porId.get(c.id);
-      if (!v) {
-        v = criarConta(c);
-        porId.set(c.id, v);
-        contas.append(v.raiz);
-      }
-      v.atualizar(c);
-    }
-    for (const [id, v] of porId) {
-      if (!S.contas.some((c) => c.id === id)) {
-        v.raiz.remove();
-        porId.delete(id);
-      }
-    }
+    const ss = abertasEmOrdem();
+    const pedem = ss.filter(precisa).length;
+    const trabalham = ss.filter((s) => !precisa(s) && s.status === 'working').length;
+    resumo.textContent =
+      [pedem ? `${pedem === 1 ? 'Uma conversa espera' : `${pedem} conversas esperam`} você` : '', trabalham ? `${pedem ? '' : 'Agora, '}${plural(trabalham, 'trabalhando', 'trabalhando')}` : ''].filter(Boolean).join(', ') || (ss.length ? 'Tudo parado, esperando sua mensagem' : 'Nenhuma conversa aberta agora');
+    andamentoBloco.hidden = blocoLimites.hidden = !S.pronto;
+    lista.atualizar(ss.slice(0, 6));
+    todas.textContent = ss.length > 6 ? `Ver todas (${ss.length})` : 'Ver todas';
+    vazio.hidden = !!ss.length;
+    vazio.textContent = S.host.available ? 'Escreva acima o que precisa: o computador abre a sessão e o agente começa.' : 'Abra o atalho de uma conta no computador e a sessão aparece aqui.';
+    desenharLimites();
     avisos();
     semTerminal.hidden = !S.pronto || S.host.available;
     semTerminal.textContent = 'Abrir sessões pelo celular está desligado: o computador não conseguiu carregar o terminal virtual. Rode a instalação de novo.';
@@ -1017,50 +1298,78 @@ function criarInicio() {
   return { raiz, atualizar };
 }
 
-// ------------------------------------------------------------ tela da sessao
-function blocosDeTexto(texto) {
-  // Separa blocos de codigo (```) do texto comum.
-  return String(texto)
-    .split(/```[^\n]*\n?/)
-    .map((parte, i) => {
-      if (!parte.trim()) return null;
-      return i % 2 ? el('pre', { text: parte.replace(/\n$/, ''), tabIndex: 0 }) : el('p', { text: parte.trim() });
-    })
-    .filter(Boolean);
+// ------------------------------------------------------------ tela do computador
+function criarComputador() {
+  const visor = criarTelaViva({ aoMandar: (id) => (location.hash = `#/s/${encodeURIComponent(id)}`) });
+  const faixa = criarFaixaTela();
+  const registro = registroDaTela();
+  const dica = el('p', { class: 'apoio' });
+  const fechado = el('div', { class: 'comp-fechado', hidden: true }, icone('monitor', 32), el('h2'), el('p', { class: 'apoio' }));
+  const feito = el('details', { class: 'comp-registro' }, el('summary', { text: 'O que foi feito na tela' }), registro.raiz);
+  const raiz = el(
+    'div',
+    { class: 'pagina comp' },
+    el('header', { class: 'barra' }, el('h1', { text: 'Computador' })),
+    faixa.raiz,
+    visor.raiz,
+    dica,
+    fechado,
+    feito,
+  );
+  let ligado = false;
+  return {
+    raiz,
+    atualizar() {
+      faixa.atualizar();
+      visor.atualizar();
+      registro.atualizar();
+      const pode = podeVerTela();
+      visor.raiz.hidden = dica.hidden = !pode;
+      fechado.hidden = pode || !S.computador;
+      if (!pode && S.computador) {
+        fechado.children[1].textContent = S.computador.ok ? 'A tela está fechada para celulares' : 'Tela indisponível';
+        fechado.children[2].textContent = S.computador.ok ? 'Para abrir, vá até o computador, clique em Computador na lateral do duckV e escolha "Só ver" ou "Ver e controlar". Por segurança, só dá para mudar de lá.' : S.computador.motivo || 'Este computador não permite ver a tela.';
+      }
+      dica.textContent = podeMexerNaTela() ? 'Toque para clicar, segure para o botão direito, deslize para rolar e use dois dedos para ampliar.' : 'Só ver está liberado. Use dois dedos para ampliar.';
+      if (pode !== ligado) (ligado = pode) ? visor.ligar() : visor.desligar();
+    },
+    fechar: () => visor.desligar(),
+  };
 }
 
-function criarMensagem(m) {
-  if (m.role === 'tool') return el('div', { class: 'm tool' }, icone('caret-right', 14), el('span', null, el('b', { text: m.tool }), m.text || ''));
+// ------------------------------------------------------------ tela da sessao
+function criarMensagem(m, acoes = []) {
   if (m.role === 'sys') return el('div', { class: 'm sys', text: m.text });
   if (m.role === 'image' && /^[0-9a-f]{24}$/.test(m.img || '')) {
     const src = `/api/img/${m.img}`;
     return el('a', { class: `m imagem ${m.via === 'user' ? 'eu' : ''}`, href: src, target: '_blank', rel: 'noopener' }, el('img', { src, alt: 'Imagem da conversa', loading: 'lazy' }));
   }
+  if (m.role === 'file') {
+    const a = S.arquivos.find((x) => x.id === m.arq);
+    return el('a', { class: 'm arquivo', href: a ? `/api/arquivo/${encodeURIComponent(a.id)}` : null, download: a?.nome || '' }, icone('paperclip', 20), el('span', null, el('b', { text: a?.nome || 'Arquivo que não está mais no computador' }), a ? tamanhoLegivel(a.tamanho) : '', m.text ? ` · ${m.text}` : ''));
+  }
   if (m.role === 'user') {
     const { texto, itens } = anexosDoTexto(m.text);
-    return el(
-      'div',
-      { class: 'm user' },
-      itens.length ? el('div', { class: 'anexos-msg' }, itens.map(anexoNaConversa)) : null,
-      ...(texto ? blocosDeTexto(texto) : []),
-      m.via === 'celular' ? el('span', { class: 'via', text: 'Enviada do celular' }) : null,
-    );
+    const balao = el('div', { class: 'balao' }, itens.length ? el('div', { class: 'anexos-msg' }, itens.map(anexoNaConversa)) : null, texto ? markdown(texto) : null);
+    return comAcoes(el('div', { class: 'm user' }, balao), m, texto ? [['copy', 'Copiar', (b) => copiarTexto(texto, b)], ...acoes] : []);
   }
-  return el('div', { class: 'm assistant' }, ...blocosDeTexto(m.text));
+  return comAcoes(el('div', { class: 'm assistant' }, markdown(m.text)), m, [
+    ['copy', 'Copiar', (b) => copiarTexto(m.text || '', b)],
+    navigator.share ? ['share-network', 'Compartilhar', () => navigator.share({ text: m.text }).catch(() => {})] : null,
+  ]);
+}
+// A linha de acoes aparece na ultima mensagem de cada lado; nas outras, com um toque nela.
+function comAcoes(no, m, acoes) {
+  if (!m.id || !acoes.length) return no;
+  no.append(acoesDaMensagem(acoes));
+  no.addEventListener('click', (ev) => {
+    if (!ev.target.closest('a, button') && !String(getSelection())) no.classList.toggle('mostra-acoes');
+  });
+  return no;
 }
 const visiveis = (itens) => (LOCAL.ferramentas ? itens : itens.filter((m) => m.role !== 'tool'));
 
 // ------------------------------------------------------------ anexos (o mesmo formato do app do computador)
-// Caminhos da pasta data/anexos dentro de uma mensagem saem do texto e viram miniatura ou cartao.
-const RE_ANEXO_LINHA = /^[ \t]*"?((?:[A-Za-z]:)?[^\n"]*?[\\/]anexos[\\/](\d{4}-\d{2}-\d{2}-[0-9a-f]{8})[\\/]([\p{L}\p{N}._-]{1,80}))"?[ \t]*$/gmu;
-const RE_ANEXO_SOLTO = /(?:[A-Za-z]:)?[^\s"'`]*[\\/]anexos[\\/](\d{4}-\d{2}-\d{2}-[0-9a-f]{8})[\\/]([\p{L}\p{N}._-]{1,80})/gu;
-function anexosDoTexto(texto) {
-  const itens = [];
-  const add = (pasta, nome) => itens.push({ url: `/api/anexo/${pasta}/${encodeURIComponent(nome)}`, nome, imagem: /\.(png|jpe?g|gif|webp|bmp)$/i.test(nome) });
-  let t = String(texto || '').replace(RE_ANEXO_LINHA, (_, _c, pasta, nome) => (add(pasta, nome), ''));
-  t = t.replace(RE_ANEXO_SOLTO, (_, pasta, nome) => (add(pasta, nome), ''));
-  return { texto: t.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim(), itens };
-}
 function anexoNaConversa(a) {
   if (a.imagem) {
     const img = el('img', { src: a.url, alt: a.nome, loading: 'lazy' });
@@ -1123,19 +1432,6 @@ function duasVezes(botao, texto, acao) {
 }
 
 // ------------------------------------------------------------ mudancas (o diff da pasta da sessao)
-// A aba "Mudancas" da sessao: a lista de arquivos com as linhas somadas e tiradas e, abaixo, o diff de
-// cada um. Tocar numa linha abre um campo de comentario; os comentarios juntados vao para a sessao numa
-// mensagem so, pela mesma rota das mensagens (que passa pelo filtro do computador).
-const ESTADO_ARQUIVO = { novo: 'Novo', apagado: 'Apagado', renomeado: 'Renomeado' };
-const linhaDoComentario = (c) => `No arquivo ${c.caminho}, linha ${c.num} (${c.t === ' ' ? '' : `${c.t} `}"${c.x.trim().slice(0, 200)}"): ${c.texto}`;
-// "@@ -12,7 +12,9 @@ function x" vira "Linhas 12 a 20 · function x" (as de depois; num arquivo apagado, as de antes).
-function tituloDoTrecho(cab) {
-  const m = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$/.exec(cab);
-  if (!m) return cab;
-  const [ini, qtd] = Number(m[4] ?? 1) ? [Number(m[3]), Number(m[4] ?? 1)] : [Number(m[1]), Number(m[2] ?? 1)];
-  const faixa = qtd > 1 ? `Linhas ${ini} a ${ini + qtd - 1}` : `Linha ${ini}`;
-  return m[5] ? `${faixa} · ${m[5].trim()}` : faixa;
-}
 const numerosDoDiff = (f) =>
   el('span', { class: 'mud-num' }, el('span', { class: 'mais', 'data-zero': String(!f.somadas), text: `+${f.somadas}` }), el('span', { class: 'menos', 'data-zero': String(!f.tiradas), text: `−${f.tiradas}` }));
 
@@ -1476,16 +1772,25 @@ function criarSessao(id, abaInicial) {
   }
 
   // --- conversa
-  const fazendo = el('p', { class: 'fazendo' });
-  const contexto = el('p', { class: 'linha' });
-  const numeros = el('p', { class: 'linha' });
-  const ctxCels = el('div', { class: 'celulas', role: 'meter', 'aria-label': 'Contexto usado', 'aria-valuemin': '0', 'aria-valuemax': '100' });
-  const tarefasTexto = el('span');
-  const tarefasCels = el('div', { class: 'celulas' });
-  const tarefasLista = el('ol');
-  const tarefas = el('details', { class: 'tarefas' }, el('summary', null, tarefasTexto, tarefasCels), tarefasLista);
-  const info = el('div', { class: 's-info' }, fazendo, contexto, ctxCels, numeros, tarefas);
+  // O que mais se olha, numa linha; o toque abre tudo o que o computador sabe da sessao.
+  const fichas = el('span', { class: 'fichas' });
+  const info = el('button', { class: 's-info', type: 'button', 'aria-label': 'Ver os detalhes da sessão', onclick: () => detalhes.abrir() }, fichas, icone('info', 20));
+  const detalhes = folhaDeDetalhes(id);
   const conversa = el('div', { class: 'conversa', role: 'log', 'aria-label': 'Conversa', tabIndex: 0 });
+  const mandarDeNovo = (texto) => {
+    const desistir = fim.mandou(texto, criarMensagem({ role: 'user', text: texto }));
+    mandar({ t: 'send', instance: id, text: texto }, (erro) => erro && (desistir?.(), avisar(erro)));
+  };
+  // "Mandar de novo", depois de um erro, repete a sua ultima mensagem
+  const fim = fimDaConversa(conversa, { reenviar: () => mandarDeNovo((S.conversa || []).filter((m) => m.role === 'user').at(-1)?.text || 'Continue de onde parou.') });
+  const acoesDaSua = (m) =>
+    sessao()?.canSend
+      ? [
+          ['pencil-simple', 'Editar e mandar de novo', () => ((campo.value = m.text), ajustarAltura(), campo.focus())],
+          ['repeat', 'Mandar de novo', () => mandarDeNovo(m.text)],
+        ]
+      : [];
+  const escritor = escritorDaConversa(fim, (m) => criarMensagem(m, acoesDaSua(m)));
   const busca = buscaNaConversa(conversa);
   const painelConversa = el('div', { class: 'painel' }, el('div', null, info, busca.raiz), conversa);
   const botaoBusca = el('button', { class: 'so-icone', type: 'button', 'aria-label': 'Buscar na conversa', onclick: () => (busca.aberta ? busca.fechar() : busca.abrir()) }, icone('magnifying-glass', 22));
@@ -1515,14 +1820,16 @@ function criarSessao(id, abaInicial) {
   const pedidos = el('div', { class: 'pedidos' });
   const rapidas = el('div', { class: 'rapidas', role: 'group', 'aria-label': 'Mensagens rápidas' });
   const campo = el('textarea', { rows: 1, 'aria-label': 'Mensagem para o Claude' });
-  const enviar = el('button', { class: 'botao principal', type: 'submit', 'aria-label': 'Enviar' }, icone('paper-plane-right', 22));
+  const enviar = el('button', { class: 'botao principal enviar', type: 'submit', 'aria-label': 'Enviar', onclick: () => enviar.dataset.modo === 'parar' && tecla('esc', 'Interrompido') }, icone('arrow-up', 20));
   const nota = el('p', { class: 'nota' });
   // Anexos: o clipe abre Fotos, Camera ou Arquivos (no iPhone e no Android); colar uma imagem tambem anexa.
   const anexar = el('button', { class: 'botao anexar', type: 'button', 'aria-label': 'Anexar foto ou arquivo' }, icone('paperclip', 22));
   const escolherArquivo = el('input', { type: 'file', hidden: true, multiple: true });
   const prontos = el('div', { class: 'anexos-prontos', role: 'list', 'aria-label': 'Anexos desta mensagem', hidden: true });
   const sugestoes = el('ul', { class: 'sugestoes', role: 'listbox', 'aria-label': 'Arquivos da pasta', hidden: true });
-  const form = el('form', { class: 'escrever' }, sugestoes, prontos, anexar, campo, enviar, escolherArquivo);
+  const comBarra = el('button', { class: 'botao anexar', type: 'button', 'aria-label': 'Comandos do agente' }, icone('terminal-window', 21));
+  const trocarModelo = el('button', { class: 'chip-modelo', type: 'button', onclick: () => folhaDoModelo(sessao()) }, el('span'), icone('caret-down', 14));
+  const form = el('form', { class: 'escrever' }, sugestoes, prontos, campo, el('div', { class: 'escrever-barra' }, anexar, comBarra, trocarModelo, enviar), escolherArquivo);
   const filaMsgs = cartoesDaFila(id);
   const baixo = el('div', { class: 's-baixo' }, pedidos, rapidas, nota, filaMsgs.raiz, form);
   const raiz = el(
@@ -1540,11 +1847,39 @@ function criarSessao(id, abaInicial) {
       ? 'A conversa aparece aqui depois da sua primeira mensagem. Se o Claude Code perguntar algo ao abrir, a pergunta surge logo abaixo, com botões.'
       : 'A conversa aparece aqui assim que a sessão trocar mensagens.';
   const enviarTexto = (texto, ok) => mandar({ t: 'send', instance: id, text: texto }, (erro) => avisar(erro || ok));
+  // Modelo e esforco a um toque da caixa de mensagem, sem passar por Controles.
+  function folhaDoModelo(s) {
+    if (!s) return;
+    if (!s.hosted) return detalhes.abrir();
+    const atual = String(s.model || '').toLowerCase();
+    const opcao = (texto, marcado, comando, aviso) =>
+      el('button', { class: 'folha-opcao', type: 'button', role: 'radio', 'aria-checked': String(marcado), onclick: () => (d.close(), enviarTexto(comando, aviso)) }, el('span', { class: 'folha-marca', 'aria-hidden': 'true' }, marcado ? icone('check', 20) : null), el('b', { text: texto }));
+    const d = el(
+      'dialog',
+      { class: 'folha', 'aria-label': 'Modelo e esforço' },
+      el('div', { class: 'folha-alca', 'aria-hidden': 'true' }),
+      el('h2', { text: 'Modelo' }),
+      el('div', { class: 'folha-lista', role: 'radiogroup', 'aria-label': 'Modelo' }, S.host.models.map((m) => opcao(MODELOS[m] || m, atual.includes(m) && m !== 'opusplan', `/model ${m}`, `Modelo trocado para ${MODELOS[m] || m}`))),
+      el('h2', { class: 'folha-outro', text: 'Esforço de raciocínio' }),
+      el('div', { class: 'folha-lista em-linha', role: 'radiogroup', 'aria-label': 'Esforço de raciocínio' }, S.host.efforts.map((e) => opcao(ESFORCOS[e] || e, s.effort === e, `/effort ${e}`, `Esforço trocado para ${ESFORCOS[e] || e}`))),
+    );
+    d.addEventListener('click', (ev) => ev.target === d && d.close());
+    d.addEventListener('close', () => setTimeout(() => d.remove(), 260));
+    document.body.append(d);
+    d.showModal();
+  }
+  const pintarEnviar = () => {
+    const tem = campo.value.trim() || anexos.some((a) => a.caminho);
+    const s = sessao();
+    modoDoEnviar(enviar, !tem && !!s?.hosted && s.status === 'working');
+    enviar.disabled = !s?.canSend || (enviar.dataset.modo !== 'parar' && !tem);
+  };
   const tecla = (k, ok) => mandar({ t: 'key', instance: id, key: k }, (erro) => (erro ? avisar(erro) : ok && avisar(ok)));
 
   const ajustarAltura = () => {
     campo.style.height = 'auto';
     campo.style.height = `${Math.min(campo.scrollHeight + 4, window.innerHeight * 0.34)}px`;
+    pintarEnviar();
   };
   // "@" cita um arquivo da pasta da sessao: a lista aparece acima da caixa enquanto se digita.
   let pedidoArquivos = 0;
@@ -1565,9 +1900,37 @@ function criarSessao(id, abaInicial) {
     sugestoes.hidden = true;
     ajustarAltura();
   }
+  // "/" no comeco da mensagem lista os comandos, as skills e os comandos personalizados desta sessao.
+  let comandos = null;
+  function sugerirComandos() {
+    const q = /^\/(\S*)$/.exec(campo.value)?.[1];
+    if (q == null) return false;
+    if (!comandos) {
+      comandos = [];
+      mandar({ t: 'comandos', instance: id }, (erro, r) => {
+        comandos = erro ? [] : (r.itens || []).filter((c) => !c.bloqueado);
+        sugerirComandos();
+      });
+    }
+    const itens = comandos.filter((c) => semAcento(c.nome).includes(semAcento(q))).sort((a, b) => b.nome.startsWith(`/${q}`) - a.nome.startsWith(`/${q}`)).slice(0, 30);
+    sugestoes.hidden = !itens.length;
+    sugestoes.replaceChildren(
+      ...itens.map((c) =>
+        el('li', { role: 'option' }, el('button', { type: 'button', onpointerdown: (ev) => ev.preventDefault(), onclick: () => ((campo.value = `${c.nome} `), (sugestoes.hidden = true), campo.focus(), ajustarAltura()) }, el('b', { text: c.nome }), el('span', { text: c.desc || c.origem || '' }))),
+      ),
+    );
+    return true;
+  }
+  comBarra.addEventListener('click', () => {
+    if (!campo.value.trim()) campo.value = '/';
+    campo.focus();
+    ajustarAltura();
+    if (!sugerirComandos()) avisar('Os comandos vão no começo da mensagem.');
+  });
   function sugerirArquivos() {
     const cit = citacao();
     clearTimeout(esperaArquivos);
+    if (sugerirComandos()) return;
     if (!cit) return void (sugestoes.hidden = true);
     esperaArquivos = setTimeout(() => {
       const n = ++pedidoArquivos;
@@ -1593,7 +1956,7 @@ function criarSessao(id, abaInicial) {
   let passoHistorico = -1;
   const historico = () => {
     const lista = [];
-    for (const m of S.conversa) {
+    for (const m of S.conversa || []) {
       const t = m.role === 'user' ? anexosDoTexto(m.text).texto.trim() : '';
       if (t && lista[lista.length - 1] !== t) lista.push(t);
     }
@@ -1626,21 +1989,31 @@ function criarSessao(id, abaInicial) {
     // Os caminhos vao no fim, um por linha: o agente le os arquivos e a conversa mostra a miniatura.
     const texto = [campo.value.trim(), vao.map((a) => a.caminho).join('\n')].filter(Boolean).join('\n\n');
     if (!texto) return;
-    enviar.disabled = true;
+    // A mensagem aparece na conversa na hora. Se o computador recusar, ela volta para a caixa.
+    const escrito = campo.value;
+    const desistir = fim.mandou(texto, criarMensagem({ role: 'user', text: texto }));
+    campo.value = '';
+    passoHistorico = -1;
+    sugestoes.hidden = true;
+    anexos = anexos.filter((a) => !vao.includes(a));
+    desenharAnexos();
+    ajustarAltura();
     mandar({ t: 'send', instance: id, text: texto }, (erro) => {
-      enviar.disabled = false;
-      if (erro) return avisar(erro);
-      campo.value = '';
-      passoHistorico = -1;
-      campo.style.height = 'auto';
-      anexos = anexos.filter((a) => !vao.includes(a));
+      if (!erro) return;
+      desistir?.();
+      if (!campo.value) campo.value = escrito;
+      anexos = [...vao, ...anexos];
       desenharAnexos();
+      ajustarAltura();
+      avisar(erro);
     });
   });
 
   // --- anexos: sobem na hora e aparecem como miniatura acima da caixa; o caminho so vai ao enviar
-  let anexos = [];
+  const daTela = pegarFotoDaTela(id);
+  let anexos = daTela ? [daTela] : [];
   function desenharAnexos() {
+    pintarEnviar();
     prontos.hidden = !anexos.length;
     prontos.replaceChildren(
       ...anexos.map((a) => {
@@ -1652,6 +2025,7 @@ function criarSessao(id, abaInicial) {
       }),
     );
   }
+  desenharAnexos();
   async function anexarArquivos(arquivos, colado = false) {
     if (anexos.length + arquivos.length > 10) {
       avisar('Até 10 anexos por mensagem.');
@@ -1749,7 +2123,7 @@ function criarSessao(id, abaInicial) {
     history.replaceState(null, '', `#/s/${encodeURIComponent(id)}${aba === 'conversa' ? '' : `/${aba}`}`);
     atualizar();
     if (aba === 'terminal') document.fonts.ready.then(pedirTela);
-    if (aba === 'conversa') conversa.scrollTop = conversa.scrollHeight;
+    if (aba === 'conversa') fim.rolar();
     if (aba === 'mudancas') mudancas.carregar();
   }
 
@@ -1846,13 +2220,11 @@ function criarSessao(id, abaInicial) {
     const pode = aba === 'conversa' && s.canSend && s.status !== 'ended';
     rapidas.hidden = !pode;
     if (!pode) return;
-    const trabalhando = s.hosted && s.status === 'working';
-    const marca = JSON.stringify([trabalhando, S.prefs.rapidas]);
+    const marca = JSON.stringify(S.prefs.rapidas);
     if (marca === ultimasRapidas) return;
     ultimasRapidas = marca;
     rapidas.replaceChildren(
-      ...(trabalhando ? [el('button', { class: 'botao', type: 'button', onclick: () => tecla('esc', 'Interrompido') }, icone('hand-palm', 18), 'Interromper')] : []),
-      ...S.prefs.rapidas.map((r) => el('button', { class: 'botao quieto', type: 'button', text: r, onclick: () => enviarTexto(r, 'Enviada') })),
+      ...S.prefs.rapidas.map((r) => el('button', { class: 'botao quieto', type: 'button', text: r, onclick: () => mandarDeNovo(r) })),
     );
   }
 
@@ -1880,42 +2252,30 @@ function criarSessao(id, abaInicial) {
     abas.hidden = false;
     pintar(raiz, conta.cor);
     titulo.textContent = nomeDaSessao(s);
-    onde.textContent = [conta.nome, s.model, pasta(s.cwd)].filter(Boolean).join(', ');
+    onde.textContent = [conta.nome, pasta(s.cwd)].filter(Boolean).join(', ');
     const viva = s.status !== 'ended';
     pista.definir(!viva ? 'dorme' : precisa(s) ? 'pede' : s.status === 'working' ? 'trabalha' : 'parado');
     ficha.dataset.vida = viva ? 'ativa' : 'apagada';
     if (aba === 'terminal' && !s.hosted) return trocarAba('controles');
 
-    fazendo.textContent = s.status === 'idle' ? 'Esperando sua mensagem' : oQueFaz(s);
-    contexto.hidden = ctxCels.hidden = !s.ctx?.size;
-    if (s.ctx?.size) {
-      const p = s.ctx.pct ?? 0;
-      contexto.replaceChildren(el('span', null, 'Contexto da conversa ', el('b', { text: `${Math.round(p)}%` }), `, ${compacto.format(s.ctx.in)} de ${compacto.format(s.ctx.size)} tokens`));
-      celulas(ctxCels, 20, Math.min(20, Math.ceil(p / 5)), { quenteDe: 16 });
-      ctxCels.setAttribute('aria-valuenow', String(Math.round(p)));
-    }
-    const partes = [];
+    fim.atualizar(s);
+    detalhes.atualizar(s);
     const gastos = s.tokens.in + s.tokens.cw + s.tokens.out;
-    if (gastos) partes.push(el('span', null, 'Gasto da sessão ', el('b', { text: compacto.format(gastos) }), ' tokens'));
-    if (s.lines && (s.lines.add || s.lines.rem)) partes.push(el('span', null, 'Linhas ', el('b', { text: `+${s.lines.add} -${s.lines.rem}` })));
-    numeros.replaceChildren(...partes);
-    numeros.hidden = !partes.length;
-
-    tarefas.hidden = !s.tasks.length;
-    if (s.tasks.length) {
-      const feitas = s.tasks.filter((t) => t.status === 'completed').length;
-      const emCurso = s.tasks.some((t) => t.status === 'in_progress');
-      tarefasTexto.textContent = `Tarefas: ${feitas} de ${s.tasks.length} feitas`;
-      celulas(tarefasCels, s.tasks.length, feitas, { agora: emCurso ? feitas : -1 });
-      tarefasLista.replaceChildren(
-        ...s.tasks.map((t) => el('li', { 'data-s': t.status }, icone(t.status === 'completed' ? 'check' : 'caret-right', 16), el('span', { text: `${t.subject}${t.status === 'in_progress' ? ' (em andamento)' : ''}` }))),
-      );
-    }
+    const feitas = s.tasks.filter((t) => t.status === 'completed').length;
+    const partes = [
+      s.ctx?.size ? ['gauge', `${Math.round(s.ctx.pct ?? 0)}% do contexto`, (s.ctx.pct ?? 0) >= 80] : null,
+      s.tasks.length ? ['list-checks', `${feitas} de ${s.tasks.length} tarefas`] : null,
+      s.lines && (s.lines.add || s.lines.rem) ? ['git-diff', `+${s.lines.add} −${s.lines.rem}`] : null,
+      gastos ? ['coins', `${compacto.format(gastos)} tokens`] : null,
+    ].filter(Boolean);
+    fichas.replaceChildren(...(partes.length ? partes : [[null, 'Detalhes da sessão']]).map(([ic, texto, aperta]) => el('span', { 'data-aperta': aperta ? 'sim' : 'nao' }, ic && icone(ic, 16), texto)));
+    trocarModelo.firstChild.textContent = [nomeModelo(s.model) || 'Modelo', ESFORCOS[s.effort]].filter(Boolean).join(', ');
+    trocarModelo.setAttribute('aria-label', `Modelo e esforço: ${trocarModelo.textContent}`);
 
     if (aba === 'controles') desenharControles(s, conta);
     else ultimoControle = '';
 
-    const semNada = conversa.querySelector('.vazio');
+    const semNada = conversa.querySelector(':scope > .vazio');
     if (semNada) semNada.textContent = textoVazio(s);
 
     sincronizarPedidos(pedidos, pedidosDe([s]));
@@ -1932,26 +2292,27 @@ function criarSessao(id, abaInicial) {
     }
     baixo.hidden = false;
     form.hidden = !viva || aba !== 'conversa';
-    campo.disabled = enviar.disabled = !s.canSend;
-    campo.placeholder = s.hosted ? 'Mensagem ou /comando' : 'Escreva para o Claude';
+    campo.disabled = comBarra.disabled = anexar.disabled = !s.canSend;
+    pintarEnviar();
+    campo.placeholder = !s.canSend ? 'Só leitura' : s.status === 'working' ? 'Escreva a próxima mensagem' : `Mensagem para ${agenteDaConta(conta).curto || 'o agente'}`;
     nota.textContent = !viva ? 'Sessão encerrada.' : s.canSend ? '' : 'Esta sessão não recebe mensagens do celular. Abra-a pelo atalho da conta, com o duckV ligado.';
     nota.hidden = !nota.textContent || aba !== 'conversa';
   }
 
   function desenharConversa(tudo, novas) {
-    const noFim = conversa.scrollHeight - conversa.scrollTop - conversa.clientHeight < 120;
     if (tudo) {
-      const itens = visiveis(S.conversa);
-      conversa.replaceChildren(...(itens.length ? itens.map(criarMensagem) : [el('p', { class: 'vazio', text: textoVazio(sessao()) })]));
-      conversa.scrollTop = conversa.scrollHeight;
+      const itens = visiveis(S.conversa || []);
+      escritor.zerar();
+      if (itens.length) for (const m of itens.slice(-600)) escritor.por(m, false);
+      else fim.por(S.conversa ? el('p', { class: 'vazio', text: textoVazio(sessao()) }) : esqueletoDaConversa());
+      fim.chegou(S.conversa || [], true);
       busca.refazer();
       return;
     }
     const itens = visiveis(novas);
-    if (!itens.length) return;
-    conversa.querySelector('.vazio')?.remove();
-    conversa.append(...itens.map(criarMensagem));
-    if (noFim) conversa.scrollTop = conversa.scrollHeight;
+    if (itens.length) conversa.querySelector(':scope > .vazio, :scope > .conversa-esqueleto')?.remove();
+    for (const m of itens) escritor.por(m, true);
+    fim.chegou(novas, false);
     busca.refazer();
   }
 
@@ -1964,6 +2325,8 @@ function criarSessao(id, abaInicial) {
     religou: () => aba === 'terminal' && pedirTela(),
     montada: () => aba === 'terminal' && document.fonts.ready.then(pedirTela),
     fechar: () => {
+      fim.fechar();
+      detalhes.fechar();
       observador.disconnect();
       if (pediuTela) mandar({ t: 'term', instance: id, on: false });
     },
@@ -2442,10 +2805,6 @@ function criarOpcoes() {
 }
 
 // ------------------------------------------------------------ automacoes agendadas
-// Na hora marcada, o computador abre uma sessao (conta, pasta) com a primeira mensagem escrita aqui.
-// Todo dia, nos dias uteis, uma vez por semana ou por uma expressao cron. Nada roda atrasado: com o
-// computador desligado na hora, a execucao entra no historico como perdida e a proxima e a de amanha.
-const DIAS_SEMANA = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
 const TIPOS_QUANDO = [['diario', 'Todo dia'], ['dias-uteis', 'Dias úteis'], ['semanal', 'Uma vez por semana'], ['cron', 'Cron']];
 const fDiaCurto = new Intl.DateTimeFormat('pt-BR', { weekday: 'short', day: 'numeric', month: 'short' });
 // "hoje às 08:30", "amanhã às 08:30" ou "sex., 23 de out. às 08:30"
@@ -2456,13 +2815,6 @@ function quandoRelativo(ts) {
   const dias = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate())) / 86400000);
   const dia = dias === 0 ? 'hoje' : dias === 1 ? 'amanhã' : dias === -1 ? 'ontem' : fDiaCurto.format(d);
   return `${dia} às ${fHora.format(d)}`;
-}
-function textoDaExecucao(x) {
-  if (!x) return '';
-  if (x.perdida) return `Perdida ${quandoRelativo(x.marcada || x.em)}: o computador estava desligado`;
-  if (x.erro) return `Não abriu ${quandoRelativo(x.em)}: ${x.erro}`;
-  const conta = x.conta ? S.contas.find((c) => c.id === x.conta)?.nome : null;
-  return `Abriu a sessão ${quandoRelativo(x.em)}${conta ? ` em ${conta}` : ''}${x.manual ? ' (rodada à mão)' : ''}`;
 }
 
 // A lista: nome, quando, próxima e última execução. Tocar numa abre a tela dela.
@@ -2776,6 +3128,9 @@ function rota() {
   try {
     if (m) return { tipo: 'sessao', id: decodeURIComponent(m[1]), aba: m[2] === 'ajustes' ? 'controles' : m[2] || 'conversa' };
     if (h === '#/opcoes') return { tipo: 'opcoes' };
+    if (h === '#/computador') return { tipo: 'computador' };
+    if (h === '#/conversas') return { tipo: 'conversas' };
+    if (h === '#/uso') return { tipo: 'uso' };
     if (h === '#/automacoes') return { tipo: 'automacoes' };
     m = /^#\/automacoes\/([^/]+)$/.exec(h);
     if (m) return { tipo: 'automacao', id: m[1] === 'nova' ? null : decodeURIComponent(m[1]) };
@@ -2809,40 +3164,33 @@ function desenhar() {
     telaAtual?.fechar?.();
     if (S.aberta) mandar({ t: 'close' });
     S.aberta = null;
-    S.conversa = [];
+    S.conversa = null;
     S.tela = null;
     chaveAtual = chave;
+    const TELAS = {
+      sessao: () => criarSessao(r.id, r.aba),
+      nova: () => criarNova(r.conta),
+      opcoes: criarOpcoes,
+      computador: criarComputador,
+      conversas: criarConversas,
+      uso: criarUso,
+      automacoes: criarAutomacoesTela,
+      automacao: () => criarAutomacao(r.id),
+      inicio: criarInicio,
+    };
+    telaAtual = TELAS[r.tipo]();
+    tela.replaceChildren(telaAtual.raiz, navegacao.raiz);
+    navegacao.atualizar(r.tipo);
     if (r.tipo === 'sessao') {
-      telaAtual = criarSessao(r.id, r.aba);
       S.aberta = r.id;
-      tela.replaceChildren(telaAtual.raiz);
       telaAtual.conversa(true);
       mandar({ t: 'open', instance: r.id });
-    } else if (r.tipo === 'nova') {
-      telaAtual = criarNova(r.conta);
-      tela.replaceChildren(telaAtual.raiz);
-      window.scrollTo(0, 0);
-    } else if (r.tipo === 'opcoes') {
-      telaAtual = criarOpcoes();
-      tela.replaceChildren(telaAtual.raiz);
-      window.scrollTo(0, 0);
-    } else if (r.tipo === 'automacoes') {
-      telaAtual = criarAutomacoesTela();
-      tela.replaceChildren(telaAtual.raiz);
-      window.scrollTo(0, 0);
-    } else if (r.tipo === 'automacao') {
-      telaAtual = criarAutomacao(r.id);
-      tela.replaceChildren(telaAtual.raiz);
-      window.scrollTo(0, 0);
-    } else {
-      telaAtual = criarInicio();
-      tela.replaceChildren(telaAtual.raiz);
-      window.scrollTo(0, 0);
-    }
+    } else window.scrollTo(0, 0);
     telaAtual.atualizar();
     telaAtual.montada?.();
     return;
   }
+  navegacao.atualizar(r.tipo);
   telaAtual.atualizar();
 }
 

@@ -96,7 +96,7 @@ fun Saudacao(e: Estado, agora: Long, pato: String, modifier: Modifier = Modifier
         }
         Column(Modifier.weight(1f).padding(start = if (pato == "nenhum") 0.dp else 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (nome != null) "${p.oi}, $nome" else p.oi, style = Texto.titulo, color = c.texto, maxLines = 1)
+                Text(if (nome != null) "${p.oi}, $nome" else p.oi, style = Texto.saudacao, color = c.texto, maxLines = 1)
                 // o sol ou a lua, pequenos, depois do nome
                 if (p.noite) PixelArte(LUA, Modifier.padding(start = 8.dp).size(16.dp), mapOf('#' to Color(0xFFF2D06B), 'o' to c.apoio))
                 else PixelArte(SOL, Modifier.padding(start = 8.dp).size(16.dp), mapOf('#' to Color(0xFFFFB22E)))

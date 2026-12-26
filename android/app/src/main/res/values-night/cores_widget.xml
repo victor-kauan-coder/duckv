@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_fundo">#271E19</color>
-    <color name="widget_texto">#F1DFD6</color>
-    <color name="widget_apoio">#FFB68A</color>
+    <color name="widget_fundo">#30302E</color>
+    <color name="widget_texto">#F5F4EF</color>
+    <color name="widget_apoio">#EB9A7C</color>
 </resources>

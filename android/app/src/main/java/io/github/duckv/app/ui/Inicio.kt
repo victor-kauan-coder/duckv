@@ -32,9 +32,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Settings
@@ -42,7 +45,6 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.runtime.collectAsState
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -109,7 +111,7 @@ fun Logo(modifier: Modifier = Modifier, tamanho: Int = 22) {
     Row(modifier) {
         // as duas partes na mesma linha de base: o V em pixels pousa no chao do "duck"
         Text("duck", style = Texto.marca.copy(fontSize = tamanho.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.2).sp), color = cores.texto, modifier = Modifier.alignByBaseline())
-        Text("V", style = Texto.marca.copy(fontFamily = Pixel, fontSize = (tamanho * 1.12f).sp, lineHeight = (tamanho * 1.12f).sp), color = Laranja, modifier = Modifier.alignByBaseline().padding(start = 1.dp))
+        Text("V", style = Texto.marca.copy(fontFamily = Pixel, fontSize = (tamanho * 1.12f).sp, lineHeight = (tamanho * 1.12f).sp), color = cores.primario, modifier = Modifier.alignByBaseline().padding(start = 1.dp))
     }
 }
 
@@ -124,6 +126,7 @@ fun Inicio(
     aoOpcoes: () -> Unit,
     aoVerTela: (Sessao) -> Unit,
     aoHistorico: (String) -> Unit = {},
+    aoComputador: () -> Unit = {},
 ) {
     val c = cores
     val agora = relogio(e)
@@ -196,6 +199,13 @@ fun Inicio(
                         }) { Icon(Icons.Outlined.Download, if (novos > 0) "Arquivos do computador, $novos novos" else "Arquivos do computador", tint = c.apoio) }
                     }
                 }
+                // a tela do computador ao vivo; o ponto avisa que um agente a esta usando
+                val pc = e?.computador
+                if (pc?.ok == true) IconButton(aoComputador) {
+                    androidx.compose.material3.BadgedBox(badge = { if (pc.uso != null) androidx.compose.material3.Badge(containerColor = c.primario) }) {
+                        Icon(Icons.Outlined.DesktopWindows, if (pc.uso != null) "Tela do computador, em uso por um agente" else "Tela do computador", tint = c.apoio)
+                    }
+                }
                 IconButton(aoOpcoes) { Icon(Icons.Outlined.Settings, "Opções", tint = c.apoio) }
             }
 
@@ -226,6 +236,8 @@ fun Inicio(
                 if (ligado != false) Column(Modifier.padding(16.dp)) { Esqueleto() }
                 return@Column
             }
+
+            if (e.computador?.uso != null) FaixaTela(e, aoComputador, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp))
 
             // o patinho do lobby: bom dia, boa tarde ou boa noite, e como o bando esta
             Saudacao(e, agora, pato, Modifier.padding(start = 12.dp, end = 16.dp, top = 2.dp, bottom = 10.dp))
@@ -310,13 +322,13 @@ fun Inicio(
                                 PixelArte(NOTEBOOK, Modifier.size(64.dp), mapOf('#' to c.texto, 'o' to c.elevada, 'b' to c.apoio, 'm' to Color(conta.cor)))
                                 Text("Nenhuma sessão aberta", style = Texto.rotulo, color = c.texto, modifier = Modifier.padding(top = 12.dp))
                                 Text(
-                                    if (e.host.disponivel) "Toque em Abrir sessão ou continue uma conversa antiga em Todas as conversas."
+                                    if (e.host.disponivel) "Diga embaixo o que você quer fazer, ou continue uma conversa antiga em Todas as conversas."
                                     else "Abra o atalho ${conta.id} no computador.",
                                     style = Texto.apoio, color = c.apoio, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp),
                                 )
                             }
                         }
-                        for (s in ss) LinhaSessao(s, Color(conta.cor)) { aoAbrirSessao(s.id) }
+                        for (s in ss) LinhaSessao(s, Color(conta.cor), agora) { aoAbrirSessao(s.id) }
                     }
                     if (!podeAvisar) Box(Modifier.padding(16.dp)) {
                         Aviso(Icons.Rounded.NotificationsActive, "Avisos desligados", "Ative para saber quando uma conta pedir permissão, terminar ou reiniciar o limite.", erro = false) {
@@ -338,14 +350,25 @@ fun Inicio(
         }
         // a acao principal da tela
         if (e != null && e.host.disponivel && contas.isNotEmpty()) {
-            ExtendedFloatingActionButton(
-                { aoNova(contas.getOrNull(pager.currentPage)?.id) },
-                Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(16.dp),
-                containerColor = c.primario, contentColor = c.noPrimario,
+            // a caixa de mensagem do comeco: abre a tela que escolhe pasta e modelo e ja recebe o texto
+            val forma = RoundedCornerShape(26.dp)
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to c.fundo.copy(alpha = 0f), 0.35f to c.fundo, 1f to c.fundo))
+                    .navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 12.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Add, null)
-                Spacer8()
-                Text("Abrir sessão", style = Texto.rotulo)
+                Row(
+                    Modifier.widthIn(max = 600.dp).fillMaxWidth().clip(forma).background(if (c.escuro) c.cartao else c.superficie).border(1.dp, c.linha, forma)
+                        .clickable(role = Role.Button, onClickLabel = "Abrir sessão") { aoNova(contas.getOrNull(pager.currentPage)?.id) }
+                        .heightIn(min = 56.dp).padding(start = 20.dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("O que vamos fazer?", style = Texto.corpo, color = c.apoio, modifier = Modifier.weight(1f))
+                    Box(Modifier.size(40.dp).clip(CircleShape).background(c.primario), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.ArrowUpward, null, tint = c.noPrimario, modifier = Modifier.size(22.dp))
+                    }
+                }
             }
         }
     }
@@ -372,9 +395,6 @@ fun Inicio(
         )
     }
 }
-
-@Composable
-private fun Spacer8() = Box(Modifier.width(12.dp))
 
 /**
  * Seletor de conta: um cartao tonal com o patinho, o nome, o agente e o limite da conta aberta.
@@ -447,7 +467,7 @@ private fun LinhaConta(e: Estado, o: Conta, agora: Long, marcada: Boolean, aoEsc
     val pct = o.cinco?.pct
     Row(
         Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(14.dp))
-            .background(if (marcada) c.invFundo else Color.Transparent)
+            .background(if (marcada) c.marcado else Color.Transparent)
             .clickable(role = Role.RadioButton, onClickLabel = "Abrir ${o.nome}", onClick = aoEscolher)
             .semantics { selected = marcada }
             .heightIn(min = 64.dp).padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
@@ -456,14 +476,14 @@ private fun LinhaConta(e: Estado, o: Conta, agora: Long, marcada: Boolean, aoEsc
         Pato(eo.bicho, "parado", Color(o.cor), Modifier.size(width = 46.dp, height = 36.dp), andar = false, tocavel = false, tipo = o.pato)
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(o.nome, style = Texto.conta, color = if (marcada) c.invTexto else c.texto, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(o.nome, style = Texto.conta, color = c.texto, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 if (pede) Box(Modifier.padding(start = 8.dp).size(8.dp).clip(CircleShape).background(c.perigo))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AgenteIcone(e.agente(o.agente), 12.dp, Modifier.padding(end = 6.dp))
                 Text(
                     "${e.agente(o.agente).curto} · ${if (o.semLogin) "saiu do login" else eo.texto}", style = Texto.pequeno,
-                    color = when { pede -> c.realce; eo.bicho == "cansado" -> c.perigo; marcada -> c.invApoio; else -> c.apoio },
+                    color = when { pede -> c.realce; eo.bicho == "cansado" -> c.perigo; else -> c.apoio },
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -471,7 +491,7 @@ private fun LinhaConta(e: Estado, o: Conta, agora: Long, marcada: Boolean, aoEsc
         Column(Modifier.padding(start = 12.dp).width(52.dp), horizontalAlignment = Alignment.End) {
             Text(
                 if (pct != null) "${pct.toInt()}%" else "—", style = Texto.rotulo,
-                color = when { pct != null && pct >= 100 -> c.perigo; marcada -> c.invTexto; else -> c.texto },
+                color = when { pct != null && pct >= 100 -> c.perigo; else -> c.texto },
             )
             Celulas(100, (pct ?: 0.0).toInt().coerceIn(0, 100), Color(o.cor), Modifier.padding(top = 4.dp), quenteDe = 80, altura = 4.dp)
         }
@@ -653,6 +673,9 @@ private fun CartaoConta(e: Estado, conta: Conta, agora: Long, pato: String, modi
             }
         }
         Celulas(100, (cinco ?: 0.0).toInt().coerceIn(0, 100), cor, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp), quenteDe = 80, altura = 6.dp)
+        for (r in listOfNotNull(ritmo(conta.cinco, JANELA_5H, agora), ritmo(conta.semana, JANELA_SEMANA, agora)?.takeIf { it.second }?.let { it.first.replace("acaba ", "a semana acaba ") to true })) {
+            Text(r.first, style = Texto.pequeno.copy(fontWeight = if (r.second) FontWeight.Medium else FontWeight.Normal), color = if (r.second) c.realce else c.apoio, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+        }
         if (cinco == null) Text(if (conta.semLogin) "A conta saiu do login. Entre de novo nela para ver o limite." else if (conta.agente == "claude" || conta.agente == "codex") "Aparece depois da primeira resposta nesta conta." else "O ${e.agente(conta.agente).nome} não informa limite de uso.", style = Texto.pequeno, color = c.apoio, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
 
         Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 16.dp).height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -742,7 +765,7 @@ fun PontoStatus(status: String, cor: Color) {
  * (com o estado escrito) e, a direita, o anel do contexto. Quem precisa de voce ganha a linha em pessego.
  */
 @Composable
-private fun LinhaSessao(s: Sessao, cor: Color, aoTocar: () -> Unit) {
+private fun LinhaSessao(s: Sessao, cor: Color, agora: Long, aoTocar: () -> Unit) {
     val c = cores
     val pede = s.precisa
     val frente = if (pede) c.invTexto else c.texto
@@ -772,11 +795,19 @@ private fun LinhaSessao(s: Sessao, cor: Color, aoTocar: () -> Unit) {
             ) { PontoStatus(s.status, cor) }
         }
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
-            Text(s.titulo, style = Texto.corpo.copy(fontWeight = FontWeight.Medium), color = frente, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(s.titulo, style = Texto.corpo.copy(fontWeight = FontWeight.Medium), color = frente, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                // trabalhando, ha quanto tempo no turno; parada, quando foi a ultima novidade
+                val quando = s.turno?.takeIf { s.status == "working" && it.fim == null }?.let { falta(agora - it.em) } ?: s.atualizado.takeIf { it > 0 }?.let { haQuanto(it, agora) }
+                if (quando != null) Text(quando, style = Texto.pequeno, color = if (pede) c.invApoio else c.apoio, modifier = Modifier.padding(start = 8.dp))
+            }
+            val faz = if (s.status == "working" && !pede) atividadeDe(s).let { (t, d) -> if (d.isEmpty()) t else "$t: $d" } else oQueFaz(s)
             Text(
-                oQueFaz(s), style = Texto.apoio, color = if (pede) c.invApoio else c.apoio,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp),
+                faz, style = Texto.apoio, color = if (pede) c.invApoio else c.apoio,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp),
             )
+            val extras = extrasDaSessao(s)
+            if (extras.isNotEmpty()) Text(extras, style = Texto.pequeno, color = if (pede) c.invApoio else c.apoio, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
         }
         if (temSelo(s.origem)) Icon(iconeOrigem(s.origem), nomeOrigem(s.origem), Modifier.padding(start = 10.dp).size(20.dp), tint = if (pede) c.invApoio else c.apoio)
         else s.ctx?.pct?.let { AnelPequeno(it, if (pede) c.invTexto else cor, Modifier.padding(start = 10.dp)) }

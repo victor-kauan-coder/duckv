@@ -36,6 +36,7 @@ O **duckV** junta num app só os agentes de código que rodam no seu computador,
 - [O que você precisa](#o-que-você-precisa)
 - [Telas](#telas)
 - [Uso no dia a dia](#uso-no-dia-a-dia)
+- [Tela do computador](#tela-do-computador)
 - [Automações](#automações)
 - [Contas](#contas)
 - [Como funciona](#como-funciona)
@@ -57,6 +58,8 @@ O **duckV** junta num app só os agentes de código que rodam no seu computador,
 | **Vários agentes, várias contas** | Claude Code, Codex, Gemini CLI, OpenCode e Cline lado a lado. Cada conta mostra o ícone e o nome do agente, em todas as telas. |
 | **Todas as contas num lugar** | Uma tela por conta, com o limite de 5 horas e o da semana em tempo real (Claude Code e Codex). |
 | **Conversa completa** | Mensagens, tabelas, blocos de código, imagens, lista de tarefas e as ferramentas que o agente usa. |
+| **Tela do computador ao vivo** | Veja a tela do computador pelo app e, se você liberar, clique e digite nela. Os agentes também podem usar a tela, sempre com a sua permissão, por tempo limitado. |
+| **Espera com informação** | Enquanto o agente trabalha, a conversa diz o que ele faz agora, há quanto tempo, quantas ações e quantos tokens. Um botão na caixa para a resposta. |
 | **Contexto à vista** | Um anel ao lado da caixa de mensagem mostra quanto da memória da conversa já foi usado, com o detalhe a um toque. |
 | **Permissões no bolso** | Aceite, recuse ou recuse dizendo o que fazer no lugar. Direto na notificação, mesmo com o app fechado. |
 | **Abrir sessões pelo celular** | Escolha conta, pasta, modelo, esforço e modo de permissão; a sessão roda no computador e você comanda pelo app. |
@@ -355,6 +358,22 @@ Aparecem no topo da conta e como notificação, com o comando inteiro e três sa
 
 **Na própria notificação do Android** (app 2.13): os botões **Aceitar** e **Recusar** respondem sem abrir o app, inclusive comandos de várias linhas, desde que o comando caiba inteiro na notificação (até 15 linhas e 900 letras); comando maior só se aceita dentro do app, vendo tudo. As perguntas das sessões (menus numerados do agente) viram até 3 botões na notificação. Responder exige desbloquear o celular. A notificação de fim de tarefa tem **Responder**, para escrever ali mesmo.
 
+## Tela do computador
+
+Só no Windows, por enquanto. A tela **Computador** (na barra lateral do app do computador e nas telas do celular) mostra o que está na tela da máquina, ao vivo.
+
+**Pelo celular.** Vem desligado. No app do computador, em **Computador**, escolha se os celulares pareados podem **só ver** ou **ver e controlar**: tocar clica, e há botões para rolar, digitar e apertar teclas.
+
+**Pelos agentes.** As sessões do Claude Code ligadas ao duckV ganham ferramentas para ver a tela, ampliar uma área, clicar, arrastar, rolar, digitar, apertar teclas e trocar de janela. Na primeira vez, o agente diz para que precisa e você decide, no computador ou no celular:
+
+- a liberação vale para **uma sessão**, por **30 minutos**, e some se o duckV desligar;
+- uma faixa mostra que a tela está em uso, com **Encerrar** à mão. Se você mexer na tela pelo duckV, o agente para até você devolver o controle;
+- o agente não digita em terminais, editores de código nem no menu Iniciar: comandos continuam passando pela aprovação de sempre;
+- cada ação entra na lista **O que foi feito**. As fotos e o texto digitado não são gravados em disco.
+
+> [!IMPORTANT]
+> Com a tela liberada, o agente vê tudo o que estiver aberto nela. Feche o que for particular antes, e não deixe páginas de banco ou de senhas à vista.
+
 ## Automações
 
 Uma automação é uma hora marcada mais uma primeira mensagem: na hora, o duckV abre uma sessão sozinho, naquela pasta e naquela conta, e manda a mensagem como se você a tivesse digitado. Serve para o que se repete, como rodar os testes toda manhã ou revisar a semana toda sexta.
@@ -436,6 +455,10 @@ O duckV comanda o seu computador, então a segurança foi pensada em camadas:
 - Sair de uma conta só mexe dentro da pasta daquela conta: os comandos de sair vêm do adaptador do agente (nada digitado no celular entra neles) e os arquivos apagados são conferidos para estarem dentro da pasta.
 - Prévias e arquivos do projeto só abrem pelo app Android, nunca como página no navegador, para que um HTML de um projeto clonado não rode com a origem do duckV.
 - Mesmo com esses filtros, um celular pareado pode aceitar os pedidos dos agentes e mandar trabalho para eles. Trate o celular pareado como uma chave do seu computador: use bloqueio de tela e desparee aparelhos que você não usa mais.
+
+**Tela do computador**
+- Ver e controlar pelo celular vem desligado e só muda no app do computador. Um agente só usa a tela depois de uma liberação sua, para uma sessão, por 30 minutos.
+- As travas ficam no programa que move o mouse, não no agente: nada de digitar em terminais, no menu Iniciar ou no Executar, nem de usar atalhos do sistema. Janelas de administrador e a tela bloqueada do Windows recusam os comandos.
 
 **Contas**
 - O duckV nunca vê suas senhas. O login acontece na página de cada empresa; pelo celular, o duckV só repassa ao agente o código de uso único que a página mostra.
@@ -561,6 +584,7 @@ duckv/
 ├── hub/            servidor do duckV (HTTP + WebSocket), sessões, histórico, uso das contas
 │                   (worktrees.mjs: a cópia por pato da equipe; automacoes.mjs: as horas marcadas)
 ├── agent/          ganchos, linha de status e canal MCP que ligam cada Claude Code ao duckV
+│                   (tela.cs: o ajudante que fotografa a tela e move o mouse; hub/tela.mjs: quem pode usar)
 │                   (hub/agentes.mjs: o adaptador de cada agente; hub/diff.mjs: a aba Mudanças e o @)
 ├── android/        app nativo (Kotlin + Jetpack Compose, Material 3)
 ├── app/            versão web (PWA) do app e a interface do app do computador (desktop.*)
@@ -597,6 +621,7 @@ Roda todas as baterias, uma depois da outra, e mostra o resumo (`node tests/roda
 | `worktrees` | Uma cópia por pato: os worktrees e os branches criados, o `.git/info/exclude`, o resultado de cada pato, juntar (e a recusa com mudanças pendentes) e limpar |
 | `automacoes` | Automações agendadas: os presets e o cron, a próxima execução, a validação, a execução que abre a sessão, o histórico e a hora perdida com o computador desligado |
 | `desktop` | App do computador: a chave que só vale no próprio computador, pedidos que só o app pode fazer, terminal de verdade e arquivos de `node_modules` que não podem sair pelo servidor |
+| `tela` | Tela do computador, com um ajudante de mentira: a liberação por sessão, o prazo, a pausa quando a pessoa mexe, as travas e o que cada aparelho pode |
 | `rapido` | Abertura rápida (Ctrl+Alt+Espaço): o atalho, a janela isolada e o que o popup pode pedir ao app |
 | `retomar` | Sessões que voltam depois de desligar: o que fica anotado, a oferta ao ligar (sem abrir nada sozinho), a retomada com `--resume` na mesma conta, pasta e modo, descartar e encerrar |
 | `servico` | Modo serviço: a unidade do systemd, o LaunchAgent e o lançador do Windows com caminhos difíceis (aspas, `%`, `&`, acento), o vigia que religa, e sair do app com sessões abertas |
@@ -661,4 +686,4 @@ Rode **`desinstalar.cmd`** (Windows) ou `sh desinstalar.sh` (Linux e macOS). Ele
 
 ## Créditos
 
-Fontes Bricolage Grotesque, Pixelify Sans e JetBrains Mono (SIL Open Font License). Ícones Material Icons (Apache 2.0) no app Android e Phosphor (MIT) na versão web. O pato foi desenhado para este app.
+Fontes Pixelify Sans e JetBrains Mono (SIL Open Font License). Ícones Material Icons (Apache 2.0) no app Android e Phosphor (MIT) na versão web. O pato foi desenhado para este app.

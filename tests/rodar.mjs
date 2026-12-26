@@ -1,4 +1,4 @@
-// Roda todas as baterias de teste, uma de cada vez, mesmo se uma falhar, e mostra o resumo no fim.
+// Roda todas as baterias de teste, quatro por vez, mesmo se uma falhar, e mostra o resumo no fim.
 //   node tests/rodar.mjs              todas
 //   node tests/rodar.mjs seguranca    so as que tem esse nome
 import { spawn } from 'node:child_process';
@@ -6,38 +6,37 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 // Da mais rapida para a mais lenta; cada uma usa uma porta propria, entao nao se atrapalham.
-const SUITES = ['unidade', 'portabilidade', 'previas', 'nuvem', 'github', 'servidor', 'pareamento', 'sessoes', 'equipe', 'seguranca', 'desktop', 'rapido', 'retomar', 'servico', 'diff', 'automacoes', 'worktrees'];
+const SUITES = ['unidade', 'portabilidade', 'previas', 'nuvem', 'github', 'servidor', 'pareamento', 'sessoes', 'equipe', 'seguranca', 'tela', 'desktop', 'rapido', 'retomar', 'servico', 'diff', 'automacoes', 'worktrees'];
 const LIMITE = 5 * 60_000;
 const filtro = process.argv.slice(2);
 const escolhidas = filtro.length ? SUITES.filter((s) => filtro.some((f) => s.includes(f))) : SUITES;
 
-const resultados = [];
-for (const s of escolhidas) {
-  const t0 = Date.now();
-  console.log(`\n=== ${s} ===`);
-  const r = await new Promise((resolve) => {
-    let passou = 0, falhou = 0, resto = '';
-    const p = spawn(process.execPath, [path.join(AQUI, `${s}.mjs`)], { stdio: ['ignore', 'pipe', 'inherit'] });
-    p.stdout.on('data', (d) => {
-      process.stdout.write(d);
-      const linhas = (resto + d).split('\n');
-      resto = linhas.pop();
-      for (const l of linhas) {
-        if (l.startsWith('PASS')) passou++;
-        else if (l.startsWith('FAIL')) falhou++;
-      }
-    });
+// Quatro ao mesmo tempo, cada uma na propria porta e pasta; a saida de cada uma sai inteira, sem misturar.
+const JUNTAS = 4;
+const rodar = (s) =>
+  new Promise((resolve) => {
+    const t0 = Date.now();
+    let saida = '';
+    const p = spawn(process.execPath, [path.join(AQUI, `${s}.mjs`)], { stdio: ['ignore', 'pipe', 'pipe'] });
+    p.stdout.on('data', (d) => (saida += d));
+    p.stderr.on('data', (d) => (saida += d));
     const prazo = setTimeout(() => {
-      console.log(`\n[${s}] passou de ${LIMITE / 60000} minutos: interrompido.`);
+      saida += `\n[${s}] passou de ${LIMITE / 60000} minutos: interrompido.\n`;
       p.kill();
     }, LIMITE);
     p.on('close', (code) => {
       clearTimeout(prazo);
-      resolve({ s, passou, falhou, code, ms: Date.now() - t0 });
+      console.log(`\n=== ${s} ===\n${saida.trimEnd()}`);
+      const conta = (r) => (saida.match(r) || []).length;
+      resolve({ s, passou: conta(/^PASS/gm), falhou: conta(/^FAIL/gm), code, ms: Date.now() - t0 });
     });
   });
-  resultados.push(r);
-}
+const resultados = [];
+const espera = [...escolhidas];
+await Promise.all(Array.from({ length: JUNTAS }, async () => {
+  while (espera.length) resultados.push(await rodar(espera.shift()));
+}));
+resultados.sort((a, b) => escolhidas.indexOf(a.s) - escolhidas.indexOf(b.s));
 
 console.log('\n================ resumo ================');
 let total = 0, falhas = 0;

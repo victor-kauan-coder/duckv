@@ -115,8 +115,10 @@ function ligarServidor(pasta, node, chave) {
   filho.stdout.pipe(saida);
   filho.stderr.pipe(saida);
   filho.send({ t: 'desktop', chave });
+  filho.on('message', (m) => m?.t === 'tela' && mostrarSelo(String(m.texto || '').slice(0, 160)));
   filho.on('exit', (codigo) => {
     servidor = null;
+    mostrarSelo('');
     if (saindo) return;
     const r = dialog.showMessageBoxSync({
       type: 'error',
@@ -192,13 +194,13 @@ async function abrirJanela(pasta, chave) {
       icon: icone,
       show: false,
       autoHideMenuBar: true,
-      backgroundColor: nativeTheme.shouldUseDarkColors ? '#1a120e' : '#fff8f5',
+      backgroundColor: nativeTheme.shouldUseDarkColors ? '#262624' : '#faf9f5',
       // Sem a barra de titulo do sistema: o topo do proprio app vira a barra (arrasta a janela), e os
       // botoes de minimizar, maximizar e fechar ficam por cima dele, nas cores do tema (a pagina avisa).
       titleBarStyle: 'hidden',
       ...(process.platform === 'darwin'
         ? { trafficLightPosition: { x: 18, y: 18 } }
-        : { titleBarOverlay: { color: nativeTheme.shouldUseDarkColors ? '#1a120e' : '#fff8f5', symbolColor: nativeTheme.shouldUseDarkColors ? '#f1dfd6' : '#221a15', height: 52 } }),
+        : { titleBarOverlay: { color: nativeTheme.shouldUseDarkColors ? '#262624' : '#faf9f5', symbolColor: nativeTheme.shouldUseDarkColors ? '#f5f4ef' : '#1a1918', height: 52 } }),
       webPreferences: {
         preload: path.join(__dirname, 'preload.cjs'),
         contextIsolation: true,
@@ -304,6 +306,7 @@ function atualizarBandeja(n) {
     Menu.buildFromTemplate([
       { label: 'Abrir o duckV', click: mostrar },
       { label: atalhoOk ? 'Abertura rápida (Ctrl+Alt+Espaço)' : 'Abertura rápida', click: abrirRapido },
+      ...(textoSelo ? [{ label: `Parar o uso da tela (${ATALHO_PARAR_TEXTO})`, click: pararTela }] : []),
       { label: n ? `${n} ${n === 1 ? 'pedido esperando' : 'pedidos esperando'}` : 'Nada esperando você', enabled: false },
       { type: 'separator' },
       { label: 'Sair do duckV', click: pedirParaSair },
@@ -414,6 +417,78 @@ ipcMain.on('duckv:aviso', (ev, acao, valor) => {
     mostrar();
     if (/^[\w.:-]{1,120}$/.test(String(valor))) janela?.webContents.send('duckv:abrirSessao', String(valor));
   }
+});
+
+// ------------------------------------------------------------ selo "usando a tela"
+// Enquanto um agente usa a tela, um selo pequeno fica por cima de tudo com o botao Parar, e Ctrl+Alt+P
+// para de qualquer programa. O selo nao sai nas fotos da tela, para nao atrapalhar o agente. Tudo fala
+// direto com o servidor: nao depende da janela do duckV estar aberta ou respondendo.
+const ATALHO_PARAR = 'Control+Alt+P';
+const ATALHO_PARAR_TEXTO = 'Ctrl+Alt+P';
+let selo = null;
+let textoSelo = '';
+const pararTela = () => servidor?.connected && servidor.send({ t: 'telaParar' });
+function mostrarSelo(texto) {
+  const ligou = !!texto && !textoSelo;
+  textoSelo = texto;
+  if (ligou || !texto) atualizarBandeja(pedidos);
+  if (!texto) {
+    globalShortcut.unregister(ATALHO_PARAR);
+    if (selo && !selo.isDestroyed()) selo.destroy();
+    selo = null;
+    return;
+  }
+  if (ligou) {
+    try {
+      globalShortcut.register(ATALHO_PARAR, pararTela);
+    } catch {
+      /* combinacao ocupada: ficam o selo e a bandeja */
+    }
+  }
+  if (selo && !selo.isDestroyed()) return void selo.webContents.send('duckv:tela', texto);
+  const area = screen.getPrimaryDisplay().workArea;
+  const largura = 440;
+  selo = new BrowserWindow({
+    width: largura,
+    height: 48,
+    x: Math.round(area.x + (area.width - largura) / 2),
+    y: area.y + area.height - 56,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    focusable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    show: false,
+    title: 'duckV: usando a tela',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      webviewTag: false,
+      spellcheck: false,
+      partition: 'persist:duckv',
+      devTools: !app.isPackaged,
+    },
+  });
+  selo.setContentProtection(true);
+  selo.setAlwaysOnTop(true, 'screen-saver');
+  selo.setVisibleOnAllWorkspaces?.(true);
+  selo.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  selo.webContents.on('will-navigate', (ev) => ev.preventDefault());
+  selo.webContents.on('did-finish-load', () => {
+    if (!selo || selo.isDestroyed()) return;
+    selo.webContents.send('duckv:tela', textoSelo);
+    selo.showInactive();
+  });
+  selo.loadURL(`${base}/desktop-tela.html`);
+}
+ipcMain.on('duckv:telaParar', (ev) => {
+  if (selo && !selo.isDestroyed() && ev.sender === selo.webContents && ehDoDuckV(ev.senderFrame?.url || '')) pararTela();
 });
 
 // ------------------------------------------------------------ popup rapido (Ctrl+Alt+Espaco)

@@ -158,6 +158,23 @@ if (WIN) {
   ok(dentroDe('<user_input mode="act">ola</user_input>', 'user_input') === 'ola' && dentroDe('<user_inputs>x</user_input>', 'user_input') === null, 'mensagem do Cline tirada do <user_input>');
 }
 
+// ---------------------------------------------------------------- o que as telas calculam
+// comum.js e chat.js sao scripts de pagina: aqui rodam numa caixa separada, so com o minimo que pedem.
+{
+  const { createContext, runInContext } = await import('node:vm');
+  const caixa = createContext({ window: { matchMedia: () => ({ matches: true }) }, document: {}, S: {}, agora: () => 0, Intl });
+  const fonte = ['comum.js', 'chat.js'].map((f) => fs.readFileSync(path.join(ROOT, 'app', f), 'utf8')).join('\n');
+  const t = runInContext(`${fonte}\n;({ ritmo, nomeModelo, duracao, atividadeDe, andamento })`, caixa);
+  const H = 3600e3;
+  const j = (x) => JSON.stringify(x);
+  ok(t.ritmo({ pct: 50, resetsAt: 4 * H }, 5 * H, 0).acaba === H, 'ritmo: metade em 1 h de 5 acaba em mais 1 h');
+  ok(t.ritmo({ pct: 40, resetsAt: H }, 5 * H, 0).chega === 50, 'ritmo: 40% em 4 h de 5 chega a 50%');
+  ok([{ pct: 50, resetsAt: 4.9 * H }, { pct: 1, resetsAt: H }, { pct: 100, resetsAt: H }, { pct: 50, resetsAt: -1 }, { pct: 50 }, null].every((u) => t.ritmo(u, 5 * H, 0) === null), 'ritmo: cedo demais, vazio, cheio ou vencido nao inventa previsao');
+  ok(t.nomeModelo('claude-opus-5-5') === 'Opus 5.5' && t.nomeModelo('claude-haiku-4-5-20251001') === 'Haiku 4.5' && t.nomeModelo('claude-sonnet-5[1m]') === 'Sonnet 5' && t.nomeModelo('gpt-5.2-codex') === 'gpt-5.2-codex' && t.nomeModelo(null) === '', 'nome do modelo legivel, os de outros agentes ficam');
+  ok(t.duracao(9e3) === '9 s' && t.duracao(184e3) === '3 min 4 s' && t.duracao(4800e3) === '1 h 20 min' && t.duracao(-5) === '0 s', 'duracao do turno por extenso');
+  ok(j(t.atividadeDe({ activity: 'Bash: Roda os testes' })) === j({ titulo: 'Rodando um comando', detalhe: 'Roda os testes' }) && t.atividadeDe({}).titulo === 'Trabalhando' && t.atividadeDe({ activity: 'Pensando' }).titulo === 'Pensando', 'atividade vira frase');
+}
+
 fs.rmSync(proj, { recursive: true, force: true });
 fs.rmSync(proj + '-segredos', { recursive: true, force: true });
 console.log(process.exitCode ? '\nAlgum teste falhou.' : '\nUnidade: tudo certo.');

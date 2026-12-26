@@ -104,8 +104,10 @@ ok(B2.historico(b.id).historico[0]?.perdida === true && abertas.length === 2, 'l
 // ---------------------------------------------------------------- as telas
 // O que as telas precisam ter: a pagina web e o app do computador falam as mesmas mensagens e escrevem
 // os mesmos estados (proxima, perdida, pausada), sem travessao no texto.
-const paginaJs = fs.readFileSync(path.join(ROOT, 'app/app.js'), 'utf8');
-const janelaJs = fs.readFileSync(path.join(ROOT, 'app/desktop.js'), 'utf8');
+const ler = (f) => fs.readFileSync(path.join(ROOT, 'app', f), 'utf8');
+// comum.js e o que as duas telas carregam antes do proprio script
+const paginaJs = ler('comum.js') + ler('app.js');
+const janelaJs = ler('comum.js') + ler('desktop.js');
 for (const [onde, js] of [['a pagina web', paginaJs], ['a janela do computador', janelaJs]]) {
   ok(["'automacoes'", "t: 'automacaoCriar'", "t: 'automacaoEditar'", "t: 'automacaoApagar'", "t: 'automacaoPausar'", "t: 'automacaoRodar'", "t: 'automacaoHistorico'"].every((m) => js.includes(m)), `${onde} fala todas as mensagens das automacoes`);
   ok(/o computador estava desligado/.test(js) && /Ainda não rodou/.test(js), `${onde} escreve a execucao perdida e a que nunca rodou`);

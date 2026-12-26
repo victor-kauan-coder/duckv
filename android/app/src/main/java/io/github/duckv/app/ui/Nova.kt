@@ -52,7 +52,7 @@ import org.json.JSONObject
 
 @Composable
 fun campoCores() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = cores.texto, unfocusedBorderColor = cores.linha, cursorColor = Laranja,
+    focusedBorderColor = cores.texto, unfocusedBorderColor = cores.linha, cursorColor = cores.primario,
     focusedLabelColor = cores.texto, focusedContainerColor = cores.superficie, unfocusedContainerColor = cores.superficie,
 )
 
@@ -62,7 +62,7 @@ fun Topo(titulo: String, subtitulo: String?, aoVoltar: () -> Unit) {
     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(aoVoltar, Modifier.size(52.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar", tint = c.texto) }
         Column {
-            Text(titulo, style = Texto.titulo, color = c.texto)
+            Text(titulo, style = Texto.tela, color = c.texto)
             if (subtitulo != null) Text(subtitulo, style = Texto.pequeno, color = c.apoio)
         }
     }

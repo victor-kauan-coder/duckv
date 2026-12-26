@@ -67,6 +67,7 @@ import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -125,7 +126,7 @@ import io.github.duckv.app.pasta
 import org.json.JSONObject
 
 @Composable
-fun TelaSessao(e: Estado?, id: String, pato: String, ferramentas: Boolean, aoVoltar: () -> Unit, aoIrPara: (String) -> Unit = {}, aoNova: (String) -> Unit) {
+fun TelaSessao(e: Estado?, id: String, pato: String, ferramentas: Boolean, aoVoltar: () -> Unit, aoVerComputador: () -> Unit, aoIrPara: (String) -> Unit = {}, aoNova: (String) -> Unit) {
     val c = cores
     val aviso = LocalAviso.current
     var aba by rememberSaveable(id) { mutableStateOf("conversa") }
@@ -160,7 +161,7 @@ fun TelaSessao(e: Estado?, id: String, pato: String, ferramentas: Boolean, aoVol
                             SeloOrigem(s.origem)
                             EspacoLargo(6.dp)
                         }
-                        Text(listOfNotNull(conta.nome, ag?.curto, s.model, pasta(s.cwd).takeIf { it.isNotEmpty() && it != s.titulo }).joinToString(" · "), style = Texto.pequeno, color = c.apoio, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(listOfNotNull(conta.nome, ag?.curto, nomeModelo(s.model).takeIf { it.isNotEmpty() }, pasta(s.cwd).takeIf { it.isNotEmpty() && it != s.titulo }).joinToString(" · "), style = Texto.pequeno, color = c.apoio, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -182,7 +183,10 @@ fun TelaSessao(e: Estado?, id: String, pato: String, ferramentas: Boolean, aoVol
             }
             return@Column
         }
-        if (aba != "terminal") Abas(aba, cor) { aba = it }
+        if (aba != "terminal") {
+            if (e?.computador?.uso?.sessao == s.id) FaixaTela(e, aoVerComputador, Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 2.dp))
+            Abas(aba, cor) { aba = it }
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (aba) {
                 "conversa" -> Conversa(s, cor, ferramentas, buscaAberta) { buscaAberta = false }
@@ -274,12 +278,16 @@ private fun Conversa(s: Sessao, cor: Color, ferramentas: Boolean, buscaAberta: B
     val lista = rememberLazyListState()
     val noFim by remember { derivedStateOf { lista.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= lista.layoutInfo.totalItemsCount - 3 } ?: true } }
     var primeira by remember { mutableStateOf(true) }
+    // o que voce acabou de mandar aparece sempre, mesmo com a conversa rolada ou o teclado aberto
+    var enviadas by remember { mutableStateOf(acaminho.size) }
     LaunchedEffect(msgs.size + acaminho.size) {
+        val enviou = acaminho.size > enviadas
+        enviadas = acaminho.size
         if (msgs.isEmpty()) return@LaunchedEffect
         if (primeira) {
-            lista.scrollToItem(msgs.size)
+            lista.scrollToItem(msgs.size + acaminho.size + 1)
             primeira = false
-        } else if (noFim) lista.animateScrollToItem(msgs.size)
+        } else if (noFim || enviou) lista.animateScrollToItem(msgs.size + acaminho.size + 1)
     }
     // Rolou para cima e chegou resposta nova: o botao "ir para o fim" aparece com um ponto na cor da conta.
     var vistas by remember { mutableStateOf(msgs.size) }
@@ -329,6 +337,11 @@ private fun Conversa(s: Sessao, cor: Color, ferramentas: Boolean, buscaAberta: B
         }
         // Mensagens aceitas pelo computador que o Claude Code ainda nao registrou: aparecem na hora, esmaecidas.
         items(acaminho, key = { "pend:" + it }) { t -> Chegando(true, {}, Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { MensagemACaminho(t, cor, aoCopiar = copiar, aoTirar = if (s.hospedada) tirarDaFila else null) } }
+        // o que o agente faz agora, ha quanto tempo, e o balanco quando ele termina
+        item(key = "espera") {
+            val ultima = todas.lastOrNull { it.papel == "user" }?.texto
+            EsperaDaResposta(s, acaminho.isNotEmpty(), if (podeReenviar && ultima != null) ({ reenviar(ultima) }) else null)
+        }
     }
     }
     AnimatedVisibility(
@@ -339,7 +352,7 @@ private fun Conversa(s: Sessao, cor: Color, ferramentas: Boolean, buscaAberta: B
     ) {
         val novas = (msgs.size - vistas).coerceAtLeast(0)
         androidx.compose.material3.SmallFloatingActionButton(
-            { escopo.launch { lista.animateScrollToItem(msgs.size + acaminho.size) } },
+            { escopo.launch { lista.animateScrollToItem(msgs.size + acaminho.size + 1) } },
             containerColor = c.elevada, contentColor = c.texto,
             shape = RoundedCornerShape(16.dp),
         ) {
@@ -369,7 +382,7 @@ private fun InfoSessao(s: Sessao, cor: Color) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             PontoStatus(s.status, cor)
             EspacoLargo(10.dp)
-            Text(if (s.status == "idle") "Esperando sua mensagem" else oQueFaz(s), style = Texto.rotulo, color = c.texto, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(if (s.status == "idle") "Esperando sua mensagem" else if (s.status == "working" && !s.precisa) atividadeDe(s).first else oQueFaz(s), style = Texto.rotulo, color = c.texto, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         ContextoDetalhado(s, cor)
         if (s.linhasMais > 0 || s.linhasMenos > 0) Text("Linhas +${s.linhasMais} −${s.linhasMenos}", style = Texto.apoio, color = c.apoio)
@@ -566,7 +579,7 @@ private fun BlocoCodigo(linguagem: String, codigo: String) {
 }
 
 @Composable
-private fun Blocos(texto: String, cor: Color) {
+private fun Blocos(texto: String, cor: Color, estilo: TextStyle = Texto.corpo) {
     val c = cores
     val partes = remember(texto) { dividirCodigo(texto) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -578,7 +591,7 @@ private fun Blocos(texto: String, cor: Color) {
                 // Tabelas em markdown viram grade; o resto e texto corrido.
                 for (t in remember(parte) { trechos(parte.trim()) }) when (t) {
                     is Trecho.Tabela -> TabelaMarkdown(t, cor)
-                    is Trecho.Texto -> Text(textoRico(t.texto.trim(), c), style = Texto.corpo, color = c.texto)
+                    is Trecho.Texto -> Text(textoRico(t.texto.trim(), c), style = estilo, color = c.texto)
                 }
             }
         }
@@ -612,10 +625,10 @@ private fun Mensagem(m: Msg, cor: Color, aoCopiar: (String) -> Unit = {}, aoReen
         "user" -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
             val forma = RoundedCornerShape(20.dp, 20.dp, 4.dp, 20.dp)
             Column(
-                Modifier.widthIn(max = 520.dp).fillMaxWidth(0.86f).wrapIfShort().clip(forma).background(c.invFundo).padding(horizontal = 16.dp, vertical = 10.dp),
+                Modifier.widthIn(max = 520.dp).fillMaxWidth(0.86f).wrapIfShort().clip(forma).background(c.balao).padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.End,
             ) {
-                if (ehVoz(m.texto)) SeloVoz(c.invApoio)
+                if (ehVoz(m.texto)) SeloVoz(c.apoio)
                 val (semAnexos, anexosMsg) = remember(m.texto) { anexosDoTexto(semMarcaVoz(m.texto)) }
                 if (anexosMsg.isNotEmpty()) AnexosDaMensagem(anexosMsg, cor)
                 if (semAnexos.isNotBlank()) SelectionContainer { Blocos(semAnexos, cor) }
@@ -628,7 +641,7 @@ private fun Mensagem(m: Msg, cor: Color, aoCopiar: (String) -> Unit = {}, aoReen
             }
         }
         else -> Column {
-            SelectionContainer { Blocos(m.texto, cor) }
+            SelectionContainer { Blocos(m.texto, cor, Texto.leitura) }
             if (fimDaFala && m.texto.isNotBlank()) AcoesMensagem(Alignment.Start) { AcaoMensagem(Icons.Rounded.ContentCopy, "Copiar") { aoCopiar(m.texto) } }
         }
     }
@@ -693,7 +706,7 @@ private fun MensagemACaminho(t: String, cor: Color, aoCopiar: (String) -> Unit =
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         Column(
             Modifier.widthIn(max = 520.dp).fillMaxWidth(0.86f).wrapIfShort().clip(RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp))
-                .background(cor.copy(alpha = if (c.escuro) 0.12f else 0.08f)).border(1.dp, cor.copy(alpha = 0.35f), RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp))
+                .background(c.balao)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.End,
         ) {
@@ -805,8 +818,7 @@ private val Suave = androidx.compose.animation.core.CubicBezierEasing(0.16f, 1f,
 /** O que chega na conversa sobe 12 dp e aparece em 360 ms; o que ja estava fica parado. */
 @Composable
 private fun Chegando(novo: Boolean, aoTerminar: () -> Unit, modifier: Modifier = Modifier, conteudo: @Composable () -> Unit) {
-    val ctx = LocalContext.current
-    val semMovimento = remember { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
+    val semMovimento = semMovimento()
     val a = remember { androidx.compose.animation.core.Animatable(if (novo && !semMovimento) 0f else 1f) }
     LaunchedEffect(Unit) {
         if (a.value < 1f) a.animateTo(1f, androidx.compose.animation.core.tween(360, easing = Suave))
@@ -850,11 +862,11 @@ private fun Doca(s: Sessao, cor: Color, pato: String, tipo: String?, vivo: PatoV
     val c = cores
     val estado = bichoDaSessao(s)
     val forma = RoundedCornerShape(26.dp)
-    val borda by androidx.compose.animation.animateColorAsState(if (estado == "pede") c.realce else Color.Transparent, androidx.compose.animation.core.tween(240), label = "bordaDoca")
+    val borda by androidx.compose.animation.animateColorAsState(if (estado == "pede") c.realce else c.linha, androidx.compose.animation.core.tween(240), label = "bordaDoca")
     // sem pato (Opcoes), a caixa sobe para perto da conversa
     Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = if (pato == "nenhum") 8.dp else 30.dp, bottom = 8.dp)) {
         Column(
-            Modifier.fillMaxWidth().clip(forma).background(c.elevada).border(1.5.dp, borda, forma)
+            Modifier.fillMaxWidth().clip(forma).background(if (c.escuro) c.cartao else c.superficie).border(1.dp, borda, forma)
                 .animateContentSize(androidx.compose.animation.core.tween(220, easing = Suave)),
             content = conteudo,
         )
@@ -874,7 +886,7 @@ private fun EstadoDaDoca(s: Sessao, modifier: Modifier = Modifier) {
         !s.viva -> "Sessão encerrada"
         s.arquivada -> "Arquivada na nuvem"
         s.precisa -> oQueFaz(s)
-        s.status == "working" -> s.atividade.ifBlank { "Trabalhando" }
+        s.status == "working" -> atividadeDe(s).first
         s.remota -> if (s.origem == "cowork") "Parada no Cowork" else "Parada na nuvem"
         else -> "Esperando sua mensagem"
     }
@@ -940,6 +952,8 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: Strin
     val mudarTexto = { t: String -> campo = androidx.compose.ui.text.input.TextFieldValue(t, androidx.compose.ui.text.TextRange(t.length)) }
     var enviando by remember { mutableStateOf(false) }
     val anexos = remember(s.id) { androidx.compose.runtime.mutableStateListOf<AnexoPronto>() }
+    // foto tirada na tela do computador e mandada para esta sessao
+    LaunchedEffect(s.id) { Hub.fotosDaTela.remove(s.id)?.let { (caminho, url) -> anexos.add(AnexoPronto("Foto da tela", caminho, null, true, url)) } }
     var subindo by remember { mutableStateOf(0) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val subir = { uris: List<android.net.Uri> ->
@@ -1128,19 +1142,16 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: Strin
                 }
             }
         }
-        if (e.prefs.rapidas.isNotEmpty() || trabalhando || trocaModo) {
+        val comTexto = texto.isNotBlank() || anexos.isNotEmpty()
+        val interromper = { Hub.tecla(s.id, "esc") { erro, _ -> if (erro != null) aviso(erro) else if (comTexto) enviarTudo() else aviso("Interrompido") } }
+        if (e.prefs.rapidas.isNotEmpty() || (trabalhando && comTexto) || trocaModo) {
             LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (trocaModo) item {
                     val m = if (s.modo == null || s.modo == "default") "manual" else s.modo
                     Botao(nomeDoModo(ag, m), { verModo = true }, icone = Icons.Rounded.Shield, peso = if (m == "manual") Peso.Quieto else Peso.Principal, altura = 38.dp, linhas = 1)
                 }
                 // com algo escrito, interrompe o que o agente esta fazendo e manda na hora
-                if (trabalhando) item {
-                    val comTexto = texto.isNotBlank() || anexos.isNotEmpty()
-                    Botao(if (comTexto) "Interromper e enviar" else "Interromper", {
-                        Hub.tecla(s.id, "esc") { erro, _ -> if (erro != null) aviso(erro) else if (comTexto) enviarTudo() else aviso("Interrompido") }
-                    }, icone = Icons.Rounded.PanTool, altura = 38.dp)
-                }
+                if (trabalhando && comTexto) item { Botao("Interromper e enviar", { interromper() }, icone = Icons.Rounded.PanTool, altura = 38.dp) }
                 items(e.prefs.rapidas) { r -> Botao(r, { enviar(r, "Enviada") }, Modifier.widthIn(max = 240.dp), peso = Peso.Quieto, altura = 38.dp, linhas = 1) }
             }
         }
@@ -1227,6 +1238,11 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: Strin
                 val pode = (texto.isNotBlank() || anexos.isNotEmpty()) && !enviando && subindo == 0
                 // campo vazio: o botao redondo grava uma mensagem de voz; com anexos, ele fica ao lado do enviar
                 val gravarVoz = texto.isBlank() && subindo == 0 && !enviando
+                // trabalhando e com a caixa vazia: um botao para parar, no lugar do enviar
+                if (trabalhando && !comTexto && !gravandoSegurando) Box(
+                    Modifier.padding(end = 6.dp).size(44.dp).clip(CircleShape).background(c.texto).clickable(role = Role.Button, onClick = { interromper() }),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.Stop, "Parar a resposta", tint = c.fundo, modifier = Modifier.size(22.dp)) }
                 if (gravarVoz) BotaoMicrofone(apertarMic, soltarMic, Modifier.padding(end = if (anexos.isNotEmpty()) 6.dp else 0.dp))
                 if (!gravandoSegurando && (!gravarVoz || anexos.isNotEmpty())) {
                     val escala by androidx.compose.animation.core.animateFloatAsState(if (pode) 1f else 0.9f, androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 600f), label = "enviar")
@@ -1521,7 +1537,7 @@ private fun Terminal(s: Sessao, aoSair: () -> Unit) {
             }
         }
         Box(
-            Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF120D0A))
+            Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF141413))
                 .onSizeChanged { tamanho = it.width to it.height },
         ) {
             val t = tela

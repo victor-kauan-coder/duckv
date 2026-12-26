@@ -133,6 +133,7 @@ await run('agent/hook.mjs', { hook_event_name: 'PreToolUse', session_id: 'sess-1
 phone.send(JSON.stringify({ t: 'open', instance: 'conta2-teste' }));
 await sleep(1500);
 let inst = state.instances.find((i) => i.id === 'conta2-teste');
+ok(inst.turno?.em && !inst.turno.fim && inst.turno.acoes >= 1 && inst.turno.tokens >= 55, `o turno aberto conta o tempo, as acoes e os tokens (${JSON.stringify(inst.turno)})`);
 const acc = state.accounts.find((a) => a.id === 'conta2');
 ok(Math.round(acc.usage.five_hour.pct) === 24 && acc.usage.five_hour.resetsAt === reset5 * 1000, 'uso de 5h e horario de reinicio chegam ao painel');
 ok(inst.name === 'loja-api' && inst.ctx.in === 15500 && inst.model === 'Sonnet', 'nome, modelo e tokens de contexto');
@@ -182,6 +183,7 @@ await run('agent/hook.mjs', { hook_event_name: 'Stop', session_id: 'sess-1', las
 await sleep(300);
 inst = state.instances.find((i) => i.id === 'conta2-teste');
 ok(inst.status === 'idle' && inst.lastText === 'Pronto, testes passando.', 'fim da vez deixa a sessao parada');
+ok(inst.turno?.fim >= inst.turno?.em, 'fim da vez fecha o turno, com a hora em que acabou');
 await client.close();
 await sleep(22000);
 inst = state.instances.find((i) => i.id === 'conta2-teste');

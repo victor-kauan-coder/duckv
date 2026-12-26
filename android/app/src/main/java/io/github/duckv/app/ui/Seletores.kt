@@ -77,14 +77,14 @@ fun ListaEscolha(opcoes: List<Opcao>, marcado: String?, aoEscolher: (String) -> 
             if (i > 0) Divisoria(if (sim || opcoes[i - 1].id == marcado) Modifier else Modifier.padding(start = 16.dp))
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                    .background(if (sim) c.invFundo else Color.Transparent)
+                    .background(if (sim) c.marcado else Color.Transparent)
                     .selectable(sim, role = Role.RadioButton, onClick = { aoEscolher(o.id) })
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(o.nome, style = Texto.rotulo.copy(fontWeight = if (sim) FontWeight.SemiBold else FontWeight.Medium), color = if (sim) c.invTexto else c.texto)
-                    if (o.sobre != null) Text(o.sobre, style = Texto.apoio, color = if (sim) c.invApoio else c.apoio)
+                    Text(o.nome, style = Texto.rotulo.copy(fontWeight = if (sim) FontWeight.SemiBold else FontWeight.Medium), color = c.texto)
+                    if (o.sobre != null) Text(o.sobre, style = Texto.apoio, color = c.apoio)
                 }
                 Box(Modifier.padding(start = 12.dp)) { Marcador(sim, cor) }
             }

@@ -290,7 +290,7 @@ fun Chave(texto: String, marcado: Boolean, ajuda: String? = null, aoMudar: (Bool
         Switch(
             marcado, null,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Tinta, checkedTrackColor = Laranja, checkedBorderColor = Laranja,
+                checkedThumbColor = c.noPrimario, checkedTrackColor = c.primario, checkedBorderColor = c.primario,
                 uncheckedThumbColor = c.apoio, uncheckedTrackColor = c.superficie, uncheckedBorderColor = c.vazio,
             ),
         )

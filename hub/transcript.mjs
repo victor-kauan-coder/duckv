@@ -74,7 +74,29 @@ const clip = (s, n) => {
 const base = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';
 
 // Resumo curto de uma chamada de ferramenta, para mostrar no celular.
+// As ferramentas de tela do duckV aparecem na conversa como "Tela", com o que foi feito. O texto digitado fica de fora.
+const DA_TELA = {
+  ver_tela: () => 'Olhou a tela',
+  ampliar: () => 'Ampliou uma parte',
+  clicar: (i) => `Clicou em (${Math.round(i.x)}, ${Math.round(i.y)})`,
+  mover_mouse: () => 'Moveu o mouse',
+  arrastar: () => 'Arrastou',
+  rolar: (i) => `Rolou para ${i.direcao || 'baixo'}`,
+  digitar: () => 'Digitou um texto',
+  tecla: (i) => `Apertou ${i.tecla}`,
+  esperar: () => 'Esperou',
+  janelas: () => 'Listou as janelas',
+  focar_janela: () => 'Trocou de janela',
+  varias_acoes: (i) => `${Array.isArray(i.acoes) ? i.acoes.length : 0} ações seguidas`,
+  pedir_pessoa: (i) => `Pediu você: ${i.motivo || ''}`,
+  largar_tela: () => 'Terminou de usar a tela',
+};
+const daTela = (name) => (/^mcp__painel__/.test(String(name)) && Object.hasOwn(DA_TELA, name.slice(13)) ? DA_TELA[name.slice(13)] : null);
+export const nomeFerramenta = (name) => (daTela(name) ? 'Tela' : name);
+
 export function toolSummary(name, input) {
+  const resumo = daTela(name);
+  if (resumo) return clip(resumo(input && typeof input === 'object' ? input : {}), 200);
   const i = input && typeof input === 'object' ? input : {};
   switch (name) {
     case 'Bash':
@@ -216,7 +238,7 @@ export function parseEntry(e) {
         out.items.push({
           id: `${e.uuid}:${idx}`,
           role: 'tool',
-          tool: b.name,
+          tool: nomeFerramenta(b.name),
           text: toolSummary(b.name, b.input),
           ts,
         });

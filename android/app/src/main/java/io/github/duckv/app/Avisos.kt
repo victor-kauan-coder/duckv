@@ -71,6 +71,7 @@ object Avisos {
     private lateinit var ctx: Context
     private var anterior: Estado? = null
     private val vistos = HashSet<String>()
+    private var telaVista: String? = null
 
     fun iniciar(c: Context) {
         ctx = c
@@ -255,6 +256,33 @@ object Avisos {
             q.opcoes.filter { !it.confirmar && !it.livre }.take(3).forEach { o -> b.addAction(acao(o.rotulo.take(30), tecla(s.id, o.tecla))) }
             mostrar(idPergunta(sid), b)
         }
+        // Um agente usando a tela do computador parou para pedir algo (entrar numa conta, resolver um CAPTCHA).
+        val uso = e.computador?.uso
+        val pedidoTela = uso?.pedido?.let { "${uso.sessao}|$it" }
+        if (pedidoTela != telaVista) {
+            telaVista = pedidoTela
+            if (pedidoTela == null) NotificationManagerCompat.from(ctx).cancel("tela".hashCode())
+            else if (!appVisivel && av.perm) {
+                val abrir = PendingIntent.getActivity(
+                    ctx, 4,
+                    Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra("computador", true),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                mostrar(
+                    "tela".hashCode(),
+                    NotificationCompat.Builder(ctx, PEDIDOS)
+                        .setSmallIcon(R.drawable.ic_aviso)
+                        .setColor(0xFFD97757.toInt())
+                        .setContentTitle("Precisam de você na tela do computador")
+                        .setContentText(uso?.pedido.orEmpty())
+                        .setStyle(NotificationCompat.BigTextStyle().bigText(uso?.pedido.orEmpty()))
+                        .setPriority(NotificationCompat.PRIORITY_HIGH)
+                        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                        .setContentIntent(abrir)
+                        .setAutoCancel(true),
+                )
+            }
+        }
         // Versao nova do app: um aviso por versao, so com o app fora da tela (dentro dele, o cartao do inicio avisa).
         Atualizacao.disponivel(ctx, e)?.let { v ->
             if (!appVisivel && Atualizacao.avisarUmaVez(ctx, v)) {
@@ -267,7 +295,7 @@ object Avisos {
                     "versao".hashCode(),
                     NotificationCompat.Builder(ctx, VERSAO)
                         .setSmallIcon(R.drawable.ic_aviso)
-                        .setColor(0xFFFF7A1A.toInt())
+                        .setColor(0xFFD97757.toInt())
                         .setContentTitle("duckV ${v.versao} chegou")
                         .setContentText("Toque para ver o que mudou e instalar.")
                         .setContentIntent(abrir)
