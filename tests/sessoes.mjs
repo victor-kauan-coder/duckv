@@ -59,6 +59,7 @@ const id = st.instance;
 await ate(() => state.instances.find((i) => i.id === id)?.pergunta);
 let inst = state.instances.find((i) => i.id === id);
 ok(inst.pergunta?.opcoes.length === 2 && /trust/.test(inst.pergunta.titulo) && inst.pergunta.opcoes[0].rotulo === 'Yes, proceed', 'pergunta do terminal chega como botoes');
+ok((await ask({ t: 'modo', instance: id, mode: 'plan' })).t === 'err', 'com uma pergunta aberta o modo nao muda: Shift+Tab aceitaria o pedido');
 await ask({ t: 'key', instance: id, key: '1' }); await ate(() => state.instances.find((i) => i.id === id).pergunta === null && /shift\+tab/.test(state.instances.find((i) => i.id === id).rodape));
 inst = state.instances.find((i) => i.id === id);
 ok(inst.pergunta === null && /shift\+tab/.test(inst.rodape), 'responder pelo botao fecha a pergunta e o rodape do modo e lido');

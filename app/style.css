@@ -494,7 +494,11 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action
 .det-copiar { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin: -10px -12px -10px 0; border: 0; border-radius: 12px; background: none; color: var(--apoio); }
 .det-links a { display: block; padding: 10px 0; color: var(--realce); overflow-wrap: anywhere; }
 .folha-outro { margin-top: 22px !important; }
-.folha-lista.em-linha { grid-template-columns: 1fr 1fr; }
+.folha-lista.em-linha { display: flex; flex-wrap: wrap; gap: 8px; }
+.folha-lista.em-linha .folha-opcao { display: inline-flex; gap: 6px; min-height: 44px; padding: 0 16px; border: 1px solid var(--linha); border-radius: 22px; }
+.folha-lista.em-linha .folha-opcao[aria-checked='true'] { border-color: var(--realce); }
+.folha-lista.em-linha .folha-marca:empty { display: none; }
+.folha .ajuda { margin-bottom: 12px; }
 
 .vazio { margin-top: 16px; font-size: 14px; color: var(--apoio); }
 

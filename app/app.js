@@ -1861,18 +1861,38 @@ function criarSessao(id, abaInicial) {
   // Modelo e esforco a um toque da caixa de mensagem, sem passar por Controles.
   function folhaDoModelo(s) {
     if (!s) return;
-    if (!s.hosted) return detalhes.abrir();
+    // os outros agentes so trocam de modelo e de modo abrindo outra sessao
+    const ag = agenteDaConta(contaDe(s));
+    if (!s.hosted || ag.id !== 'claude') return detalhes.abrir();
     const atual = String(s.model || '').toLowerCase();
-    const opcao = (texto, marcado, comando, aviso) =>
-      el('button', { class: 'folha-opcao', type: 'button', role: 'radio', 'aria-checked': String(marcado), onclick: () => (d.close(), enviarTexto(comando, aviso)) }, el('span', { class: 'folha-marca', 'aria-hidden': 'true' }, marcado ? icone('check', 20) : null), el('b', { text: texto }));
+    const recado = el('p', { class: 'ajuda', role: 'status', text: s.status === 'working' ? 'Modelo e esforço mudam quando ele terminar esta tarefa.' : 'Vale para esta conversa, a partir da próxima mensagem.' });
+    // A folha continua aberta: da para trocar modelo, esforco e modo numa ida so.
+    const opcao = (texto, marcado, pedido, aviso) => {
+      const b = el('button', { class: 'folha-opcao', type: 'button', role: 'radio' }, el('span', { class: 'folha-marca', 'aria-hidden': 'true' }), el('b', { text: texto }));
+      const marcar = (sim) => (b.setAttribute('aria-checked', String(sim)), b.firstChild.replaceChildren(...(sim ? [icone('check', 20)] : [])));
+      b.marcar = marcar;
+      marcar(marcado);
+      b.addEventListener('click', () => {
+        const antes = [...b.parentElement.children].find((o) => o.getAttribute('aria-checked') === 'true');
+        for (const o of b.parentElement.children) o.marcar(o === b);
+        mandar({ instance: id, ...pedido }, (erro) => {
+          recado.textContent = erro || aviso;
+          if (erro) (marcar(false), antes?.marcar(true));
+        });
+      });
+      return b;
+    };
     const d = el(
       'dialog',
-      { class: 'folha', 'aria-label': 'Modelo e esforço' },
+      { class: 'folha', 'aria-label': 'Modelo, esforço e permissões' },
       el('div', { class: 'folha-alca', 'aria-hidden': 'true' }),
       el('h2', { text: 'Modelo' }),
-      el('div', { class: 'folha-lista', role: 'radiogroup', 'aria-label': 'Modelo' }, S.host.models.map((m) => opcao(MODELOS[m] || m, atual.includes(m) && m !== 'opusplan', `/model ${m}`, `Modelo trocado para ${MODELOS[m] || m}`))),
+      recado,
+      el('div', { class: 'folha-lista em-linha', role: 'radiogroup', 'aria-label': 'Modelo' }, S.host.models.map((m) => opcao(MODELOS[m] || m, atual.includes(m) && m !== 'opusplan', { t: 'send', text: `/model ${m}` }, `Modelo trocado para ${MODELOS[m] || m}`))),
       el('h2', { class: 'folha-outro', text: 'Esforço de raciocínio' }),
-      el('div', { class: 'folha-lista em-linha', role: 'radiogroup', 'aria-label': 'Esforço de raciocínio' }, S.host.efforts.map((e) => opcao(ESFORCOS[e] || e, s.effort === e, `/effort ${e}`, `Esforço trocado para ${ESFORCOS[e] || e}`))),
+      el('div', { class: 'folha-lista em-linha', role: 'radiogroup', 'aria-label': 'Esforço de raciocínio' }, S.host.efforts.map((e) => opcao(ESFORCOS[e] || e, s.effort === e, { t: 'send', text: `/effort ${e}` }, `Esforço trocado para ${ESFORCOS[e] || e}`))),
+      el('h2', { class: 'folha-outro', text: 'Permissões' }),
+      el('div', { class: 'folha-lista em-linha', role: 'radiogroup', 'aria-label': 'Permissões' }, ag.modos.map((m) => opcao(m.rotulo, (s.permMode || 'default') === (m.id === 'manual' ? 'default' : m.id), { t: 'modo', mode: m.id }, `Permissões: ${m.rotulo}`))),
     );
     d.addEventListener('click', (ev) => ev.target === d && d.close());
     d.addEventListener('close', () => setTimeout(() => d.remove(), 260));
@@ -2175,6 +2195,8 @@ function criarSessao(id, abaInicial) {
       );
       return;
     }
+    const ag = agenteDaConta(conta);
+    const claude = ag.id === 'claude';
     const modeloAtual = String(s.model || '').toLowerCase();
     const encerrar = duasVezes(el('button', { class: 'botao bloco perigo', type: 'button' }, icone('power', 22), el('span', { text: 'Encerrar sessão' })), 'Encerrar sessão', () =>
       mandar({ t: 'stop', instance: id }, (erro) => avisar(erro || 'Sessão encerrada')),
@@ -2196,7 +2218,8 @@ function criarSessao(id, abaInicial) {
             encerrar,
           ),
         ),
-        grupo(
+        !claude && grupo('Ajustes desta sessão', el('p', { class: 'ajuda', text: `Para trocar o modelo ou o modo do ${ag.curto}, abra uma sessão nova nesta conta.` })),
+        claude && grupo(
           'Modelo',
           escolha(
             'Modelo',
@@ -2204,7 +2227,7 @@ function criarSessao(id, abaInicial) {
             (m, rotulo) => enviarTexto(`/model ${m}`, `Modelo trocado para ${rotulo}`),
           ),
         ),
-        grupo(
+        claude && grupo(
           'Esforço de raciocínio',
           escolha(
             'Esforço de raciocínio',
@@ -2212,10 +2235,14 @@ function criarSessao(id, abaInicial) {
             (e, rotulo) => enviarTexto(`/effort ${e}`, `Esforço trocado para ${rotulo}`),
           ),
         ),
-        grupo(
-          'Modo de permissão',
-          el('p', { class: 'ajuda', text: s.rodape ? `O Claude Code mostra agora: ${s.rodape}` : 'Cada toque passa para o modo seguinte: perguntar sempre, aceitar edições, planejar.' }),
-          el('button', { class: 'botao', type: 'button', onclick: () => tecla('shift-tab', 'Modo trocado') }, icone('shield-check', 18), 'Passar para o próximo modo'),
+        claude && grupo(
+          'Permissões',
+          escolha(
+            'Permissões',
+            ag.modos.map((m) => [m.id, m.rotulo, (s.permMode || 'default') === (m.id === 'manual' ? 'default' : m.id)]),
+            (m, rotulo) => mandar({ t: 'modo', instance: id, mode: m }, (erro) => avisar(erro || `Permissões: ${rotulo}`)),
+          ),
+          s.rodape && el('p', { class: 'ajuda', text: `O Claude Code mostra agora: ${s.rodape}` }),
         ),
         grupo(
           'Avançado',
@@ -2282,8 +2309,8 @@ function criarSessao(id, abaInicial) {
       gastos ? ['coins', `${compacto.format(gastos)} tokens`] : null,
     ].filter(Boolean);
     fichas.replaceChildren(...(partes.length ? partes : [[null, 'Detalhes da sessão']]).map(([ic, texto, aperta]) => el('span', { 'data-aperta': aperta ? 'sim' : 'nao' }, ic && icone(ic, 16), texto)));
-    trocarModelo.firstChild.textContent = [nomeModelo(s.model) || 'Modelo', ESFORCOS[s.effort]].filter(Boolean).join(', ');
-    trocarModelo.setAttribute('aria-label', `Modelo e esforço: ${trocarModelo.textContent}`);
+    trocarModelo.firstChild.textContent = [nomeModelo(s.model) || 'Modelo', ESFORCOS[s.effort], s.hosted && (s.permMode || 'default') !== 'default' && agenteDaConta(conta).modos.find((m) => m.id === s.permMode)?.rotulo].filter(Boolean).join(', ');
+    trocarModelo.setAttribute('aria-label', `Modelo, esforço e permissões: ${trocarModelo.textContent}`);
 
     if (aba === 'controles') desenharControles(s, conta);
     else ultimoControle = '';

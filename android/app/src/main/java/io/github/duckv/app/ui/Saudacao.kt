@@ -3,20 +3,23 @@ package io.github.duckv.app.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.duckv.app.Conta
 import io.github.duckv.app.Estado
 import java.util.Calendar
 
@@ -57,11 +60,58 @@ private fun periodo(agora: Long): Periodo {
     }
 }
 
-/** O patinho do lobby: cumprimenta conforme a hora e conta em uma frase como o bando esta. */
+// Fileiras de nuvem, em pixels.
+private val NUVEM_DO_CEU = listOf("...####.....", ".########...", "############")
+
+private data class Ceu(val alto: Color, val baixo: Color, val texto: Color)
+
+private fun ceu(hora: Int, escuro: Boolean): Ceu = when {
+    hora < 5 || hora >= 18 -> Ceu(Color(0xFF1A2140), Color(0xFF41406B), Creme)
+    hora < 8 -> if (escuro) Ceu(Color(0xFF4A3247), Color(0xFF7A4E48), Creme) else Ceu(Color(0xFFF3BFA6), Color(0xFFFBE7CB), Tinta)
+    hora < 16 -> if (escuro) Ceu(Color(0xFF1D3D4E), Color(0xFF33626B), Creme) else Ceu(Color(0xFF9FD0E6), Color(0xFFE0F1EC), Tinta)
+    else -> if (escuro) Ceu(Color(0xFF54302F), Color(0xFF86533A), Creme) else Ceu(Color(0xFFEDA283), Color(0xFFF9DBA9), Tinta)
+}
+
+/** Ceu em faixas, astro, nuvens ou estrelas e dois morros na cor da conta: tudo na mesma grade de pixels. */
 @Composable
-fun Saudacao(e: Estado, agora: Long, pato: String, modifier: Modifier = Modifier) {
+private fun Paisagem(ceu: Ceu, cor: Color, noite: Boolean, modifier: Modifier) {
+    Canvas(modifier) {
+        val u = kotlin.math.round(4.dp.toPx()) // inteiro: sem frestas entre os pixels
+        val colunas = kotlin.math.ceil(size.width / u).toInt()
+        val linhas = kotlin.math.ceil(size.height / u).toInt()
+        val ponto = { x: Int, y: Int, w: Int, h: Int, q: Color -> drawRect(q, Offset(x * u, y * u), Size(w * u, h * u)) }
+        val faixas = 7
+        for (f in 0 until faixas) {
+            val y0 = linhas * f / faixas
+            ponto(0, y0, colunas, linhas * (f + 1) / faixas - y0, lerp(ceu.alto, ceu.baixo, f / (faixas - 1f)))
+        }
+        val desenho = { d: List<String>, x0: Int, y0: Int, q: Color -> d.forEachIndexed { y, l -> l.forEachIndexed { x, ch -> if (ch == '#') ponto(x0 + x, y0 + y, 1, 1, q) } } }
+        desenho(if (noite) LUA else SOL, colunas - 14, 4, if (noite) Color(0xFFF2E3A6) else Color(0xFFFFC94D))
+        if (noite) for (i in 0 until 16) ponto((i * 37 + 11) % colunas, (i * 13 + 3) % (linhas * 3 / 5), 1, 1, Creme.copy(alpha = if (i % 3 == 0) 0.8f else 0.4f))
+        else {
+            desenho(NUVEM_DO_CEU, colunas * 5 / 9, linhas / 2 - 3, Color.White.copy(alpha = 0.5f))
+            desenho(NUVEM_DO_CEU, colunas / 12, linhas / 2 + 2, Color.White.copy(alpha = 0.35f))
+        }
+        for (x in 0 until colunas) {
+            val longe = (9 + 4 * kotlin.math.sin(x * 0.085 + 0.6) + 2 * kotlin.math.sin(x * 0.21)).toInt()
+            ponto(x, linhas - longe, 1, longe, lerp(cor, ceu.baixo, 0.62f))
+            val perto = (6 + 2.5 * kotlin.math.sin(x * 0.06 + 3.4)).toInt()
+            ponto(x, linhas - perto, 1, perto, lerp(cor, ceu.baixo, 0.34f))
+        }
+        // o chao onde o pato pisa, com tufos na borda
+        val chao = lerp(cor, Color.Black, 0.3f)
+        ponto(0, linhas - 2, colunas, 2, chao)
+        for (x in 0 until colunas step 7) ponto(x + x % 3, linhas - 3, 1, 1, chao)
+    }
+}
+
+/** A cena da conta: cumprimenta conforme a hora, diz como o bando esta, e o pato da conta vive nela. */
+@Composable
+fun Cena(e: Estado, conta: Conta, agora: Long, pato: String, modifier: Modifier = Modifier) {
     val c = cores
     val p = periodo(agora)
+    val cor = Color(conta.cor)
+    val ceu = ceu(Calendar.getInstance().apply { timeInMillis = agora }.get(Calendar.HOUR_OF_DAY), c.escuro)
     // O nome vem do e-mail da primeira conta logada ("maria.silva@..." vira "Maria").
     val nome = e.contas.firstNotNullOfOrNull { it.email?.takeIf { m -> '@' in m } }
         ?.substringBefore('@')?.split('.', '_', '-')?.firstOrNull()?.takeIf { it.length in 2..16 && it.all(Char::isLetter) }
@@ -81,42 +131,19 @@ fun Saudacao(e: Estado, agora: Long, pato: String, modifier: Modifier = Modifier
         p.noite -> "Tudo tranquilo. O bando descansa."
         else -> "Tudo calmo por aqui."
     }
-    val bicho = when {
-        pedindo.isNotEmpty() -> "pede"
-        trabalhando > 0 -> "trabalha"
-        p.madrugada || (p.noite && vivas.isEmpty()) -> "dorme"
-        else -> "parado"
-    }
 
-    // o patinho do bando ao lado do cumprimento; os numeros ficam no cartao de cada conta
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (pato != "nenhum") Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Pato(bicho, pato, Laranja, Modifier.size(width = 52.dp, height = 40.dp), andar = false)
-            ChaoSaudacao(Modifier.width(46.dp))
-        }
-        Column(Modifier.weight(1f).padding(start = if (pato == "nenhum") 0.dp else 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (nome != null) "${p.oi}, $nome" else p.oi, style = Texto.saudacao, color = c.texto, maxLines = 1)
-                // o sol ou a lua, pequenos, depois do nome
-                if (p.noite) PixelArte(LUA, Modifier.padding(start = 8.dp).size(16.dp), mapOf('#' to Color(0xFFF2D06B), 'o' to c.apoio))
-                else PixelArte(SOL, Modifier.padding(start = 8.dp).size(16.dp), mapOf('#' to Color(0xFFFFB22E)))
+    Box(modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))) {
+        Paisagem(ceu, cor, p.noite, Modifier.matchParentSize())
+        Column {
+            Column(Modifier.padding(start = 20.dp, end = 64.dp, top = 16.dp)) {
+                Text(if (nome != null) "${p.oi}, $nome" else p.oi, style = Texto.saudacao, color = ceu.texto, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(frase, style = Texto.apoio.copy(fontWeight = FontWeight.Medium), color = ceu.texto, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             }
-            Text(frase, style = Texto.apoio, color = if (pedindo.isNotEmpty()) c.realce else c.apoio, maxLines = 2)
+            Box(Modifier.fillMaxWidth().height(92.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.BottomCenter) {
+                Pato(estadoDaConta(e, conta, agora).bicho, pato, cor, Modifier.fillMaxWidth().height(76.dp).padding(bottom = 7.dp), andar = true, tipo = conta.pato)
+            }
         }
     }
 }
 
 private fun sessoes(n: Int) = if (n == 1) "1 sessão" else "$n sessões"
-
-/** Chaozinho de pixels sob o pato da saudacao. */
-@Composable
-private fun ChaoSaudacao(modifier: Modifier) {
-    Canvas(modifier.height(4.dp)) {
-        val lado = 2.5.dp.toPx()
-        val n = (size.width / lado).toInt()
-        for (i in 0 until n) {
-            val meio = 1f - kotlin.math.abs(i - n / 2f) / (n / 2f)
-            drawRect(Laranja.copy(alpha = 0.12f + 0.45f * meio), Offset(i * lado, 0f), Size(lado - 0.5f, lado))
-        }
-    }
-}

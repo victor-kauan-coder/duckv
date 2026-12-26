@@ -279,7 +279,7 @@ Toque em **Abrir sessão**, escolha a conta (o selo mostra qual agente vai abrir
 
 - **Conversa:** escreva, toque numa mensagem rápida ou anexe arquivos pelo clipe. Comandos também valem, como `/model opus` ou `/compact`.
 - **Perguntas do agente** (incluindo "você confia nesta pasta?") aparecem como botões, e dá para escrever uma resposta própria quando a pergunta permite.
-- **Controles:** interromper, compactar, limpar e encerrar. No Claude Code, também trocar modelo, esforço e modo no meio da sessão.
+- **Controles:** interromper, compactar, limpar e encerrar. No Claude Code, também trocar modelo, esforço e permissões no meio da sessão. O mesmo painel abre na conversa, no botão ao lado de **Ver a tela** (na página web, no nome do modelo). No app, **Rápido**, **Dia a dia** e **A fundo** trocam modelo e esforço de uma vez.
 - **Tela do terminal:** a tela crua do agente, com setas, Enter, Esc, os links tocáveis e um campo para digitar. Serve para o que não virar botão.
 
 Se você já escrever a tarefa na hora de abrir, ela é mandada sozinha assim que o agente mostrar a caixa de mensagem, e dá nome à sessão.
@@ -560,7 +560,7 @@ Cada conta tem o seu patinho (Clássico, De borracha, Marreco, Pêssego, Chocola
 - Nos agentes que não são o Claude Code, as sessões abertas no computador só aparecem depois, em Todas as conversas: não há canal para acompanhá-las ao vivo.
 - O estado dos outros agentes (trabalhando, esperando, pedindo você) é deduzido da tela, e uma versão nova de um agente pode mudar a tela.
 - As perguntas viram botões porque o duckV lê a tela do terminal. Se uma pergunta não virar botão, abra **Controles › Avançado › Ver a tela do terminal** e responda por lá.
-- O modo de permissão não tem escolha direta: o botão passa para o próximo modo, como o Shift+Tab, e o app mostra o que o Claude Code diz estar ativo.
+- O modo de permissão é trocado pelo teclado do Claude Code (Shift+Tab) até ele mostrar o modo pedido. Com um pedido de permissão aberto, a troca espera: responda o pedido primeiro.
 - O texto das perguntas vem do próprio agente, em geral em inglês.
 - O computador precisa ficar ligado e acordado. As sessões da nuvem continuam rodando com ele desligado: sem o computador, o celular mostra a última lista da nuvem que viu (com a hora da leitura), e cada sessão abre no app Claude ou no claude.ai, onde também dá para criar uma nova. O login das contas fica só no computador.
 - As conversas normais do claude.ai (os chats, fora do Claude Code) não aparecem: o login do Claude Code não tem permissão para lê-las.

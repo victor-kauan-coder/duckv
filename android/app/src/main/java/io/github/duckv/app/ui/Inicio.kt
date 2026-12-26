@@ -110,8 +110,8 @@ fun relogio(e: Estado?): Long {
 fun Logo(modifier: Modifier = Modifier, tamanho: Int = 22) {
     Row(modifier) {
         // as duas partes na mesma linha de base: o V em pixels pousa no chao do "duck"
-        Text("duck", style = Texto.marca.copy(fontSize = tamanho.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.2).sp), color = cores.texto, modifier = Modifier.alignByBaseline())
-        Text("V", style = Texto.marca.copy(fontFamily = Pixel, fontSize = (tamanho * 1.12f).sp, lineHeight = (tamanho * 1.12f).sp), color = cores.primario, modifier = Modifier.alignByBaseline().padding(start = 1.dp))
+        Text("duck", softWrap = false, style = Texto.marca.copy(fontSize = tamanho.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.2).sp), color = cores.texto, modifier = Modifier.alignByBaseline())
+        Text("V", softWrap = false, style = Texto.marca.copy(fontFamily = Pixel, fontSize = (tamanho * 1.12f).sp, lineHeight = (tamanho * 1.12f).sp), color = cores.primario, modifier = Modifier.alignByBaseline().padding(start = 1.dp))
     }
 }
 
@@ -181,10 +181,11 @@ fun Inicio(
                 Modifier.fillMaxWidth().statusBarsPadding().height(64.dp).padding(start = 16.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Logo(Modifier.weight(1f))
+                Logo()
                 // conta aberta: uma pilula compacta no canto (pato, nome e seta); o menu traz todas as contas
-                if (e != null && contas.isNotEmpty()) {
-                    SeletorConta(e, contas, pager.currentPage, agora, Modifier.padding(end = 2.dp), aoNovaConta = { criando = true }) { i ->
+                // (tela estreita ou letra grande: o nome da conta encurta, o logo fica inteiro)
+                Box(Modifier.weight(1f).padding(start = 8.dp), contentAlignment = Alignment.CenterEnd) {
+                    if (e != null && contas.isNotEmpty()) SeletorConta(e, contas, pager.currentPage, agora, Modifier.padding(end = 2.dp), aoNovaConta = { criando = true }) { i ->
                         escopo.launch { pager.animateScrollToPage(i) }
                     }
                 }
@@ -239,28 +240,15 @@ fun Inicio(
 
             if (e.computador?.uso != null) FaixaTela(e, aoComputador, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp))
 
-            // o patinho do lobby: bom dia, boa tarde ou boa noite, e como o bando esta
-            Saudacao(e, agora, pato, Modifier.padding(start = 12.dp, end = 16.dp, top = 2.dp, bottom = 10.dp))
-
             // contas: uma fileira de chips, cada um com o patinho da conta; deslizar a tela tambem troca
             // outra conta pedindo voce: aparece em cima, no tom de "precisa de voce", a um toque
             val outras = contas.withIndex().filter { (i, o) -> i != pager.currentPage && estadoDaConta(e, o, agora).bicho == "pede" }
             if (outras.isNotEmpty()) {
                 val nomes = outras.map { it.value.nome }
-                Row(
-                    Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.invFundo)
-                        .clickable(role = Role.Button) { escopo.launch { pager.animateScrollToPage(outras.first().index) } }
-                        .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Rounded.NotificationsActive, null, tint = c.invTexto, modifier = Modifier.size(20.dp))
-                    Text(
-                        if (nomes.size == 1) "${nomes[0]} precisa de você" else "${nomes.dropLast(1).joinToString(", ")} e ${nomes.last()} precisam de você",
-                        style = Texto.rotulo, color = c.invTexto, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(start = 12.dp),
-                    )
-                    Text("Ver", style = Texto.rotulo, color = c.invTexto, modifier = Modifier.padding(start = 12.dp))
-                }
+                FaixaPede(
+                    if (nomes.size == 1) "${nomes[0]} precisa de você" else "${nomes.dropLast(1).joinToString(", ")} e ${nomes.last()} precisam de você",
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                ) { escopo.launch { pager.animateScrollToPage(outras.first().index) } }
             }
 
             // sessoes que estavam abertas quando o duckV desligou: retomar continua cada conversa
@@ -274,7 +262,8 @@ fun Inicio(
                 Column(
                     Modifier.fillMaxSize().verticalScroll(rolagem).padding(top = 8.dp, bottom = 104.dp).navigationBarsPadding(),
                 ) {
-                    CartaoConta(e, conta, agora, pato, Modifier.padding(horizontal = 16.dp))
+                    Cena(e, conta, agora, pato, Modifier.padding(horizontal = 16.dp))
+                    CartaoConta(e, conta, agora, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
                     // conta sem login: um toque para entrar, sem abrir o computador
                     if (!conta.instalado) Aviso(
                         null, "${e.agente(conta.agente).nome} não está instalado",
@@ -315,10 +304,10 @@ fun Inicio(
                         }
                     }
                     if (temPedidos(minhas)) Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { Pedidos(e, minhas, aoVerTela) }
-                    Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.cartao).padding(vertical = 4.dp)) {
+                    Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (ss.isEmpty()) {
                             // estado vazio: o computador em pixels e o proximo passo
-                            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.cartao).padding(horizontal = 24.dp, vertical = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 PixelArte(NOTEBOOK, Modifier.size(64.dp), mapOf('#' to c.texto, 'o' to c.elevada, 'b' to c.apoio, 'm' to Color(conta.cor)))
                                 Text("Nenhuma sessão aberta", style = Texto.rotulo, color = c.texto, modifier = Modifier.padding(top = 12.dp))
                                 Text(
@@ -423,7 +412,7 @@ private fun SeletorConta(e: Estado, contas: List<Conta>, atual: Int, agora: Long
             }
             Text(
                 conta.nome, style = Texto.rotulo, color = c.texto, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 8.dp).widthIn(max = 112.dp),
+                modifier = Modifier.weight(1f, fill = false).padding(start = 8.dp).widthIn(max = 112.dp),
             )
             if (outraPede) Box(Modifier.padding(start = 6.dp).size(8.dp).clip(CircleShape).background(c.perigo))
             Icon(Icons.Rounded.KeyboardArrowDown, null, tint = c.apoio, modifier = Modifier.padding(start = 2.dp).size(20.dp).graphicsLayer { rotationZ = giro })
@@ -639,83 +628,72 @@ private fun Esqueleto() {
     }
 }
 
-/**
- * A conta em destaque: nome e agente no topo, a pista onde o pato vive (ele anda de ponta a ponta
- * enquanto a conta trabalha), o estado escrito, o limite de 5 horas grande e, embaixo, semana e tokens.
- */
+/** Alguem precisa de voce: uma faixa que leva direto para la. */
 @Composable
-private fun CartaoConta(e: Estado, conta: Conta, agora: Long, pato: String, modifier: Modifier) {
+fun FaixaPede(texto: String, modifier: Modifier = Modifier, aoTocar: () -> Unit) {
+    val c = cores
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.invFundo)
+            .clickable(role = Role.Button, onClick = aoTocar).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.NotificationsActive, null, tint = c.invTexto, modifier = Modifier.size(20.dp))
+        Text(texto, style = Texto.rotulo, color = c.invTexto, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 12.dp))
+        Text("Ver", style = Texto.rotulo, color = c.invTexto, modifier = Modifier.padding(start = 12.dp))
+    }
+}
+
+/** Os limites da conta aberta: o estado, as janelas de 5 horas e da semana lado a lado, o ritmo e os tokens. */
+@Composable
+private fun CartaoConta(e: Estado, conta: Conta, agora: Long, modifier: Modifier) {
     val c = cores
     val cor = Color(conta.cor)
-    val est = estadoDaConta(e, conta, agora)
     val cinco = conta.cinco?.pct
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.cartao).padding(bottom = 16.dp)) {
-        val sub = listOfNotNull(conta.email, conta.plano?.let { p -> "Plano ${p.replaceFirstChar { it.uppercase() }}" }).joinToString(" · ")
-        if (sub.isNotEmpty()) Text(sub, style = Texto.pequeno, color = c.apoio, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp))
-
-        // a pista: o chao de pixels na cor da conta e o pato em cima; um toque e ele reage
-        if (pato != "nenhum") Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp).height(78.dp)) {
-            Chao(cor, Modifier.align(Alignment.BottomCenter).fillMaxWidth())
-            Pato(est.bicho, pato, cor, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(72.dp).padding(bottom = 3.dp), andar = true, tipo = conta.pato)
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(c.cartao).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            EstadoPilula(estadoDaConta(e, conta, agora), cor)
+            val sub = conta.plano?.let { p -> "Plano ${p.replaceFirstChar { it.uppercase() }}" } ?: conta.email
+            if (sub != null) Text(sub, style = Texto.pequeno, color = c.apoio, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f).padding(start = 12.dp))
         }
-        EstadoPilula(est, cor, Modifier.padding(start = 16.dp, top = 10.dp))
-
-        Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), verticalAlignment = Alignment.Bottom) {
-            if (cinco == null) {
-                Text("—", style = Texto.numero.copy(fontSize = 52.sp, lineHeight = 56.sp), color = c.apoio)
-            } else {
-                Text("${cinco.toInt()}", style = Texto.numero.copy(fontSize = 52.sp, lineHeight = 56.sp, letterSpacing = (-1.5).sp), color = if (cinco >= 100) c.perigo else c.texto)
-                Text("%", style = Texto.titulo, color = c.apoio, modifier = Modifier.padding(start = 2.dp, bottom = 8.dp))
-            }
-            Column(Modifier.weight(1f).padding(start = 16.dp, bottom = 8.dp), horizontalAlignment = Alignment.End) {
-                Text("limite de 5 horas", style = Texto.pequeno, color = c.apoio)
-                Text(reinicio("five_hour", conta.cinco, conta, agora, curto = true), style = Texto.rotulo, color = c.texto, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Medidor("5 horas", conta.cinco, reinicio("five_hour", conta.cinco, conta, agora), cor, Modifier.weight(1f))
+            Medidor("Semana", conta.semana, reinicio("seven_day", conta.semana, conta, agora), cor, Modifier.weight(1f))
         }
-        Celulas(100, (cinco ?: 0.0).toInt().coerceIn(0, 100), cor, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp), quenteDe = 80, altura = 6.dp)
         for (r in listOfNotNull(ritmo(conta.cinco, JANELA_5H, agora), ritmo(conta.semana, JANELA_SEMANA, agora)?.takeIf { it.second }?.let { it.first.replace("acaba ", "a semana acaba ") to true })) {
-            Text(r.first, style = Texto.pequeno.copy(fontWeight = if (r.second) FontWeight.Medium else FontWeight.Normal), color = if (r.second) c.realce else c.apoio, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+            Text(r.first, style = Texto.pequeno.copy(fontWeight = if (r.second) FontWeight.Medium else FontWeight.Normal), color = if (r.second) c.realce else c.apoio)
         }
-        if (cinco == null) Text(if (conta.semLogin) "A conta saiu do login. Entre de novo nela para ver o limite." else if (conta.agente == "claude" || conta.agente == "codex") "Aparece depois da primeira resposta nesta conta." else "O ${e.agente(conta.agente).nome} não informa limite de uso.", style = Texto.pequeno, color = c.apoio, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+        if (cinco == null) Text(if (conta.semLogin) "A conta saiu do login. Entre de novo nela para ver o limite." else if (conta.agente == "claude" || conta.agente == "codex") "Aparece depois da primeira resposta nesta conta." else "O ${e.agente(conta.agente).nome} não informa limite de uso.", style = Texto.pequeno, color = c.apoio)
+        val rodape = listOfNotNull(
+            conta.tokens?.let { "${compacto(it.novos)} tokens em 5 h" + if (it.cr > 0) ", mais ${compacto(it.cr)} do cache" else "" },
+            conta.lidoEm?.takeIf { cinco != null && agora - it > 5 * 60_000 }?.let { "Leitura de ${falta(agora - it)} atrás" },
+        )
+        for (t in rodape) Text(t, style = Texto.pequeno, color = c.apoio)
+    }
+}
 
-        Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 16.dp).height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Bloco("Semana", conta.semana?.pct?.let { "${it.toInt()}%" } ?: "—", reinicio("seven_day", conta.semana, conta, agora, curto = true), Modifier.weight(1f).fillMaxHeight()) {
-                Celulas(100, (conta.semana?.pct ?: 0.0).toInt().coerceIn(0, 100), cor, Modifier.padding(top = 8.dp), quenteDe = 80, altura = 4.dp)
-            }
-            Bloco(
-                "Tokens em 5 h", conta.tokens?.let { compacto(it.novos) } ?: "—",
-                conta.tokens?.takeIf { it.cr > 0 }?.let { "${compacto(it.cr)} do cache" } ?: "sem leitura ainda",
-                Modifier.weight(1f).fillMaxHeight(),
-            )
-        }
-        conta.lidoEm?.takeIf { conta.cinco?.pct != null && agora - it > 5 * 60_000 }?.let {
-            Text("Leitura de ${falta(agora - it)} atrás", style = Texto.pequeno, color = c.apoio, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
-        }
+/** Uma janela de limite: nome, quanto ja foi e quando reinicia. */
+@Composable
+private fun Medidor(rotulo: String, u: Uso?, quando: String, cor: Color, modifier: Modifier) {
+    val c = cores
+    val pct = u?.pct
+    Column(modifier) {
+        Text(rotulo, style = Texto.pequeno, color = c.apoio)
+        Text(pct?.let { "${it.toInt()}%" } ?: "—", style = Texto.numero.copy(fontSize = 34.sp, lineHeight = 40.sp, letterSpacing = (-0.8).sp, fontWeight = FontWeight.Medium), color = if (pct == null) c.apoio else if (pct >= 100) c.perigo else c.texto)
+        Celulas(100, (pct ?: 0.0).toInt().coerceIn(0, 100), cor, Modifier.padding(vertical = 6.dp), quenteDe = 80, altura = 6.dp)
+        Text(quando, style = Texto.pequeno, color = c.apoio, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 /** Quando a janela reinicia, em texto curto para caber ao lado do numero. */
-private fun reinicio(janela: String, u: Uso?, conta: Conta, agora: Long, curto: Boolean): String = when {
+private fun reinicio(janela: String, u: Uso?, conta: Conta, agora: Long): String = when {
     u?.pct == null -> "sem leitura"
     u.resetsAt != null && u.resetsAt > agora -> {
         val resta = u.resetsAt - agora
-        if (janela == "five_hour" || resta < 20 * 3600_000L) "reinicia às ${hora(u.resetsAt)}" + if (curto) "" else ", em ${falta(resta)}"
+        if (janela == "five_hour" || resta < 20 * 3600_000L) "reinicia às ${hora(u.resetsAt)}"
         else "reinicia ${diaDaSemana(u.resetsAt)}"
     }
     u.fresh -> "reiniciou" + (conta.reinicio?.takeIf { it.janela == janela }?.let { " às ${hora(it.em)}" }.orEmpty())
     else -> "reinício não informado"
-}
-
-/** Bloco claro dentro do cartao da conta: rotulo, numero e uma linha de apoio. */
-@Composable
-private fun Bloco(rotulo: String, valor: String, apoio: String, modifier: Modifier, extra: @Composable () -> Unit = {}) {
-    val c = cores
-    Column(modifier.clip(RoundedCornerShape(12.dp)).background(c.fundo).padding(horizontal = 14.dp, vertical = 12.dp)) {
-        Text(rotulo, style = Texto.pequeno, color = c.apoio)
-        Text(valor, style = Texto.titulo.copy(fontWeight = FontWeight.Medium), color = c.texto, modifier = Modifier.padding(top = 2.dp))
-        extra()
-        Text(apoio, style = Texto.pequeno, color = c.apoio, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-    }
 }
 
 /** O estado da conta numa pilula: ponto colorido e a frase. */
@@ -770,10 +748,10 @@ private fun LinhaSessao(s: Sessao, cor: Color, agora: Long, aoTocar: () -> Unit)
     val pede = s.precisa
     val frente = if (pede) c.invTexto else c.texto
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp).clip(RoundedCornerShape(12.dp))
-            .background(if (pede) c.invFundo else Color.Transparent)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            .background(if (pede) c.invFundo else if (s.status == "working") cor.copy(alpha = 0.16f).compositeOver(c.cartao) else c.cartao)
             .clickable(role = Role.Button, onClickLabel = "Abrir a conversa", onClick = aoTocar)
-            .heightIn(min = 68.dp).padding(start = 10.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+            .heightIn(min = 72.dp).padding(start = 12.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // avatar tingido com a cor da conta; o selo no canto diz o estado

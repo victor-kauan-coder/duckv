@@ -18,6 +18,12 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -204,8 +210,10 @@ fun TelaSessao(e: Estado?, id: String, pato: String, ferramentas: Boolean, aoVol
             return@Column
         }
         if (aba != "terminal") {
+            // outra sessao parada esperando voce: um toque leva ate ela
+            e?.sessoes?.firstOrNull { it.id != s.id && it.viva && !it.remota && it.precisa }?.let { o -> FaixaPede("${o.titulo} precisa de você", Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { aoIrPara(o.id) } }
             if (e?.computador?.uso?.sessao == s.id) FaixaTela(e, if (telaAberta && aba == "conversa") null else abrirTela, Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 2.dp))
-            Abas(aba, cor) { aba = it }
+            Abas(aba) { aba = it }
             if (telaAberta && aba == "conversa" && !teclado) TelaNoChat(e, s.id, s.viva && s.podeEnviar, aoVerComputador, Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp))
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -231,27 +239,22 @@ fun TelaSessao(e: Estado?, id: String, pato: String, ferramentas: Boolean, aoVol
 }
 
 @Composable
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-private fun Abas(aba: String, cor: Color, aoTrocar: (String) -> Unit) {
+private fun Abas(aba: String, aoTrocar: (String) -> Unit) {
     val c = cores
     val abas = listOf(Triple("conversa", "Conversa", Icons.Rounded.ChatBubbleOutline), Triple("mudancas", "Mudanças", Icons.Rounded.Difference), Triple("controles", "Controles", Icons.Rounded.Tune))
-    androidx.compose.material3.PrimaryTabRow(
-        abas.indexOfFirst { it.first == aba }.coerceAtLeast(0), containerColor = c.fundo, contentColor = c.texto,
-        indicator = {
-            androidx.compose.material3.TabRowDefaults.PrimaryIndicator(
-                Modifier.tabIndicatorOffset(abas.indexOfFirst { it.first == aba }.coerceAtLeast(0), matchContentSize = true),
-                width = androidx.compose.ui.unit.Dp.Unspecified, color = c.primario,
-            )
-        },
-        divider = { Divisoria() },
-    ) {
+    // com letra grande em tela estreita, o nome da aba vale mais que o icone
+    val comIcone = LocalConfiguration.current.let { it.screenWidthDp / it.fontScale >= 300 }
+    Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().clip(CircleShape).background(c.cartao).selectableGroup()) {
         for ((chave, rotulo, ic) in abas) {
-            androidx.compose.material3.Tab(
-                aba == chave, { aoTrocar(chave) },
-                text = { Text(rotulo, style = Texto.rotulo) },
-                icon = { Icon(ic, null, Modifier.size(20.dp)) },
-                selectedContentColor = c.texto, unselectedContentColor = c.apoio,
-            )
+            val sim = aba == chave
+            Row(
+                Modifier.weight(1f).clip(CircleShape).selectable(sim, role = Role.Tab) { aoTrocar(chave) }.height(48.dp).padding(4.dp)
+                    .clip(CircleShape).background(if (!sim) Color.Transparent else if (c.escuro) c.cartaoAlto else c.superficie).padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (comIcone) Icon(ic, null, Modifier.padding(end = 6.dp).size(18.dp), tint = if (sim) c.realce else c.apoio)
+                Text(rotulo, style = Texto.rotulo, color = if (sim) c.texto else c.apoio, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -482,7 +485,17 @@ private fun ContextoDetalhado(s: Sessao, cor: Color, sempreAberto: Boolean = fal
         Icon(if (aberto) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, null, tint = c.apoio)
     }
     if (pct != null) Celulas(20, minOf(20, kotlin.math.ceil(pct / 5).toInt()), cor, altura = 10.dp)
-    if (pct != null && pct >= 80) Text("Quase cheio. Compactar a conversa, em Controles, libera espaço.", style = Texto.apoio.copy(fontWeight = FontWeight.Medium), color = c.realce)
+    if (pct != null && pct >= 80) {
+        val pode = s.hospedada && s.viva
+        Text(if (pode) "Quase cheio. Compactar a conversa libera espaço." else "Quase cheio. Compacte a conversa no computador para liberar espaço.", style = Texto.apoio.copy(fontWeight = FontWeight.Medium), color = c.realce)
+        val aviso = LocalAviso.current
+        var pedida by remember(s.id) { mutableStateOf(false) }
+        if (pode) Botao(
+            if (pedida) "Compactação pedida" else "Compactar agora",
+            { pedida = true; Hub.enviar(s.id, comandoCompactar(s.agente)) { erro, _ -> if (erro != null) { pedida = false; aviso(erro) } } },
+            icone = Icons.Rounded.CloseFullscreen, habilitado = !pedida,
+        )
+    }
     AnimatedVisibility(aberto) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
             if (u != null) {
@@ -652,7 +665,7 @@ private fun Mensagem(m: Msg, cor: Color, aoCopiar: (String) -> Unit = {}, aoReen
         "user" -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
             val forma = RoundedCornerShape(20.dp, 20.dp, 4.dp, 20.dp)
             Column(
-                Modifier.widthIn(max = 520.dp).fillMaxWidth(0.86f).wrapIfShort().clip(forma).background(c.balao).padding(horizontal = 16.dp, vertical = 10.dp),
+                Modifier.widthIn(max = 520.dp).fillMaxWidth(0.86f).wrapIfShort().clip(forma).background(cor.copy(alpha = if (c.escuro) 0.26f else 0.18f).compositeOver(c.fundo)).padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.End,
             ) {
                 if (ehVoz(m.texto)) SeloVoz(c.apoio)
@@ -733,7 +746,7 @@ private fun MensagemACaminho(t: String, cor: Color, aoCopiar: (String) -> Unit =
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         Column(
             Modifier.widthIn(max = 520.dp).fillMaxWidth(0.86f).wrapIfShort().clip(RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp))
-                .background(c.balao)
+                .background(cor.copy(alpha = if (c.escuro) 0.26f else 0.18f).compositeOver(c.fundo))
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.End,
         ) {
@@ -963,6 +976,9 @@ private fun LeituraDaSessao(s: Sessao, aoIrPara: (String) -> Unit) {
 }
 
 
+// Cada agente tem o seu comando para resumir a conversa e liberar contexto.
+private fun comandoCompactar(agente: String) = if (agente == "gemini") "/compress" else "/compact"
+
 // A bolha do usuario encolhe para o tamanho do texto.
 private fun Modifier.wrapIfShort() = this.then(Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max))
 
@@ -979,7 +995,7 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: Strin
     LaunchedEffect(s.id, texto) { textoGuardado[s.id] = texto }
     val mudarTexto = { t: String -> campo = androidx.compose.ui.text.input.TextFieldValue(t, androidx.compose.ui.text.TextRange(t.length)) }
     var enviando by remember { mutableStateOf(false) }
-    val anexos = anexosGuardados.getOrPut(s.id) { androidx.compose.runtime.mutableStateListOf() }
+    val anexos = remember(s.id) { anexosGuardados.getOrPut(s.id) { androidx.compose.runtime.mutableStateListOf() } }
     // foto tirada na tela do computador e mandada para esta sessao
     val daTela = Hub.fotosDaTela[s.id]
     LaunchedEffect(s.id, daTela) {
@@ -1142,7 +1158,7 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: Strin
         }
     }
     var verContexto by remember { mutableStateOf(false) }
-    var verModo by remember { mutableStateOf(false) }
+    var verAjustes by remember { mutableStateOf(false) }
     var verHistorico by remember { mutableStateOf(false) }
     val todasMsgs by Hub.conversa.collectAsState()
     val historico = remember(todasMsgs) {
@@ -1170,25 +1186,35 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: Strin
             return@Column
         }
         val trabalhando = s.hospedada && s.status == "working"
-        // o modo de permissao a mao, sem ir aos ajustes (como o rodape do Claude Code)
+        // modelo, esforco e permissoes a mao, sem ir aos ajustes
         val ag = e.agenteDa(s.conta)
-        val trocaModo = s.hospedada && ag.id == "claude"
-        if (verModo) {
-            androidx.compose.material3.ModalBottomSheet({ verModo = false }, containerColor = c.fundo) {
-                Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TituloSecao("Permissões desta sessão")
-                    EscolhaModo(s, ag, cor) { verModo = false }
+        val temAjustes = s.hospedada && ag.id == "claude"
+        if (verAjustes) {
+            androidx.compose.material3.ModalBottomSheet({ verAjustes = false }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.fundo) {
+                // o aviso comum ficaria atras da folha: aqui ele aparece embaixo do titulo
+                var recado by remember { mutableStateOf<String?>(null) }
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                    Column {
+                        Text("Como ele trabalha", style = Texto.tela, color = c.texto)
+                        Text(
+                            recado ?: if (trabalhando) "Modelo e esforço mudam quando ele terminar esta tarefa." else "Vale para esta conversa, a partir da próxima mensagem.",
+                            style = Texto.apoio, color = if (recado != null) c.realce else c.apoio,
+                            modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+                        )
+                    }
+                    androidx.compose.runtime.CompositionLocalProvider(LocalAviso provides { recado = it }) { AjustesDaSessao(e, s, ag, cor) }
                 }
             }
         }
         val comTexto = texto.isNotBlank() || anexos.isNotEmpty()
         val interromper = { Hub.tecla(s.id, "esc") { erro, _ -> if (erro != null) aviso(erro) else if (comTexto) enviarTudo() else aviso("Interrompido") } }
-        if (temTela || e.prefs.rapidas.isNotEmpty() || (trabalhando && comTexto) || trocaModo) {
+        if (temTela || e.prefs.rapidas.isNotEmpty() || (trabalhando && comTexto) || temAjustes) {
             LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (temTela) item { botaoTela() }
-                if (trocaModo) item {
+                if (temAjustes) item {
                     val m = if (s.modo == null || s.modo == "default") "manual" else s.modo
-                    Botao(nomeDoModo(ag, m), { verModo = true }, icone = Icons.Rounded.Shield, peso = if (m == "manual") Peso.Quieto else Peso.Principal, altura = 38.dp, linhas = 1)
+                    val resumo = listOfNotNull(nomeModelo(s.model).ifEmpty { "Modelo" }, ESFORCOS[s.effort], nomeDoModo(ag, m)).joinToString(" · ")
+                    Botao(resumo, { verAjustes = true }, icone = Icons.Rounded.Tune, altura = 44.dp, linhas = 1, descricao = "Modelo, esforço e permissões: $resumo")
                 }
                 // com algo escrito, interrompe o que o agente esta fazendo e manda na hora
                 if (trabalhando && comTexto) item { Botao("Interromper e enviar", { interromper() }, icone = Icons.Rounded.PanTool, altura = 38.dp) }
@@ -1410,7 +1436,7 @@ private fun Controles(e: Estado, s: Sessao, cor: Color, aoTerminal: () -> Unit, 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Botao("Interromper", { tecla("esc", "Interrompido") }, Modifier.weight(1f), Icons.Rounded.PanTool, vertical = true)
                     // cada agente tem o seu comando para resumir a conversa e liberar contexto
-                    Botao("Compactar conversa", { enviar(if (ag.id == "gemini") "/compress" else "/compact", "Compactação pedida") }, Modifier.weight(1f), Icons.Rounded.CloseFullscreen, vertical = true)
+                    Botao("Compactar conversa", { enviar(comandoCompactar(ag.id), "Compactação pedida") }, Modifier.weight(1f), Icons.Rounded.CloseFullscreen, vertical = true)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     BotaoConfirma("Limpar conversa", Icons.Rounded.CleaningServices, { enviar(if (ag.id == "codex" || ag.id == "opencode") "/new" else "/clear", "Conversa limpa") }, Modifier.weight(1f), vertical = true)
@@ -1432,27 +1458,8 @@ private fun Controles(e: Estado, s: Sessao, cor: Color, aoTerminal: () -> Unit, 
         }
         if (ag.id == "claude") Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
             TituloSecao("Ajustes desta sessão", Modifier.padding(bottom = 0.dp))
-            val atual = s.model.orEmpty().lowercase()
-            // O Claude Code so confirma a troca na proxima leitura; ate la vale o que voce tocou.
-            var modeloTocado by remember(s.id, s.model) { mutableStateOf<String?>(null) }
-            var esforcoTocado by remember(s.id, s.effort) { mutableStateOf<String?>(null) }
-            Column {
-                CabecalhoAjuste("Modelo", s.model)
-                ListaEscolha(
-                    opcoesModelo(e.host.modelos.filter { it != "default" }),
-                    modeloTocado ?: e.host.modelos.firstOrNull { it != "opusplan" && it != "default" && atual.contains(it) },
-                    { m -> modeloTocado = m; enviar("/model $m", "Modelo trocado para ${MODELOS[m] ?: m}") }, cor = cor,
-                )
-            }
-            Column {
-                CabecalhoAjuste("Esforço de raciocínio", null)
-                EscalaEsforco(e.host.esforcos, esforcoTocado ?: s.effort.orEmpty(), { ef -> esforcoTocado = ef; enviar("/effort $ef", "Esforço trocado para ${ESFORCOS[ef] ?: ef}") }, comPadrao = false, cor = cor)
-            }
-            Column {
-                CabecalhoAjuste("Permissões", null)
-                EscolhaModo(s, ag, cor)
-                if (s.rodape.isNotBlank()) Text("O Claude Code mostra agora: ${s.rodape}", style = Texto.pequeno, color = c.apoio, modifier = Modifier.padding(top = 8.dp))
-            }
+            AjustesDaSessao(e, s, ag, cor)
+            if (s.rodape.isNotBlank()) Text("O Claude Code mostra agora: ${s.rodape}", style = Texto.pequeno, color = c.apoio)
         }
         Column {
             TituloSecao("Avançado")
@@ -1478,19 +1485,80 @@ private fun OpcaoAnexo(icone: ImageVector, nome: String, cor: Color, aoTocar: ()
     }
 }
 
+// Um toque para modelo e esforco juntos. O Haiku fica no esforco padrao dele.
+private val COMBINACOES = listOf(Triple("Rápido", "haiku", null), Triple("Dia a dia", "sonnet", "medium"), Triple("A fundo", "opus", "high"))
+
+/** Modelo, esforco e permissoes da sessao: o mesmo painel na folha da conversa e em Controles. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AjustesDaSessao(e: Estado, s: Sessao, ag: io.github.duckv.app.Agente, cor: Color) {
+    val c = cores
+    val aviso = LocalAviso.current
+    // O Claude Code so confirma a troca na proxima leitura; ate la vale o que voce tocou.
+    var modeloTocado by remember(s.id, s.model) { mutableStateOf<String?>(null) }
+    var esforcoTocado by remember(s.id, s.effort) { mutableStateOf<String?>(null) }
+    val modelos = e.host.modelos.filter { it != "default" }
+    val lido = s.model.orEmpty().lowercase()
+    val modelo = modeloTocado ?: modelos.firstOrNull { it != "opusplan" && lido.contains(it) }
+    val esforco = esforcoTocado ?: s.effort
+    val quando = if (s.status == "working") ", quando ele terminar" else ""
+    val pedir = { m: String?, ef: String?, feito: String ->
+        val modeloAntes = modeloTocado
+        val esforcoAntes = esforcoTocado
+        if (m != null) modeloTocado = m
+        if (ef != null) esforcoTocado = ef
+        val falhou = { erro: String -> modeloTocado = modeloAntes; esforcoTocado = esforcoAntes; aviso(erro) }
+        val doEsforco = { if (ef != null) Hub.enviar(s.id, "/effort $ef") { erro, _ -> if (erro != null) falhou(erro) else aviso(feito + quando) } }
+        if (m == null) doEsforco()
+        else Hub.enviar(s.id, "/model $m") { erro, _ -> if (erro != null) falhou(erro) else if (ef != null) doEsforco() else aviso(feito + quando) }
+    }
+    val combinacoes = COMBINACOES.filter { (_, m, ef) -> m in modelos && (ef == null || ef in e.host.esforcos) }
+    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        if (combinacoes.isNotEmpty()) Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((nome, m, ef) in combinacoes) {
+                val sim = modelo == m && (ef == null || esforco == ef)
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(cor.copy(alpha = if (sim) 0.32f else 0.12f).compositeOver(c.fundo))
+                        .selectable(sim, role = Role.RadioButton) { pedir(m, ef, "$nome escolhido") }.padding(horizontal = 12.dp, vertical = 14.dp),
+                ) {
+                    Text(nome, style = Texto.rotulo.copy(fontWeight = FontWeight.SemiBold), color = c.texto)
+                    Text(listOfNotNull(MODELOS[m] ?: m, ef?.let { "esforço ${(ESFORCOS[it] ?: it).lowercase()}" }).joinToString(", "), style = Texto.pequeno, color = c.texto)
+                }
+            }
+        }
+        Column {
+            CabecalhoAjuste("Modelo", nomeModelo(s.model).ifEmpty { null })
+            FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (m in modelos) Escolha(MODELOS[m] ?: m, m == modelo, { pedir(m, null, "Modelo: ${MODELOS[m] ?: m}") })
+            }
+            SOBRE_MODELO[modelo]?.let { Text(it, style = Texto.pequeno, color = c.apoio) }
+        }
+        Column {
+            CabecalhoAjuste("Esforço de raciocínio", null)
+            FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (ef in e.host.esforcos) Escolha(ESFORCOS[ef] ?: ef, ef == esforco, { pedir(null, ef, "Esforço: ${ESFORCOS[ef] ?: ef}") })
+            }
+            SOBRE_ESFORCO[esforco]?.let { Text(it, style = Texto.pequeno, color = c.apoio) }
+        }
+        Column {
+            CabecalhoAjuste("Permissões", null)
+            EscolhaModo(s, ag, cor)
+        }
+    }
+}
+
 /** Modo de permissao escolhido direto, na conversa e nos ajustes. Ate o computador confirmar, vale o que voce tocou. */
 @Composable
-private fun EscolhaModo(s: Sessao, ag: io.github.duckv.app.Agente, cor: Color, aoTrocar: () -> Unit = {}) {
+private fun EscolhaModo(s: Sessao, ag: io.github.duckv.app.Agente, cor: Color) {
     val aviso = LocalAviso.current
     val atual = if (s.modo == null || s.modo == "default") "manual" else s.modo
     var tocado by remember(s.id, s.modo) { mutableStateOf<String?>(null) }
     ListaEscolha(opcoesModo(ag), tocado ?: atual, { m ->
-        if (m == (tocado ?: atual)) aoTrocar()
-        else {
+        if (m != (tocado ?: atual)) {
             tocado = m
             Hub.modo(s.id, m) { erro, _ ->
                 if (erro != null) { tocado = null; aviso(erro) }
-                else { aviso("Modo: ${nomeDoModo(ag, m)}"); aoTrocar() }
+                else aviso("Permissões: ${nomeDoModo(ag, m)}")
             }
         }
     }, cor = cor)

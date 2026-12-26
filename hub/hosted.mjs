@@ -205,7 +205,10 @@ export function readPrompt(lines) {
 
 // A linha do rodape em que o Claude Code mostra o modo de permissao ativo.
 export function readFooter(lines) {
-  for (let i = lines.length - 1; i >= Math.max(0, lines.length - 12); i--) {
+  // numa conversa curta o texto fica no alto da tela: o rodape e o fim do texto, nao o fim da janela
+  let fim = lines.length - 1;
+  while (fim >= 0 && !lines[fim].trim()) fim--;
+  for (let i = fim; i > Math.max(-1, fim - 12); i--) {
     const t = limpa(lines[i]).trim();
     if (/shift\s*\+\s*tab/i.test(t) || /\bmode\b.*\bon\b/i.test(t)) return t.slice(0, 140);
   }
@@ -481,18 +484,38 @@ export function startHosted(opts) {
         if (/auto mode on/i.test(t)) return 'auto';
         return 'manual';
       };
-      const espera = (ms) => new Promise((r) => setTimeout(r, ms));
-      for (let i = 0; i < 6 && alive; i++) {
-        if (atual() === alvo) return alvo;
-        write(TROCA_MODO);
-        await espera(350);
-        // pular todas as permissoes nunca fica ligado por causa do celular, nem de passagem
-        if (atual() === 'bypassPermissions' && alvo !== 'bypassPermissions') {
-          write(TROCA_MODO);
-          await espera(350);
+      // No meio de um redesenho o rodape some por um instante: so vale o que duas leituras seguidas mostram.
+      const firme = async () => {
+        let a = atual();
+        for (let n = 0; n < 10 && alive; n++) {
+          await new Promise((r) => setTimeout(r, 120));
+          const b = atual();
+          if (a === b) break;
+          a = b;
         }
+        return a;
+      };
+      // Aperta e espera o rodape mudar: num computador ocupado, apertar de novo cedo demais pula o modo pedido.
+      const passar = async (antes) => {
+        write(TROCA_MODO);
+        const ate = Date.now() + 1500;
+        let agora = antes;
+        while (alive && agora === antes && Date.now() < ate) agora = await firme();
+        return agora;
+      };
+      // recem-aberta, a sessao ainda nao le o teclado: as teclas chegariam todas juntas depois
+      const limite = Date.now() + 20_000;
+      while (alive && !pronto() && !readPrompt(snapshot().lines) && Date.now() < limite) await new Promise((r) => setTimeout(r, 200));
+      if (!pronto()) return null;
+      let agora = await firme();
+      for (let i = 0; i < 6 && alive && agora !== alvo; i++) {
+        // num pedido de permissao aberto, Shift+Tab aceita o pedido em vez de trocar o modo
+        if (readPrompt(snapshot().lines)) return null;
+        agora = await passar(agora);
+        // pular todas as permissoes nunca fica ligado por causa do celular, nem de passagem
+        if (agora === 'bypassPermissions') agora = await passar(agora);
       }
-      return atual() === alvo ? alvo : null;
+      return agora === alvo && !readPrompt(snapshot().lines) ? alvo : null;
     },
     // Digita um texto e aperta Enter, como o usuario faria no teclado.
     // Resposta escrita para uma pergunta do Claude: escolhe a opcao de escrever, digita e confirma.
