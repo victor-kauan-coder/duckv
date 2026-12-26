@@ -1797,7 +1797,8 @@ function criarSessao(id, abaInicial) {
   const escritor = escritorDaConversa(fim, (m) => criarMensagem(m, acoesDaSua(m)));
   const busca = buscaNaConversa(conversa);
   const tela = telaNaConversa({
-    classe: 'botao principal',
+    classe: 'chip-tela',
+    rotulos: ['Tela', 'Tela'],
     aberta: guardado?.tela,
     aoFoto: (a) => (anexos.length < 10 ? (anexos.push(a), desenharAnexos()) : (avisar('Até 10 anexos por mensagem.'), false)),
     aoExpandir: () => (location.hash = '#/computador'),
@@ -1828,25 +1829,23 @@ function criarSessao(id, abaInicial) {
 
   const corpo = el('div', { id: 'painel-sessao', role: 'tabpanel', class: 'corpo' });
   const pedidos = el('div', { class: 'pedidos' });
-  const rapidas = el('div', { class: 'rapidas', role: 'group', 'aria-label': 'Mensagens rápidas' });
   const campo = el('textarea', { rows: 1, 'aria-label': 'Mensagem para o Claude' });
   campo.value = guardado?.texto || '';
   const enviar = el('button', { class: 'botao principal enviar', type: 'submit', 'aria-label': 'Enviar', onclick: () => enviar.dataset.modo === 'parar' && tecla('esc', 'Interrompido') }, icone('arrow-up', 20));
   const nota = el('p', { class: 'nota' });
-  // Anexos: o clipe abre Fotos, Camera ou Arquivos (no iPhone e no Android); colar uma imagem tambem anexa.
-  const anexar = el('button', { class: 'botao anexar', type: 'button', 'aria-label': 'Anexar foto ou arquivo' }, icone('paperclip', 22));
+  // O + junta o que nao precisa ficar a vista: anexar, comandos e mensagens prontas. O seletor abre Fotos, Camera ou Arquivos (no iPhone e no Android); colar uma imagem tambem anexa.
+  const anexar = el('button', { class: 'botao anexar', type: 'button', 'aria-label': 'Anexar, comandos e mensagens prontas', onclick: () => folhaMais() }, icone('plus', 22));
   const escolherArquivo = el('input', { type: 'file', hidden: true, multiple: true });
   const prontos = el('div', { class: 'anexos-prontos', role: 'list', 'aria-label': 'Anexos desta mensagem', hidden: true });
   const sugestoes = el('ul', { class: 'sugestoes', role: 'listbox', 'aria-label': 'Arquivos da pasta', hidden: true });
-  const comBarra = el('button', { class: 'botao anexar', type: 'button', 'aria-label': 'Comandos do agente' }, icone('terminal-window', 21));
   const trocarModelo = el('button', { class: 'chip-modelo', type: 'button', onclick: () => folhaDoModelo(sessao()) }, el('span'), icone('caret-down', 14));
-  const form = el('form', { class: 'escrever' }, sugestoes, prontos, campo, el('div', { class: 'escrever-barra' }, anexar, comBarra, trocarModelo, enviar), escolherArquivo);
+  const form = el('form', { class: 'escrever' }, sugestoes, prontos, campo, el('div', { class: 'escrever-barra' }, anexar, trocarModelo, enviar), escolherArquivo);
   const filaMsgs = cartoesDaFila(id);
-  const baixo = el('div', { class: 's-baixo' }, pedidos, rapidas, nota, filaMsgs.raiz, form);
+  const baixo = el('div', { class: 's-baixo' }, pedidos, nota, filaMsgs.raiz, form);
   const raiz = el(
     'div',
     { class: 's-tela' },
-    el('header', { class: 's-topo' }, el('button', { class: 'so-icone', type: 'button', 'aria-label': 'Voltar para as contas', onclick: () => (location.hash = '') }, icone('arrow-left', 24)), el('div', null, titulo, onde), botaoBusca, ficha),
+    el('header', { class: 's-topo' }, el('button', { class: 'so-icone', type: 'button', 'aria-label': 'Voltar para as contas', onclick: () => (location.hash = '') }, icone('arrow-left', 24)), el('div', null, titulo, onde), tela.botao, botaoBusca, ficha),
     abas,
     corpo,
     baixo,
@@ -1952,12 +1951,28 @@ function criarSessao(id, abaInicial) {
     );
     return true;
   }
-  comBarra.addEventListener('click', () => {
+  const abrirComandos = () => {
     if (!campo.value.trim()) campo.value = '/';
     campo.focus();
     ajustarAltura();
     if (!sugerirComandos()) avisar('Os comandos vão no começo da mensagem.');
-  });
+  };
+  function folhaMais() {
+    const opcao = (ic, texto, acao) => el('button', { class: 'folha-opcao', type: 'button', onclick: () => (d.close(), acao()) }, el('span', { class: 'folha-marca', 'aria-hidden': 'true' }, icone(ic, 20)), el('b', { text: texto }));
+    const d = el(
+      'dialog',
+      { class: 'folha', 'aria-label': 'Anexar, comandos e mensagens prontas' },
+      el('div', { class: 'folha-alca', 'aria-hidden': 'true' }),
+      el('div', { class: 'folha-lista' }, opcao('paperclip', 'Foto ou arquivo', () => escolherArquivo.click()), opcao('terminal-window', 'Comandos do agente', abrirComandos)),
+      S.prefs.rapidas.length ? el('h2', { class: 'folha-outro', text: 'Mensagens prontas' }) : null,
+      S.prefs.rapidas.length ? el('p', { class: 'ajuda', text: 'Um toque envia.' }) : null,
+      el('div', { class: 'folha-lista' }, S.prefs.rapidas.map((r) => opcao('arrow-up', r, () => mandarDeNovo(r)))),
+    );
+    d.addEventListener('click', (ev) => ev.target === d && d.close());
+    d.addEventListener('close', () => setTimeout(() => d.remove(), 260));
+    document.body.append(d);
+    d.showModal();
+  }
   function sugerirArquivos() {
     const cit = citacao();
     clearTimeout(esperaArquivos);
@@ -2087,7 +2102,6 @@ function criarSessao(id, abaInicial) {
       }),
     );
   }
-  anexar.addEventListener('click', () => escolherArquivo.click());
   escolherArquivo.addEventListener('change', () => {
     anexarArquivos([...escolherArquivo.files]);
     escolherArquivo.value = '';
@@ -2253,20 +2267,6 @@ function criarSessao(id, abaInicial) {
     );
   }
 
-  let ultimasRapidas = '';
-  function desenharRapidas(s) {
-    const pode = s.canSend && s.status !== 'ended';
-    tela.atualizar(aba === 'conversa', pode);
-    rapidas.hidden = aba !== 'conversa' || (!pode && tela.botao.hidden);
-    const marca = JSON.stringify(pode && S.prefs.rapidas);
-    if (marca === ultimasRapidas) return;
-    ultimasRapidas = marca;
-    rapidas.replaceChildren(
-      tela.botao,
-      ...(pode ? S.prefs.rapidas : []).map((r) => el('button', { class: 'botao quieto', type: 'button', text: r, onclick: () => mandarDeNovo(r) })),
-    );
-  }
-
   function atualizar() {
     const s = sessao();
     const painel = aba === 'terminal' ? painelTerminal : aba === 'controles' ? painelControles : aba === 'mudancas' ? mudancas.raiz : painelConversa;
@@ -2319,7 +2319,7 @@ function criarSessao(id, abaInicial) {
     if (semNada) semNada.textContent = textoVazio(s);
 
     sincronizarPedidos(pedidos, pedidosDe([s]));
-    desenharRapidas(s);
+    tela.atualizar(aba === 'conversa' && s.status !== 'ended', s.canSend && s.status !== 'ended');
     filaMsgs.desenhar(s);
     if (aba !== 'conversa') filaMsgs.raiz.hidden = true;
     botaoBusca.hidden = aba !== 'conversa';
@@ -2332,7 +2332,7 @@ function criarSessao(id, abaInicial) {
     }
     baixo.hidden = false;
     form.hidden = !viva || aba !== 'conversa';
-    campo.disabled = comBarra.disabled = anexar.disabled = !s.canSend;
+    campo.disabled = anexar.disabled = !s.canSend;
     pintarEnviar();
     campo.placeholder = !s.canSend ? 'Só leitura' : s.status === 'working' ? 'Escreva a próxima mensagem' : `Mensagem para ${agenteDaConta(conta).curto || 'o agente'}`;
     nota.textContent = !viva ? 'Sessão encerrada.' : s.canSend ? '' : 'Esta sessão não recebe mensagens do celular. Abra-a pelo atalho da conta, com o duckV ligado.';

@@ -160,9 +160,12 @@ function criarTelaViva({ aoMandar, noChat } = {}) {
     const r = pintura.getBoundingClientRect();
     return { x: Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height)) };
   };
+  // No proprio computador a imagem e so para ver: clicar nela levaria o mouse da pessoa para outro lugar.
+  const podeMexer = () => podeMexerNaTela() && !S.computador.maquina;
   const agir = (a) => mandar({ t: 'telaAcao', a: { ...a, mon } }, (erro) => erro && avisar(erro));
   function clicar(ev, extra) {
-    if (!podeMexerNaTela()) return avisar('Só ver está liberado. Para tocar, mude no computador para "Ver e controlar".');
+    if (S.computador?.maquina) return noChat?.ampliar();
+    if (!podeMexer()) return avisar('Só ver está liberado. Para tocar, mude no computador para "Ver e controlar".');
     const p = ponto(ev);
     marca.style.left = `${p.x * 100}%`;
     marca.style.top = `${p.y * 100}%`;
@@ -217,7 +220,7 @@ function criarTelaViva({ aoMandar, noChat } = {}) {
       dx += ev.clientX - gesto.ux;
       dy += ev.clientY - gesto.uy;
       encaixar();
-    } else if (gesto.tipo === 'rolar' && podeMexerNaTela()) {
+    } else if (gesto.tipo === 'rolar' && podeMexer()) {
       gesto.resto += ev.clientY - gesto.uy;
       const passos = Math.trunc(gesto.resto / 26);
       if (passos) {
@@ -234,7 +237,7 @@ function criarTelaViva({ aoMandar, noChat } = {}) {
     if (ev.type === 'pointerup' && gesto.tipo === 'toque') {
       // no toque duplo vao dois cliques seguidos, e o proprio Windows junta os dois pelo tempo
       clicar(ev, ev.button === 2 ? { botao: 'direito' } : ev.button === 1 ? { botao: 'meio' } : {});
-    } else if (ev.type === 'pointerup' && gesto.tipo === 'arrasto' && podeMexerNaTela()) {
+    } else if (ev.type === 'pointerup' && gesto.tipo === 'arrasto' && podeMexer()) {
       const a = ponto(gesto.ev);
       const b = ponto(ev);
       agir({ acao: 'arrastar', ...a, x2: b.x, y2: b.y });
@@ -250,7 +253,7 @@ function criarTelaViva({ aoMandar, noChat } = {}) {
     (ev) => {
       ev.preventDefault();
       if (ev.ctrlKey) return ampliar(ev.deltaY < 0 ? 1.15 : 1 / 1.15, ev.clientX, ev.clientY);
-      if (!podeMexerNaTela()) return;
+      if (!podeMexer()) return;
       roda += ev.deltaY;
       if (Math.abs(roda) < 40 || ev.timeStamp - rodaEm < 60) return;
       rodaEm = ev.timeStamp;
@@ -299,8 +302,9 @@ function criarTelaViva({ aoMandar, noChat } = {}) {
   });
   const desarmar = () => ((armado = 0), (bBloquear.lastChild.textContent = 'Bloquear'), delete bBloquear.dataset.armado);
   const bMostrar = noChat && el('button', { class: 'tv-botao tv-forte', type: 'button', onclick: () => noChat.mostrar(bMostrar, mon) }, icone('camera', 18), 'Mostrar ao agente');
+  const bExpandir = noChat && ferramenta('sliders-horizontal', 'Mais controles', () => (S.computador?.maquina ? noChat.ampliar() : noChat.expandir()));
   const barra = noChat
-    ? el('div', { class: 'tv-barra', role: 'toolbar', 'aria-label': 'Ferramentas da tela' }, bMostrar, inteira, ferramenta('sliders-horizontal', 'Mais controles', noChat.expandir))
+    ? el('div', { class: 'tv-barra', role: 'toolbar', 'aria-label': 'Ferramentas da tela' }, bMostrar, inteira, bExpandir)
     : el('div', { class: 'tv-barra', role: 'toolbar', 'aria-label': 'Ferramentas da tela' }, bTeclado, bJanelas, bArrastar, aoMandar ? bFoto : null, inteira, bBloquear);
 
   // ---- teclado: o texto so sai quando a pessoa manda, e pode ficar escondido (senhas)
@@ -328,7 +332,7 @@ function criarTelaViva({ aoMandar, noChat } = {}) {
     fila = '';
   };
   palco.addEventListener('keydown', (ev) => {
-    if (!podeMexerNaTela() || ev.isComposing) return;
+    if (!podeMexer() || ev.isComposing) return;
     // Shift+Esc devolve o foco ao app: sem isso, quem navega por teclado ficaria preso na imagem
     if (ev.key === 'Escape' && ev.shiftKey) return palco.blur();
     const mod = ev.ctrlKey || ev.altKey || ev.metaKey;
@@ -388,7 +392,9 @@ function criarTelaViva({ aoMandar, noChat } = {}) {
       soltarFila();
     },
     atualizar(podeEnviar = true) {
-      const mexe = podeMexerNaTela();
+      const mexe = podeMexer();
+      // no proprio computador nao ha o que controlar: o botao aumenta e diminui a previa do canto
+      if (bExpandir && S.computador?.maquina) bExpandir.lastChild.textContent = noChat.grande() ? 'Diminuir' : 'Ampliar';
       if (bMostrar) bMostrar.hidden = !podeEnviar;
       bTeclado.hidden = bArrastar.hidden = bBloquear.hidden = !mexe;
       if (!mexe) gavetas.teclado.hidden = true;
@@ -399,13 +405,12 @@ function criarTelaViva({ aoMandar, noChat } = {}) {
 }
 
 // ------------------------------------------------------------ a tela dentro de uma conversa
-// Um toque abre a tela ali mesmo, outro poe a foto na mensagem. No proprio computador a pessoa ja ve a tela:
-// o botao fotografa direto. A foto so vai para o agente quando a mensagem for enviada.
-function telaNaConversa({ classe, aoFoto, aoExpandir, aberta = false }) {
+// O botao fica no topo da conversa. Um toque abre a previa ali mesmo, outro poe a foto na mensagem. A foto so vai para o agente quando a mensagem for enviada.
+function telaNaConversa({ classe, rotulos = ['Ver tela', 'Fechar tela'], aoFoto, aoExpandir, aberta = false }) {
   const rotulo = el('span');
-  const botao = el('button', { class: classe, type: 'button', onclick: () => (S.computador?.maquina ? mostrar(botao) : ((aberta = !aberta), atualizar(...ultimo))) }, icone('monitor', 18), rotulo);
+  const botao = el('button', { class: classe, type: 'button', onclick: () => ((aberta = !aberta), atualizar(...ultimo)) }, icone('monitor', 18), rotulo);
   const fechado = el('p', { class: 'tv-nota' });
-  const visor = criarTelaViva({ noChat: { mostrar, expandir: aoExpandir } });
+  const visor = criarTelaViva({ noChat: { mostrar, expandir: aoExpandir, ampliar: () => (painel.classList.toggle('grande'), atualizar(...ultimo)), grande: () => painel.classList.contains('grande') } });
   const painel = el('section', { class: 'tv-chat', 'aria-label': 'Tela do computador', hidden: true }, visor.raiz, fechado);
   let ligada = false;
   let ultimo = [true, true];
@@ -418,13 +423,13 @@ function telaNaConversa({ classe, aoFoto, aoExpandir, aberta = false }) {
   function atualizar(naConversa, podeEnviar) {
     ultimo = [naConversa, podeEnviar];
     const c = S.computador;
-    const mostra = aberta && naConversa && !!c?.ok && !c.maquina;
+    const mostra = aberta && naConversa && !!c?.ok;
     const pode = mostra && podeVerTela();
-    botao.hidden = !c?.ok || (c.maquina && !podeEnviar);
-    rotulo.textContent = c?.maquina ? 'Mostrar a tela' : aberta ? 'Fechar a tela' : 'Ver a tela';
-    if (c?.maquina) botao.removeAttribute('aria-expanded');
-    else botao.setAttribute('aria-expanded', String(mostra));
-    if (classe.includes('principal')) botao.classList.toggle('principal', !mostra); // aberta, o destaque passa para "Mostrar ao agente"
+    botao.hidden = !c?.ok || !naConversa;
+    rotulo.textContent = rotulos[aberta ? 1 : 0];
+    botao.title = aberta ? 'Fechar a tela do computador' : 'Ver a tela do computador';
+    botao.setAttribute('aria-label', botao.title);
+    botao.setAttribute('aria-expanded', String(mostra));
     painel.hidden = !mostra;
     visor.raiz.hidden = !pode;
     fechado.hidden = pode;

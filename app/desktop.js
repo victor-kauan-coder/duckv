@@ -1690,7 +1690,7 @@ function criarPainel(id, opts = {}) {
   const info = el('div', { class: 'p-info' }, ctxCaixa, gasto, tarefas);
   const conversa = el('div', { class: 'conversa', role: 'log', 'aria-label': 'Conversa', tabIndex: 0 });
   const pedidos = el('div', { class: 'pedidos' });
-  const rapidas = el('div', { class: 'rapidas', role: 'group', 'aria-label': 'Mensagens rápidas' });
+  const rapidas = el('button', { class: 'so-icone anexar', type: 'button', 'aria-label': 'Mensagens prontas', title: 'Mensagens prontas', onclick: () => abrirMenu(rapidas, [{ rotulo: 'Mensagens prontas: um clique envia' }, ...S.prefs.rapidas.map((r) => ({ texto: r.length > 60 ? `${r.slice(0, 59)}…` : r, icone: 'arrow-up', acao: () => mandarDeNovo(r) }))]) }, icone('lightning', 18));
   const campo = el('textarea', { rows: 1, 'aria-label': 'Mensagem' });
   const enviar = el('button', { class: 'enviar', type: 'submit', 'aria-label': 'Enviar', onclick: () => enviar.dataset.modo === 'parar' && tecla('esc', 'Interrompido') }, icone('arrow-up', 20));
   const anexar = el('button', { class: 'so-icone anexar', type: 'button', 'aria-label': 'Anexar arquivo', title: 'Anexar arquivo (ou arraste para cá)' }, icone('paperclip', 18));
@@ -1702,19 +1702,20 @@ function criarPainel(id, opts = {}) {
   const pato = bicho(true, { roteiro: true, inicio: 0.06 });
   const estadoTxt = el('span', { class: 'doca-estado' });
   const anel = anelContexto();
-  // ver a tela sem sair da conversa ou, no proprio computador, mostrar a tela ao agente com um clique
+  // ver a tela sem sair da conversa e mostrar ao agente
   const tela = telaNaConversa({
     classe: 'botao pequeno botao-tela',
     aoFoto: (a) => (anexos.length < 10 ? (anexos.push({ ...a, id: ++seqAnexo, novo: true }), desenharAnexos(), campo.focus()) : (avisar('Até 10 anexos por mensagem.'), false)),
     aoExpandir: () => vista.mostrar('computador'),
   });
-  const barraEscrever = el('div', { class: 'escrever-barra' }, anexar, tela.botao, estadoTxt, anel.raiz, enviar);
+  topo.insertBefore(tela.botao, topo.querySelector('.segmentos'));
+  const barraEscrever = el('div', { class: 'escrever-barra' }, anexar, rapidas, estadoTxt, anel.raiz, enviar);
   const form = el('form', { class: 'escrever' }, listaComandos, prontos, campo, barraEscrever, escolherArquivo);
   const leitura = el('div', { class: 'leitura', hidden: true });
   const doca = el('div', { class: 'doca' }, el('div', { class: 'doca-pato' }, pato), form, leitura);
   const nota = el('p', { class: 'p-nota' });
   const filaMsgs = cartoesDaFila(id);
-  const baixo = el('div', { class: 'p-baixo' }, pedidos, rapidas, nota, filaMsgs.raiz, doca);
+  const baixo = el('div', { class: 'p-baixo' }, pedidos, nota, filaMsgs.raiz, doca);
   const mandarDeNovo = (texto) => {
     const desistir = fim.mandou(texto, criarMensagem({ role: 'user', text: texto }));
     mandar({ t: 'send', instance: id, text: texto }, (erro) => erro && (desistir?.(), avisar(erro)));
@@ -2261,20 +2262,6 @@ function criarPainel(id, opts = {}) {
     leitura.replaceChildren(el('p', { text: texto }), ...(acoes.length ? [el('div', { class: 'leitura-acoes' }, acoes)] : []));
   }
 
-  // --- rapidas
-  let ultimasRapidas = '';
-  function desenharRapidas(s) {
-    const pode = s.canSend && s.status !== 'ended';
-    rapidas.hidden = !pode;
-    if (!pode) return;
-    const marca = JSON.stringify(S.prefs.rapidas);
-    if (marca === ultimasRapidas) return;
-    ultimasRapidas = marca;
-    rapidas.replaceChildren(
-      ...S.prefs.rapidas.map((r) => el('button', { class: 'botao quieto', type: 'button', text: r, title: 'Enviar esta mensagem', onclick: () => mandarDeNovo(r) })),
-    );
-  }
-
   function atualizar() {
     const daTela = pegarFotoDaTela(id);
     if (daTela) {
@@ -2338,7 +2325,7 @@ function criarPainel(id, opts = {}) {
     if (vazio) vazio.textContent = textoVazio(s);
 
     sincronizarPedidos(pedidos, pedidosDe([s], false));
-    desenharRapidas(s);
+    rapidas.hidden = !s.canSend || s.status === 'ended' || !S.prefs.rapidas.length;
     filaMsgs.desenhar(s);
     segMudancas.disabled = !s.cwd;
     dicaEm(segMudancas, s.cwd ? 'O que mudou na pasta desta sessão' : 'Esta sessão não tem pasta');

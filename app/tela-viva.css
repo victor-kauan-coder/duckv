@@ -28,6 +28,15 @@
 .tv-chat .tv-barra .tv-botao { min-height: 44px; margin-right: auto; }
 .tv-chat .tv-ferramenta { flex: none; min-width: 64px; min-height: 48px; padding: 4px 8px; }
 
+/* no computador, a previa flutua no canto de cima da conversa; "Ampliar" devolve a largura toda. Em painel estreito ela ocupa a largura. */
+@container (min-width: 720px) {
+  .p-corpo > .tv-chat:not(.grande) { position: absolute; top: 8px; right: 16px; z-index: 3; width: 300px; padding: 8px; border: 1px solid var(--contorno-v); border-radius: 16px; background: var(--c-high); box-shadow: var(--sombra); }
+  .p-corpo > .tv-chat:not(.grande) .tv-palco { width: 100%; }
+  .p-corpo:has(> .busca-conversa:not([hidden])) > .tv-chat:not(.grande) { top: 64px; }
+}
+.p-corpo > .tv-chat .tv-palco { cursor: zoom-in; }
+.p-corpo > .tv-chat.grande .tv-palco { cursor: zoom-out; }
+
 .tv-barra { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
 .tv-barra::-webkit-scrollbar { display: none; }
 .tv-ferramenta { flex: 1 0 64px; display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 60px; padding: 8px 2px; border: 0; border-radius: 12px; background: transparent; color: var(--tv-tinta); font-size: 12px; line-height: 16px; white-space: nowrap; transition: background 160ms, color 160ms; }

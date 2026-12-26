@@ -568,9 +568,6 @@ a { color: var(--laranja-texto); text-underline-offset: 3px; }
    cima. Ele anda de ponta a ponta enquanto o agente trabalha, pula quando precisa de voce e cochila
    quando acaba. O que a sessao faz agora fica escrito na barra de baixo da caixa. */
 .p-baixo { padding: 6px max(16px, calc((100% - 772px) / 2)) 16px; }
-.rapidas { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
-.rapidas::-webkit-scrollbar { display: none; }
-.rapidas .botao { min-height: 30px; font-size: 13px; padding: 0 12px; flex: none; }
 .doca { position: relative; margin-top: 30px; }
 .doca-pato { position: absolute; left: 18px; right: 18px; bottom: calc(100% - 6px); height: 32px; pointer-events: none; z-index: 1; }
 .doca-pato .pista[data-roteiro] .trilho { transition: none; }
@@ -1375,7 +1372,7 @@ body.corpo-aviso { background: transparent; overflow: hidden; padding: 0; user-s
 .painel { container-type: inline-size; }
 @container (max-width: 560px) {
   .segmentos button { padding: 0 10px; }
-  .segmentos .rot { display: none; }
+  .segmentos .rot, .botao-tela span { display: none; }
 }
 
 /* ------------------------------------------------------------ busca na conversa (Ctrl+F) */

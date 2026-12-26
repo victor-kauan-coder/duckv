@@ -23,6 +23,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -59,7 +60,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.CleaningServices
-import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -191,6 +191,11 @@ fun TelaSessao(e: Estado?, id: String, pato: String, ferramentas: Boolean, aoVol
                     }
                 }
             }
+            // ver o computador sem sair da conversa: a previa abre logo abaixo, e o mesmo botao fecha
+            if (s != null && aba != "terminal" && e?.computador?.ok == true) {
+                val vendo = telaAberta && aba == "conversa"
+                BotaoTela(vendo) { if (vendo) telaNoChat = null else abrirTela() }
+            }
             // buscar na conversa: a barra abre em cima das mensagens
             if (s != null && aba == "conversa") IconButton({ buscaAberta = !buscaAberta }) { Icon(Icons.Rounded.Search, if (buscaAberta) "Fechar a busca" else "Buscar na conversa", tint = c.texto) }
             // previas, arquivos e artefatos desta sessao: o botao so aparece quando ha algo para ver
@@ -232,7 +237,7 @@ fun TelaSessao(e: Estado?, id: String, pato: String, ferramentas: Boolean, aoVol
                 }
             }
             // buscando, a barra de busca toma o lugar da caixa: o teclado nao esconde a conversa
-            if (aba == "conversa" && !buscaAberta) Escrever(e, s, cor, pato, conta?.pato, patoVivo, telaAberta, { if (telaAberta) telaNoChat = null else abrirTela() }, aoIrPara)
+            if (aba == "conversa" && !buscaAberta) Escrever(e, s, cor, pato, conta?.pato, patoVivo, aoIrPara)
             else Box(Modifier.navigationBarsPadding())
         }
     }
@@ -986,7 +991,7 @@ private fun Modifier.wrapIfShort() = this.then(Modifier.width(androidx.compose.f
 
 @Composable
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: String?, vivo: PatoVivo, telaAberta: Boolean, aoTela: () -> Unit, aoIrPara: (String) -> Unit) {
+private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: String?, vivo: PatoVivo, aoIrPara: (String) -> Unit) {
     val c = cores
     val aviso = LocalAviso.current
     // TextFieldValue para escolher um comando da lista e deixar o cursor no fim
@@ -1051,20 +1056,6 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: Strin
         val u = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".arquivos", java.io.File(pasta, nome))
         foto = u.toString()
         runCatching { camera.launch(u) }.onFailure { foto = null; aviso("Este celular não tem app de câmera.") }
-    }
-    var verAnexar by remember { mutableStateOf(false) }
-    if (verAnexar) {
-        androidx.compose.material3.ModalBottomSheet({ verAnexar = false }, containerColor = c.fundo) {
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 32.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                OpcaoAnexo(Icons.Rounded.PhotoCamera, "Câmera", cor) { verAnexar = false; tirarFoto() }
-                OpcaoAnexo(Icons.Rounded.PhotoLibrary, "Galeria", cor) {
-                    verAnexar = false
-                    galeria.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                }
-                OpcaoAnexo(Icons.Rounded.Description, "Arquivo", cor) { verAnexar = false; escolher.launch("*/*") }
-                if (temImagemCopiada(ctx)) OpcaoAnexo(Icons.Rounded.ContentPaste, "Colar", cor) { verAnexar = false; colarPrint() }
-            }
-        }
     }
     val acaminho = { t: String -> Hub.aCaminho.value = Hub.aCaminho.value + (s.id to t) }
     // mensagem de voz: o celular transcreve enquanto voce fala
@@ -1166,6 +1157,28 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: Strin
             .fold(mutableListOf<String>()) { l, t -> if (l.lastOrNull() != t) l += t; l }.reversed()
     }
     if (verHistorico) FolhaHistorico(historico, { t -> verHistorico = false; mudarTexto(t); runCatching { foco.requestFocus() } }) { verHistorico = false }
+    // O + junta o que nao precisa ficar a vista: anexar, mensagens prontas e o que voce ja mandou.
+    var verMais by remember { mutableStateOf(false) }
+    if (verMais) {
+        androidx.compose.material3.ModalBottomSheet({ verMais = false }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.fundo) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    OpcaoAnexo(Icons.Rounded.PhotoCamera, "Câmera", cor) { verMais = false; tirarFoto() }
+                    OpcaoAnexo(Icons.Rounded.PhotoLibrary, "Galeria", cor) {
+                        verMais = false
+                        galeria.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                    }
+                    OpcaoAnexo(Icons.Rounded.Description, "Arquivo", cor) { verMais = false; escolher.launch("*/*") }
+                    if (temImagemCopiada(ctx)) OpcaoAnexo(Icons.Rounded.ContentPaste, "Colar", cor) { verMais = false; colarPrint() }
+                }
+                if (historico.isNotEmpty()) LinhaMais(Icons.Rounded.History, "Mensagens que você mandou") { verMais = false; verHistorico = true }
+                if (e.prefs.rapidas.isNotEmpty()) {
+                    Text("Mensagens prontas: um toque envia", style = Texto.pequeno, color = c.apoio, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp))
+                    for (r in e.prefs.rapidas) LinhaMais(Icons.AutoMirrored.Rounded.Send, r) { verMais = false; enviar(r, "Enviada") }
+                }
+            }
+        }
+    }
     if (verContexto) {
         androidx.compose.material3.ModalBottomSheet({ verContexto = false }, containerColor = c.fundo) {
             Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1174,14 +1187,8 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: Strin
         }
     }
     Column(Modifier.fillMaxWidth().background(c.fundo).navigationBarsPadding()) {
-        // ver o computador sem sair da conversa: sempre o primeiro botao, no mesmo lugar para abrir e fechar
-        val botaoTela: @Composable () -> Unit = {
-            Botao(if (telaAberta) "Fechar a tela" else "Ver a tela", aoTela, icone = Icons.Rounded.DesktopWindows, peso = if (telaAberta) Peso.Comum else Peso.Principal, altura = 44.dp, linhas = 1)
-        }
-        val temTela = e.computador?.ok == true
         // Sessao que o celular so acompanha: no lugar da caixa, o que da para fazer com ela. O pato continua em cima.
         if (s.desktop || s.remota || !s.viva || !s.podeEnviar) {
-            if (temTela) Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { botaoTela() }
             Doca(s, cor, pato, tipo, vivo) { LeituraDaSessao(s, aoIrPara) }
             return@Column
         }
@@ -1208,19 +1215,8 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: Strin
         }
         val comTexto = texto.isNotBlank() || anexos.isNotEmpty()
         val interromper = { Hub.tecla(s.id, "esc") { erro, _ -> if (erro != null) aviso(erro) else if (comTexto) enviarTudo() else aviso("Interrompido") } }
-        if (temTela || e.prefs.rapidas.isNotEmpty() || (trabalhando && comTexto) || temAjustes) {
-            LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (temTela) item { botaoTela() }
-                if (temAjustes) item {
-                    val m = if (s.modo == null || s.modo == "default") "manual" else s.modo
-                    val resumo = listOfNotNull(nomeModelo(s.model).ifEmpty { "Modelo" }, ESFORCOS[s.effort], nomeDoModo(ag, m)).joinToString(" · ")
-                    Botao(resumo, { verAjustes = true }, icone = Icons.Rounded.Tune, altura = 44.dp, linhas = 1, descricao = "Modelo, esforço e permissões: $resumo")
-                }
-                // com algo escrito, interrompe o que o agente esta fazendo e manda na hora
-                if (trabalhando && comTexto) item { Botao("Interromper e enviar", { interromper() }, icone = Icons.Rounded.PanTool, altura = 38.dp) }
-                items(e.prefs.rapidas) { r -> Botao(r, { enviar(r, "Enviada") }, Modifier.widthIn(max = 240.dp), peso = Peso.Quieto, altura = 38.dp, linhas = 1) }
-            }
-        }
+        // com algo escrito, interrompe o que o agente esta fazendo e manda na hora
+        if (trabalhando && comTexto) Botao("Interromper e enviar", { interromper() }, Modifier.padding(start = 12.dp, top = 8.dp), Icons.Rounded.PanTool, altura = 44.dp)
         if (s.pergunta != null) {
             Text("Responda a pergunta acima. O que você escrever aqui espera ela fechar.", style = Texto.pequeno, color = c.apoio, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
         }
@@ -1293,11 +1289,22 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: Strin
                 )
             }
             Row(Modifier.fillMaxWidth().padding(start = 2.dp, end = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton({ verAnexar = true }) { Icon(Icons.Rounded.AttachFile, "Anexar: câmera, galeria ou arquivo", tint = c.apoio) }
-                // no lugar das setas do teclado: o que voce ja mandou nesta sessao, para usar de novo
-                if (texto.isBlank() && historico.isNotEmpty()) IconButton({ verHistorico = true }) { Icon(Icons.Rounded.History, "Mensagens que você mandou", tint = c.apoio) }
-                // o que a sessao faz agora, ao lado do pato que anda em cima da caixa
-                EstadoDaDoca(s, Modifier.weight(1f).padding(end = 4.dp))
+                IconButton({ verMais = true }) { Icon(Icons.Rounded.Add, "Anexar, mensagens prontas e as que você já mandou", tint = c.texto) }
+                Box(Modifier.weight(1f)) {
+                    if (temAjustes) {
+                        val m = if (s.modo == null || s.modo == "default") "manual" else s.modo
+                        val nome = nomeModelo(s.model).ifEmpty { "Modelo" }
+                        val resumo = listOfNotNull(nome, ESFORCOS[s.effort], nomeDoModo(ag, m)).joinToString(", ")
+                        Row(
+                            Modifier.clip(CircleShape).clickable(role = Role.Button) { verAjustes = true }.semantics { contentDescription = "Modelo, esforço e permissões: $resumo" }
+                                .heightIn(min = 48.dp).padding(start = 10.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(nome, style = Texto.pequeno, color = c.apoio, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            Icon(Icons.Rounded.KeyboardArrowDown, null, tint = c.apoio, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
                 // A bolinha do contexto, como no Claude: enche conforme a conversa ocupa a memoria.
                 val pctCtx = s.ctx?.pct ?: s.ultima?.let { u -> s.ctx?.tamanho?.takeIf { it > 0 }?.let { (u.entrada + u.cw + u.cr + u.saida) * 100.0 / it } }
                 if (pctCtx != null) AnelContexto(pctCtx, cor, { verContexto = true })
@@ -1471,6 +1478,39 @@ private fun Controles(e: Estado, s: Sessao, cor: Color, aoTerminal: () -> Unit, 
 }
 
 /** Uma opcao do menu de anexar: circulo com o icone e o nome embaixo. */
+/** Abre e fecha a tela do computador dentro da conversa. Com letra grande em tela estreita, fica so o icone. */
+@Composable
+private fun BotaoTela(aberta: Boolean, aoTocar: () -> Unit) {
+    val c = cores
+    val frente = if (aberta) c.invTexto else c.texto
+    val comTexto = LocalConfiguration.current.let { it.screenWidthDp / it.fontScale >= 330 }
+    Box(
+        Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = aoTocar)
+            .semantics { contentDescription = if (aberta) "Fechar a tela do computador" else "Ver a tela do computador" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier.height(40.dp).clip(CircleShape).background(if (aberta) c.invFundo else c.cartaoAlto).padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.DesktopWindows, null, tint = frente, modifier = Modifier.size(18.dp))
+            if (comTexto) Text(if (aberta) "Fechar" else "Tela", style = Texto.pequeno.copy(fontWeight = FontWeight.SemiBold), color = frente, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun LinhaMais(icone: ImageVector, texto: String, aoTocar: () -> Unit) {
+    val c = cores
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = aoTocar).heightIn(min = 52.dp).padding(horizontal = 20.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icone, null, tint = c.apoio, modifier = Modifier.size(20.dp))
+        Text(texto, style = Texto.corpo, color = c.texto, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 @Composable
 private fun OpcaoAnexo(icone: ImageVector, nome: String, cor: Color, aoTocar: () -> Unit) {
     val c = cores
