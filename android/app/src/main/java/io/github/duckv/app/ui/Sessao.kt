@@ -279,10 +279,10 @@ private fun Conversa(s: Sessao, cor: Color, ferramentas: Boolean, buscaAberta: B
     val noFim by remember { derivedStateOf { lista.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= lista.layoutInfo.totalItemsCount - 3 } ?: true } }
     var primeira by remember { mutableStateOf(true) }
     // o que voce acabou de mandar aparece sempre, mesmo com a conversa rolada ou o teclado aberto
-    var enviadas by remember { mutableStateOf(acaminho.size) }
+    var mandadas by remember { mutableStateOf(acaminho.size) }
     LaunchedEffect(msgs.size + acaminho.size) {
-        val enviou = acaminho.size > enviadas
-        enviadas = acaminho.size
+        val enviou = acaminho.size > mandadas
+        mandadas = acaminho.size
         if (msgs.isEmpty()) return@LaunchedEffect
         if (primeira) {
             lista.scrollToItem(msgs.size + acaminho.size + 1)
