@@ -1,7 +1,7 @@
 'use strict';
 // duckV: app do celular. Mostra as contas, o uso, as sessoes e os pedidos de
 // permissao, e comanda as sessoes abertas por aqui.
-/* global icone, markdown, fimDaConversa, escritorDaConversa, esqueletoDaConversa, modoDoEnviar, acoesDaMensagem, copiarTexto, atividadeDe, turnoDe, haQuanto, criarFaixaTela, criarTelaViva, registroDaTela, podeVerTela, podeMexerNaTela, pegarFotoDaTela */
+/* global icone, markdown, fimDaConversa, escritorDaConversa, esqueletoDaConversa, modoDoEnviar, acoesDaMensagem, copiarTexto, atividadeDe, turnoDe, haQuanto, criarFaixaTela, criarTelaViva, registroDaTela, podeVerTela, podeMexerNaTela, pegarFotoDaTela, telaNaConversa */
 
 // ------------------------------------------------------------ utilidades
 
@@ -1755,7 +1755,11 @@ function cartoesDaFila(id) {
   return { raiz, desenhar };
 }
 
+// O que ainda nao foi enviado em cada conversa: ir ate a tela do computador e voltar nao perde nada.
+const naoEnviado = new Map(); // sessao -> { texto, anexos, tela }
+
 function criarSessao(id, abaInicial) {
+  const guardado = naoEnviado.get(id);
   let aba = abaInicial || 'conversa'; // conversa | mudancas | controles | terminal (a tela do terminal fica dentro de Controles)
   const pista = bicho();
   const ficha = el('div', { class: 'ficha' }, pista);
@@ -1792,7 +1796,13 @@ function criarSessao(id, abaInicial) {
       : [];
   const escritor = escritorDaConversa(fim, (m) => criarMensagem(m, acoesDaSua(m)));
   const busca = buscaNaConversa(conversa);
-  const painelConversa = el('div', { class: 'painel' }, el('div', null, info, busca.raiz), conversa);
+  const tela = telaNaConversa({
+    classe: 'botao principal',
+    aberta: guardado?.tela,
+    aoFoto: (a) => (anexos.length < 10 ? (anexos.push(a), desenharAnexos()) : (avisar('Até 10 anexos por mensagem.'), false)),
+    aoExpandir: () => (location.hash = '#/computador'),
+  });
+  const painelConversa = el('div', { class: 'painel' }, el('div', null, info, tela.painel, busca.raiz), conversa);
   const botaoBusca = el('button', { class: 'so-icone', type: 'button', 'aria-label': 'Buscar na conversa', onclick: () => (busca.aberta ? busca.fechar() : busca.abrir()) }, icone('magnifying-glass', 22));
 
   // --- mudancas: o diff da pasta, lido ao abrir a aba e de novo quando o agente termina um turno
@@ -1820,6 +1830,7 @@ function criarSessao(id, abaInicial) {
   const pedidos = el('div', { class: 'pedidos' });
   const rapidas = el('div', { class: 'rapidas', role: 'group', 'aria-label': 'Mensagens rápidas' });
   const campo = el('textarea', { rows: 1, 'aria-label': 'Mensagem para o Claude' });
+  campo.value = guardado?.texto || '';
   const enviar = el('button', { class: 'botao principal enviar', type: 'submit', 'aria-label': 'Enviar', onclick: () => enviar.dataset.modo === 'parar' && tecla('esc', 'Interrompido') }, icone('arrow-up', 20));
   const nota = el('p', { class: 'nota' });
   // Anexos: o clipe abre Fotos, Camera ou Arquivos (no iPhone e no Android); colar uma imagem tambem anexa.
@@ -2011,7 +2022,7 @@ function criarSessao(id, abaInicial) {
 
   // --- anexos: sobem na hora e aparecem como miniatura acima da caixa; o caminho so vai ao enviar
   const daTela = pegarFotoDaTela(id);
-  let anexos = daTela ? [daTela] : [];
+  let anexos = [...(guardado?.anexos || []), ...(daTela ? [daTela] : [])];
   function desenharAnexos() {
     pintarEnviar();
     prontos.hidden = !anexos.length;
@@ -2217,14 +2228,15 @@ function criarSessao(id, abaInicial) {
 
   let ultimasRapidas = '';
   function desenharRapidas(s) {
-    const pode = aba === 'conversa' && s.canSend && s.status !== 'ended';
-    rapidas.hidden = !pode;
-    if (!pode) return;
-    const marca = JSON.stringify(S.prefs.rapidas);
+    const pode = s.canSend && s.status !== 'ended';
+    tela.atualizar(aba === 'conversa', pode);
+    rapidas.hidden = aba !== 'conversa' || (!pode && tela.botao.hidden);
+    const marca = JSON.stringify(pode && S.prefs.rapidas);
     if (marca === ultimasRapidas) return;
     ultimasRapidas = marca;
     rapidas.replaceChildren(
-      ...S.prefs.rapidas.map((r) => el('button', { class: 'botao quieto', type: 'button', text: r, onclick: () => mandarDeNovo(r) })),
+      tela.botao,
+      ...(pode ? S.prefs.rapidas : []).map((r) => el('button', { class: 'botao quieto', type: 'button', text: r, onclick: () => mandarDeNovo(r) })),
     );
   }
 
@@ -2246,6 +2258,7 @@ function criarSessao(id, abaInicial) {
       baixo.hidden = true;
       pista.definir('dorme');
       ficha.dataset.vida = 'apagada';
+      tela.atualizar(false, false);
       return;
     }
     const conta = contaDe(s);
@@ -2323,8 +2336,13 @@ function criarSessao(id, abaInicial) {
     conversa: desenharConversa,
     terminal: desenharTerminal,
     religou: () => aba === 'terminal' && pedirTela(),
-    montada: () => aba === 'terminal' && document.fonts.ready.then(pedirTela),
+    montada: () => {
+      ajustarAltura();
+      if (aba === 'terminal') document.fonts.ready.then(pedirTela);
+    },
     fechar: () => {
+      naoEnviado.set(id, { texto: campo.value, anexos: anexos.filter((a) => a.caminho), tela: tela.aberta() });
+      tela.desligar();
       fim.fechar();
       detalhes.fechar();
       observador.disconnect();

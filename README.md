@@ -373,6 +373,8 @@ Só no Windows, por enquanto. A tela **Computador** (na barra lateral do app do 
 
 **Pelo celular.** Vem desligado. No app do computador, em **Computador**, escolha se os celulares pareados podem **só ver** ou **ver e controlar**: tocar clica, e há botões para rolar, digitar e apertar teclas.
 
+**Dentro da conversa.** Acima da caixa de mensagem há o botão **Ver a tela**: um toque abre a tela ali mesmo, outro fecha. **Mostrar ao agente** põe uma foto dela na mensagem, que só vai quando você enviar. No próprio computador, o botão é **Mostrar a tela** e já anexa a foto, sem a janela do duckV na frente (no app do computador 1.4 ou mais novo).
+
 **Pelos agentes.** As sessões do Claude Code ligadas ao duckV ganham ferramentas para ver a tela, ampliar uma área, clicar, arrastar, rolar, digitar, apertar teclas e trocar de janela. Na primeira vez, o agente diz para que precisa e você decide, no computador ou no celular:
 
 - a liberação vale para **uma sessão**, por **30 minutos**, e some se o duckV desligar;

@@ -19,6 +19,15 @@
 .tv-aviso { position: absolute; inset: 0; display: grid; place-content: center; gap: 12px; padding: 24px; text-align: center; background: rgba(31, 30, 29, 0.86); color: #f5f4ef; font-size: 14px; line-height: 20px; text-wrap: balance; }
 .tv-aviso[hidden] { display: none; }
 
+/* dentro da conversa: a imagem nunca toma mais que um quarto da altura, para sobrar conversa embaixo */
+.tv-chat { --tv-apoio: var(--apoio, var(--tinta-v)); padding: 10px var(--margem, 14px); border-bottom: 1px solid var(--linha, var(--contorno-v)); }
+.tv-chat[hidden], .tv-chat .tv[hidden], .tv-botao[hidden] { display: none; }
+.tv-chat .tv { gap: 8px; max-width: 772px; margin-inline: auto; }
+.tv-chat .tv-palco { width: min(100%, calc(27dvh * var(--prop, 1.78))); margin-inline: auto; }
+.tv-chat .tv-barra { align-items: center; }
+.tv-chat .tv-barra .tv-botao { min-height: 44px; margin-right: auto; }
+.tv-chat .tv-ferramenta { flex: none; min-width: 64px; min-height: 48px; padding: 4px 8px; }
+
 .tv-barra { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
 .tv-barra::-webkit-scrollbar { display: none; }
 .tv-ferramenta { flex: 1 0 64px; display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 60px; padding: 8px 2px; border: 0; border-radius: 12px; background: transparent; color: var(--tv-tinta); font-size: 12px; line-height: 16px; white-space: nowrap; transition: background 160ms, color 160ms; }

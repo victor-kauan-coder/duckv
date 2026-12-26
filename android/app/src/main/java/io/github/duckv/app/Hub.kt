@@ -26,7 +26,7 @@ object Hub {
     val ligado = MutableStateFlow<Boolean?>(null)
     val pareado = MutableStateFlow(false)
     /** Fotos da tela escolhidas para uma sessao (caminho no computador e url): a caixa de mensagem dela pega ao abrir. */
-    val fotosDaTela = HashMap<String, Pair<String, String>>()
+    val fotosDaTela = androidx.compose.runtime.mutableStateMapOf<String, Pair<String, String>>()
     val conversa = MutableStateFlow<List<Msg>>(emptyList())
     val tela = MutableStateFlow<Tela?>(null)
     val opcoes = MutableStateFlow(OpcoesLocais())

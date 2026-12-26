@@ -1,7 +1,7 @@
 {
   "name": "duckv-desktop",
   "productName": "duckV",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "duckV no computador: todas as contas e sessoes de agentes de codigo numa janela",
   "private": true,
   "main": "main.cjs",

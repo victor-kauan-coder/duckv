@@ -46,15 +46,30 @@ const TECLAS_DA_TELA = { Enter: 'enter', Backspace: 'backspace', Tab: 'tab', Esc
 
 // Fotos da tela escolhidas para uma sessao: a caixa de mensagem dela pega daqui ao aparecer.
 const fotosDaTela = new Map(); // sessao -> { caminho, url }
+const fotoComoAnexo = (f) => ({ nome: 'Foto da tela', tamanho: 0, imagem: true, previa: f.url, estado: 'pronto', caminho: f.caminho, url: f.url });
 function pegarFotoDaTela(id) {
   const f = fotosDaTela.get(id);
   if (!f) return null;
   fotosDaTela.delete(id);
-  return { nome: 'Foto da tela', tamanho: 0, imagem: true, previa: f.url, estado: 'pronto', caminho: f.caminho, url: f.url };
+  return fotoComoAnexo(f);
+}
+/** Fotografa a tela. No proprio computador, a janela do duckV fica de fora: a foto mostra o que esta atras dela. */
+async function fotografarTela(mon = 0) {
+  const deFora = S.computador?.maquina ? window.duckvApp?.foraDaFoto : null;
+  await deFora?.(true);
+  try {
+    const r = await pedirTela({ t: 'telaFoto', mon });
+    return r?.url ? r : null;
+  } finally {
+    deFora?.(false);
+  }
 }
 
-/** Devolve { raiz, ligar, desligar, atualizar }. `aoMandar(sessao)` abre a sessao que vai receber a foto. */
-function criarTelaViva({ aoMandar } = {}) {
+/**
+ * Devolve { raiz, ligar, desligar, atualizar }. `aoMandar(sessao)` abre a sessao que vai receber a foto.
+ * Dentro de uma conversa, `noChat` { mostrar, expandir } troca a barra completa por esses dois botoes.
+ */
+function criarTelaViva({ aoMandar, noChat } = {}) {
   const pintura = el('canvas', { width: 1280, height: 720 });
   const marca = el('i', { class: 'tv-toque', 'aria-hidden': 'true' });
   const lente = el('div', { class: 'tv-lente' }, pintura, marca);
@@ -76,7 +91,7 @@ function criarTelaViva({ aoMandar } = {}) {
   async function laco(meu) {
     let falhas = 0;
     while (meu === vez) {
-      if (document.hidden) {
+      if (document.hidden || !raiz.isConnected) {
         await dormir(400);
         continue;
       }
@@ -94,6 +109,7 @@ function criarTelaViva({ aoMandar } = {}) {
             pintura.width = img.width;
             pintura.height = img.height;
             palco.style.aspectRatio = `${img.width} / ${img.height}`;
+            palco.style.setProperty('--prop', img.width / img.height);
           }
           ctx.drawImage(img, 0, 0);
           img.close();
@@ -256,9 +272,9 @@ function criarTelaViva({ aoMandar } = {}) {
   }, { 'aria-pressed': 'false' });
   const bFoto = ferramenta('camera', 'Enviar foto', async () => {
     bFoto.disabled = true;
-    const r = await pedirTela({ t: 'telaFoto', mon });
+    const r = await fotografarTela(mon);
     bFoto.disabled = false;
-    if (!r?.url) return;
+    if (!r) return;
     const vivas = S.sessoes.filter((s) => s.status !== 'ended' && s.hosted);
     destinos.replaceChildren(
       el('img', { class: 'tv-foto', src: r.url, alt: 'Foto da tela que vai ser enviada' }),
@@ -282,7 +298,10 @@ function criarTelaViva({ aoMandar } = {}) {
     mandar({ t: 'telaAcao', a: { acao: 'bloquear' } }, (erro) => avisar(erro || 'Computador bloqueado. Para voltar, só com a senha, no computador.'));
   });
   const desarmar = () => ((armado = 0), (bBloquear.lastChild.textContent = 'Bloquear'), delete bBloquear.dataset.armado);
-  const barra = el('div', { class: 'tv-barra', role: 'toolbar', 'aria-label': 'Ferramentas da tela' }, bTeclado, bJanelas, bArrastar, aoMandar ? bFoto : null, inteira, bBloquear);
+  const bMostrar = noChat && el('button', { class: 'tv-botao tv-forte', type: 'button', onclick: () => noChat.mostrar(bMostrar, mon) }, icone('camera', 18), 'Mostrar ao agente');
+  const barra = noChat
+    ? el('div', { class: 'tv-barra', role: 'toolbar', 'aria-label': 'Ferramentas da tela' }, bMostrar, inteira, ferramenta('sliders-horizontal', 'Mais controles', noChat.expandir))
+    : el('div', { class: 'tv-barra', role: 'toolbar', 'aria-label': 'Ferramentas da tela' }, bTeclado, bJanelas, bArrastar, aoMandar ? bFoto : null, inteira, bBloquear);
 
   // ---- teclado: o texto so sai quando a pessoa manda, e pode ficar escondido (senhas)
   const campo = el('input', { class: 'tv-campo', type: 'text', placeholder: 'Escreva no computador', 'aria-label': 'Texto para digitar no computador', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, maxLength: 4000, enterKeyHint: 'send' });
@@ -368,14 +387,52 @@ function criarTelaViva({ aoMandar } = {}) {
       corte?.abort();
       soltarFila();
     },
-    atualizar() {
+    atualizar(podeEnviar = true) {
       const mexe = podeMexerNaTela();
+      if (bMostrar) bMostrar.hidden = !podeEnviar;
       bTeclado.hidden = bArrastar.hidden = bBloquear.hidden = !mexe;
       if (!mexe) gavetas.teclado.hidden = true;
       if (mexe) palco.tabIndex = 0;
       else palco.removeAttribute('tabindex');
     },
   };
+}
+
+// ------------------------------------------------------------ a tela dentro de uma conversa
+// Um toque abre a tela ali mesmo, outro poe a foto na mensagem. No proprio computador a pessoa ja ve a tela:
+// o botao fotografa direto. A foto so vai para o agente quando a mensagem for enviada.
+function telaNaConversa({ classe, aoFoto, aoExpandir, aberta = false }) {
+  const rotulo = el('span');
+  const botao = el('button', { class: classe, type: 'button', onclick: () => (S.computador?.maquina ? mostrar(botao) : ((aberta = !aberta), atualizar(...ultimo))) }, icone('monitor', 18), rotulo);
+  const fechado = el('p', { class: 'tv-nota' });
+  const visor = criarTelaViva({ noChat: { mostrar, expandir: aoExpandir } });
+  const painel = el('section', { class: 'tv-chat', 'aria-label': 'Tela do computador', hidden: true }, visor.raiz, fechado);
+  let ligada = false;
+  let ultimo = [true, true];
+  async function mostrar(b, mon) {
+    b.disabled = true;
+    const f = await fotografarTela(mon);
+    b.disabled = false;
+    if (f && aoFoto(fotoComoAnexo(f)) !== false) avisar('A foto da tela está na mensagem. Ela só vai quando você enviar.');
+  }
+  function atualizar(naConversa, podeEnviar) {
+    ultimo = [naConversa, podeEnviar];
+    const c = S.computador;
+    const mostra = aberta && naConversa && !!c?.ok && !c.maquina;
+    const pode = mostra && podeVerTela();
+    botao.hidden = !c?.ok || (c.maquina && !podeEnviar);
+    rotulo.textContent = c?.maquina ? 'Mostrar a tela' : aberta ? 'Fechar a tela' : 'Ver a tela';
+    if (c?.maquina) botao.removeAttribute('aria-expanded');
+    else botao.setAttribute('aria-expanded', String(mostra));
+    if (classe.includes('principal')) botao.classList.toggle('principal', !mostra); // aberta, o destaque passa para "Mostrar ao agente"
+    painel.hidden = !mostra;
+    visor.raiz.hidden = !pode;
+    fechado.hidden = pode;
+    fechado.textContent = 'A tela está fechada para outros aparelhos. No computador, abra Computador no duckV e escolha "Só ver" ou "Ver e controlar". Depois disso, basta um toque aqui.';
+    visor.atualizar(podeEnviar);
+    if (pode !== ligada) (ligada = pode) ? visor.ligar() : visor.desligar();
+  }
+  return { botao, painel, atualizar, aberta: () => aberta, desligar: () => ((ligada = false), visor.desligar()) };
 }
 
 // ------------------------------------------------------------ o que foi feito

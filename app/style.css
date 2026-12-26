@@ -549,6 +549,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action
 .painel { min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .painel.rola { display: block; overflow-y: auto; overscroll-behavior: contain; }
 
+.painel:has(> div > .tv-chat:not([hidden])) .s-info { display: none; } /* a tela aberta fica com o lugar */
 .s-info { width: 100%; min-height: 44px; display: grid; grid-template-columns: minmax(0, 1fr) 20px; gap: 12px; align-items: center; padding: 6px var(--margem); border: 0; border-bottom: 1px solid var(--linha); background: none; color: var(--apoio); text-align: left; }
 .fichas { display: flex; gap: 16px; overflow: hidden; font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
 .fichas span { display: inline-flex; align-items: center; gap: 5px; }

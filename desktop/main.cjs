@@ -487,6 +487,17 @@ function mostrarSelo(texto) {
   });
   selo.loadURL(`${base}/desktop-tela.html`);
 }
+// "Mostrar a tela" na conversa: a janela do duckV some so das fotos, para aparecer o que esta atras dela.
+// Volta ao normal sozinha, mesmo que a pagina nao avise.
+let voltarNaFoto = null;
+ipcMain.handle('duckv:foraDaFoto', async (ev, sim) => {
+  if (!janela || ev.sender !== janela.webContents || !ehDoDuckV(ev.senderFrame?.url || '')) return;
+  clearTimeout(voltarNaFoto);
+  janela.setContentProtection(sim === true);
+  if (sim !== true) return;
+  voltarNaFoto = setTimeout(() => janela && !janela.isDestroyed() && janela.setContentProtection(false), 10_000);
+  await new Promise((r) => setTimeout(r, 150)); // o Windows precisa redesenhar antes da foto
+});
 ipcMain.on('duckv:telaParar', (ev) => {
   if (selo && !selo.isDestroyed() && ev.sender === selo.webContents && ehDoDuckV(ev.senderFrame?.url || '')) pararTela();
 });

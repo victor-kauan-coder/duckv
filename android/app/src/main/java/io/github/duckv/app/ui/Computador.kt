@@ -39,14 +39,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mouse
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.StopCircle
@@ -108,15 +109,15 @@ import androidx.compose.ui.unit.sp
 import io.github.duckv.app.Avisos
 import io.github.duckv.app.Estado
 import io.github.duckv.app.Hub
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.truncate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.truncate
 
 // A tela do computador ao vivo, com toque, teclado e janelas. Quem decide se este celular so ve ou tambem
 // mexe e o computador (Computador, "Tela no celular"); aqui so se mostra o que ele liberou, e o duckV
@@ -182,27 +183,18 @@ private fun buscarFoto(mon: Int, lado: Int, hash: String): Foto {
 
 private data class Janela(val id: String, val titulo: String, val programa: String, val estado: String)
 
+/** A imagem de agora e o recado que fica por cima dela enquanto nao ha imagem. */
+private class TelaViva {
+    var imagem by mutableStateOf<ImageBitmap?>(null)
+    var recado by mutableStateOf<String?>("Abrindo a tela do computador")
+}
+
+private const val SO_VER = "Só ver está liberado. Para tocar, mude no computador para \"Ver e controlar\"."
+
+/** Busca a tela enquanto estiver na composicao. `largura` e quantos pixels a imagem ocupa agora. */
 @Composable
-fun TelaComputador(e: Estado?, aoVoltar: () -> Unit, aoMandar: (String) -> Unit) {
-    val c = cores
-    val aviso = LocalAviso.current
-    val pc = e?.computador
-    val pode = pc?.podeVer == true
-    val mexe = pc?.podeMexer == true
-    val deitado = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-
-    var imagem by remember { mutableStateOf<ImageBitmap?>(null) }
-    var recado by remember { mutableStateOf<String?>("Abrindo a tela do computador") }
-    var mon by rememberSaveable { mutableIntStateOf(0) }
-    var zoom by remember { mutableFloatStateOf(1f) }
-    var desloca by remember { mutableStateOf(Offset.Zero) }
-    var palco by remember { mutableStateOf(IntSize.Zero) }
-    var gaveta by rememberSaveable { mutableStateOf<String?>(null) }
-    var arrastar by rememberSaveable { mutableStateOf(false) }
-    var foto by remember { mutableStateOf<Pair<String, String>?>(null) }
-
-    val agir = { a: JSONObject -> Hub.mandar(pedido("telaAcao").put("a", a.put("mon", mon))) { er, _ -> er?.let(aviso) } }
-
+private fun lembrarTelaViva(pode: Boolean, mon: Int, largura: () -> Float): TelaViva {
+    val vivo = remember { TelaViva() }
     // o celular nao apaga enquanto a tela do computador esta aberta
     val view = LocalView.current
     DisposableEffect(Unit) {
@@ -220,37 +212,110 @@ fun TelaComputador(e: Estado?, aoVoltar: () -> Unit, aoMandar: (String) -> Unit)
                 continue
             }
             // a foto acompanha o tamanho e a ampliacao: nada de 1920 px numa tela de 400
-            val lado = (ceil(palco.width * zoom.coerceAtMost(2f) / 320f).toInt() * 320).coerceIn(960, 2560)
+            val lado = (ceil(largura() / 320f).toInt() * 320).coerceIn(960, 2560)
             val f = runInterruptible(Dispatchers.IO) { buscarFoto(mon, lado, hash) }
             when (f.codigo) {
                 200 -> {
-                    imagem = f.imagem
+                    vivo.imagem = f.imagem
                     hash = f.hash
                     falhas = 0
-                    recado = null
+                    vivo.recado = null
                 }
                 204 -> falhas = 0
                 401, 403 -> {
-                    recado = f.erro ?: "Este celular não pode ver a tela."
+                    vivo.recado = f.erro ?: "Este celular não pode ver a tela."
                     return@LaunchedEffect
                 }
                 else -> {
                     hash = ""
-                    if (++falhas > 1) recado = f.erro ?: "Sem imagem do computador. Tentando de novo."
+                    if (++falhas > 1) vivo.recado = f.erro ?: "Sem imagem do computador. Tentando de novo."
                     delay((500L * falhas).coerceAtMost(4000))
                 }
             }
         }
     }
+    return vivo
+}
+
+private fun fotografarTela(mon: Int, pronto: (String, Pair<String, String>?) -> Unit) = Hub.mandar(pedido("telaFoto").put("mon", mon)) { er, r ->
+    val caminho = r?.optString("caminho").orEmpty()
+    pronto(er ?: "Não consegui tirar a foto da tela.", if (er != null || caminho.isEmpty()) null else caminho to r?.optString("url").orEmpty())
+}
+
+/** A tela dentro da conversa: abre e fecha no mesmo botao, em cima da caixa de mensagem, clica como na tela cheia e manda a foto para a mensagem desta sessao. */
+@Composable
+fun TelaNoChat(e: Estado, sessao: String, podeEnviar: Boolean, aoExpandir: () -> Unit, modifier: Modifier = Modifier) {
+    val c = cores
+    val aviso = LocalAviso.current
+    val pc = e.computador
+    val pode = pc?.podeVer == true
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var desloca by remember { mutableStateOf(Offset.Zero) }
+    var palco by remember { mutableStateOf(IntSize.Zero) }
+    var fotografando by remember { mutableStateOf(false) }
+    val vivo = lembrarTelaViva(pode, 0) { palco.width * zoom.coerceAtMost(2f) }
+    val alto = (LocalConfiguration.current.screenHeightDp * 0.3f).dp
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.cartao).padding(8.dp)) {
+        if (pode) Box(Modifier.fillMaxWidth().heightIn(max = alto), contentAlignment = Alignment.Center) {
+            Palco(
+                vivo.imagem, vivo.recado, zoom, desloca, false, Modifier,
+                aoMedir = { palco = it },
+                aoMover = { z, d -> zoom = z; desloca = d },
+                aoAgir = { a ->
+                    if (pc?.podeMexer == true) Hub.mandar(pedido("telaAcao").put("a", a.put("mon", 0))) { er, _ -> er?.let(aviso) }
+                    else if (a.optString("acao") == "clicar") aviso(SO_VER)
+                },
+            )
+        } else Text(
+            pc?.motivo?.takeIf { !pc.ok } ?: "A tela está fechada para o celular. No computador, abra Computador no duckV e escolha \"Só ver\" ou \"Ver e controlar\". Depois disso, basta um toque aqui.",
+            style = Texto.apoio, color = c.texto, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+        )
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (pode && podeEnviar) Botao(if (fotografando) "Tirando a foto" else "Mostrar ao agente", {
+                if (!fotografando) {
+                    fotografando = true
+                    fotografarTela(0) { er, f ->
+                        fotografando = false
+                        if (f == null) aviso(er) else {
+                            Hub.fotosDaTela[sessao] = f
+                            aviso("A foto da tela está na mensagem. Ela só vai quando você enviar.")
+                        }
+                    }
+                }
+            }, icone = Icons.Rounded.PhotoCamera, peso = Peso.Principal, altura = 48.dp, linhas = 1)
+            Box(Modifier.weight(1f))
+            if (pode && zoom > 1f) IconButton({ zoom = 1f; desloca = Offset.Zero }) { Icon(Icons.Rounded.ZoomOutMap, "Ver a tela inteira", tint = c.texto) }
+            if (pode) IconButton(aoExpandir) { Icon(Icons.Rounded.OpenInFull, "Abrir com teclado e janelas", tint = c.texto) }
+        }
+    }
+}
+
+@Composable
+fun TelaComputador(e: Estado?, aoVoltar: () -> Unit, aoMandar: (String) -> Unit) {
+    val c = cores
+    val aviso = LocalAviso.current
+    val pc = e?.computador
+    val pode = pc?.podeVer == true
+    val mexe = pc?.podeMexer == true
+    val deitado = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    var mon by rememberSaveable { mutableIntStateOf(0) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var desloca by remember { mutableStateOf(Offset.Zero) }
+    var palco by remember { mutableStateOf(IntSize.Zero) }
+    var gaveta by rememberSaveable { mutableStateOf<String?>(null) }
+    var arrastar by rememberSaveable { mutableStateOf(false) }
+    var foto by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    val vivo = lembrarTelaViva(pode, mon) { palco.width * zoom.coerceAtMost(2f) }
+    val agir = { a: JSONObject -> Hub.mandar(pedido("telaAcao").put("a", a.put("mon", mon))) { er, _ -> er?.let(aviso) } }
 
     val abrir = { qual: String -> gaveta = if (gaveta == qual) null else qual }
     val tirarFoto = {
-        Hub.mandar(pedido("telaFoto").put("mon", mon)) { er, r ->
-            val caminho = r?.optString("caminho").orEmpty()
-            val url = r?.optString("url").orEmpty()
-            if (er != null || caminho.isEmpty()) aviso(er ?: "Não consegui tirar a foto da tela.")
+        fotografarTela(mon) { er, f ->
+            if (f == null) aviso(er)
             else {
-                foto = caminho to url
+                foto = f
                 gaveta = "foto"
             }
         }
@@ -259,10 +324,10 @@ fun TelaComputador(e: Estado?, aoVoltar: () -> Unit, aoMandar: (String) -> Unit)
     val vista: @Composable (Modifier) -> Unit = { m ->
         Box(m) {
             Palco(
-                imagem, recado, zoom, desloca, arrastar, Modifier,
+                vivo.imagem, vivo.recado, zoom, desloca, arrastar, Modifier,
                 aoMedir = { palco = it },
                 aoMover = { z, d -> zoom = z; desloca = d },
-                aoAgir = { a -> if (mexe) agir(a) else if (a.optString("acao") == "clicar") aviso("Só ver está liberado. Para tocar, mude no computador para \"Ver e controlar\".") },
+                aoAgir = { a -> if (mexe) agir(a) else if (a.optString("acao") == "clicar") aviso(SO_VER) },
             )
             if (zoom > 1f) IconButton(
                 { zoom = 1f; desloca = Offset.Zero },

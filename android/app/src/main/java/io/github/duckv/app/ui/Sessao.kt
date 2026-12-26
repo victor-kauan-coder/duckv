@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
@@ -73,6 +75,8 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
@@ -126,12 +130,27 @@ import io.github.duckv.app.Sessao
 import io.github.duckv.app.pasta
 import org.json.JSONObject
 
+// Enquanto o app esta ligado: qual conversa esta com a tela do computador aberta, e o texto e os anexos que
+// ainda nao foram enviados. Ir ate a tela cheia e voltar nao perde nada.
+private var telaNoChat by mutableStateOf<String?>(null)
+private val textoGuardado = HashMap<String, String>()
+private val anexosGuardados = HashMap<String, androidx.compose.runtime.snapshots.SnapshotStateList<AnexoPronto>>()
+
 @Composable
 fun TelaSessao(e: Estado?, id: String, pato: String, ferramentas: Boolean, aoVoltar: () -> Unit, aoVerComputador: () -> Unit, aoIrPara: (String) -> Unit = {}, aoNova: (String) -> Unit) {
     val c = cores
     val aviso = LocalAviso.current
     var aba by rememberSaveable(id) { mutableStateOf("conversa") }
     var buscaAberta by rememberSaveable(id) { mutableStateOf(false) }
+    // A tela do computador dentro da conversa. Deitado nao sobra altura: o botao abre a tela cheia. Com o
+    // teclado aberto ela espera, para a caixa de mensagem nunca ficar escondida.
+    val deitado = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val teclado = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val telaAberta = telaNoChat == id && !deitado
+    val abrirTela = {
+        aba = "conversa"
+        if (deitado) aoVerComputador() else telaNoChat = id
+    }
     DisposableEffect(id) {
         Hub.abrir(id)
         onDispose { Hub.fechar(id) }
@@ -185,8 +204,9 @@ fun TelaSessao(e: Estado?, id: String, pato: String, ferramentas: Boolean, aoVol
             return@Column
         }
         if (aba != "terminal") {
-            if (e?.computador?.uso?.sessao == s.id) FaixaTela(e, aoVerComputador, Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 2.dp))
+            if (e?.computador?.uso?.sessao == s.id) FaixaTela(e, if (telaAberta && aba == "conversa") null else abrirTela, Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 2.dp))
             Abas(aba, cor) { aba = it }
+            if (telaAberta && aba == "conversa" && !teclado) TelaNoChat(e, s.id, s.viva && s.podeEnviar, aoVerComputador, Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp))
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (aba) {
@@ -204,7 +224,7 @@ fun TelaSessao(e: Estado?, id: String, pato: String, ferramentas: Boolean, aoVol
                 }
             }
             // buscando, a barra de busca toma o lugar da caixa: o teclado nao esconde a conversa
-            if (aba == "conversa" && !buscaAberta) Escrever(e, s, cor, pato, conta?.pato, patoVivo, aoIrPara)
+            if (aba == "conversa" && !buscaAberta) Escrever(e, s, cor, pato, conta?.pato, patoVivo, telaAberta, { if (telaAberta) telaNoChat = null else abrirTela() }, aoIrPara)
             else Box(Modifier.navigationBarsPadding())
         }
     }
@@ -950,17 +970,23 @@ private fun Modifier.wrapIfShort() = this.then(Modifier.width(androidx.compose.f
 
 @Composable
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: String?, vivo: PatoVivo, aoIrPara: (String) -> Unit) {
+private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: String?, vivo: PatoVivo, telaAberta: Boolean, aoTela: () -> Unit, aoIrPara: (String) -> Unit) {
     val c = cores
     val aviso = LocalAviso.current
     // TextFieldValue para escolher um comando da lista e deixar o cursor no fim
-    var campo by rememberSaveable(s.id, stateSaver = androidx.compose.ui.text.input.TextFieldValue.Saver) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("")) }
+    var campo by rememberSaveable(s.id, stateSaver = androidx.compose.ui.text.input.TextFieldValue.Saver) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(textoGuardado[s.id].orEmpty())) }
     val texto = campo.text
+    LaunchedEffect(s.id, texto) { textoGuardado[s.id] = texto }
     val mudarTexto = { t: String -> campo = androidx.compose.ui.text.input.TextFieldValue(t, androidx.compose.ui.text.TextRange(t.length)) }
     var enviando by remember { mutableStateOf(false) }
-    val anexos = remember(s.id) { androidx.compose.runtime.mutableStateListOf<AnexoPronto>() }
+    val anexos = anexosGuardados.getOrPut(s.id) { androidx.compose.runtime.mutableStateListOf() }
     // foto tirada na tela do computador e mandada para esta sessao
-    LaunchedEffect(s.id) { Hub.fotosDaTela.remove(s.id)?.let { (caminho, url) -> anexos.add(AnexoPronto("Foto da tela", caminho, null, true, url)) } }
+    val daTela = Hub.fotosDaTela[s.id]
+    LaunchedEffect(s.id, daTela) {
+        val (caminho, url) = daTela ?: return@LaunchedEffect
+        Hub.fotosDaTela.remove(s.id)
+        if (anexos.size < 10) anexos.add(AnexoPronto("Foto da tela", caminho, null, true, url)) else aviso("Até 10 anexos por mensagem.")
+    }
     var subindo by remember { mutableStateOf(0) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val subir = { uris: List<android.net.Uri> ->
@@ -1132,8 +1158,14 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: Strin
         }
     }
     Column(Modifier.fillMaxWidth().background(c.fundo).navigationBarsPadding()) {
+        // ver o computador sem sair da conversa: sempre o primeiro botao, no mesmo lugar para abrir e fechar
+        val botaoTela: @Composable () -> Unit = {
+            Botao(if (telaAberta) "Fechar a tela" else "Ver a tela", aoTela, icone = Icons.Rounded.DesktopWindows, peso = if (telaAberta) Peso.Comum else Peso.Principal, altura = 44.dp, linhas = 1)
+        }
+        val temTela = e.computador?.ok == true
         // Sessao que o celular so acompanha: no lugar da caixa, o que da para fazer com ela. O pato continua em cima.
         if (s.desktop || s.remota || !s.viva || !s.podeEnviar) {
+            if (temTela) Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { botaoTela() }
             Doca(s, cor, pato, tipo, vivo) { LeituraDaSessao(s, aoIrPara) }
             return@Column
         }
@@ -1151,8 +1183,9 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: Strin
         }
         val comTexto = texto.isNotBlank() || anexos.isNotEmpty()
         val interromper = { Hub.tecla(s.id, "esc") { erro, _ -> if (erro != null) aviso(erro) else if (comTexto) enviarTudo() else aviso("Interrompido") } }
-        if (e.prefs.rapidas.isNotEmpty() || (trabalhando && comTexto) || trocaModo) {
-            LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (temTela || e.prefs.rapidas.isNotEmpty() || (trabalhando && comTexto) || trocaModo) {
+            LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (temTela) item { botaoTela() }
                 if (trocaModo) item {
                     val m = if (s.modo == null || s.modo == "default") "manual" else s.modo
                     Botao(nomeDoModo(ag, m), { verModo = true }, icone = Icons.Rounded.Shield, peso = if (m == "manual") Peso.Quieto else Peso.Principal, altura = 38.dp, linhas = 1)

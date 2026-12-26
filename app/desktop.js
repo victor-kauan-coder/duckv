@@ -1702,7 +1702,13 @@ function criarPainel(id, opts = {}) {
   const pato = bicho(true, { roteiro: true, inicio: 0.06 });
   const estadoTxt = el('span', { class: 'doca-estado' });
   const anel = anelContexto();
-  const barraEscrever = el('div', { class: 'escrever-barra' }, anexar, estadoTxt, anel.raiz, enviar);
+  // ver a tela sem sair da conversa ou, no proprio computador, mostrar a tela ao agente com um clique
+  const tela = telaNaConversa({
+    classe: 'botao pequeno botao-tela',
+    aoFoto: (a) => (anexos.length < 10 ? (anexos.push({ ...a, id: ++seqAnexo, novo: true }), desenharAnexos(), campo.focus()) : (avisar('Até 10 anexos por mensagem.'), false)),
+    aoExpandir: () => vista.mostrar('computador'),
+  });
+  const barraEscrever = el('div', { class: 'escrever-barra' }, anexar, tela.botao, estadoTxt, anel.raiz, enviar);
   const form = el('form', { class: 'escrever' }, listaComandos, prontos, campo, barraEscrever, escolherArquivo);
   const leitura = el('div', { class: 'leitura', hidden: true });
   const doca = el('div', { class: 'doca' }, el('div', { class: 'doca-pato' }, pato), form, leitura);
@@ -1724,7 +1730,7 @@ function criarPainel(id, opts = {}) {
   };
   const escritor = escritorDaConversa(fim, (m) => criarMensagem(m, acoesDaSua(m)));
   const busca = buscaNaConversa(conversa);
-  const vistaConversa = el('div', { class: 'p-corpo' }, info, busca.raiz, conversa, baixo);
+  const vistaConversa = el('div', { class: 'p-corpo' }, info, tela.painel, busca.raiz, conversa, baixo);
 
   // --- mudancas: o diff da pasta, lido de novo ao abrir a aba e quando o agente termina um turno
   const mudancas = vistaDeMudancas(id, (texto, pronto) =>
@@ -2291,6 +2297,7 @@ function criarPainel(id, opts = {}) {
       pato.definir('dorme');
       baixo.hidden = true;
       info.hidden = true;
+      tela.atualizar(false, false);
       return;
     }
     const conta = contaDe(s);
@@ -2355,6 +2362,7 @@ function criarPainel(id, opts = {}) {
     nota.textContent = s.login && viva ? 'Siga a entrada na conta pelo Terminal.' : '';
     nota.hidden = !nota.textContent;
     info.hidden = !s.tasks.length && !gastos;
+    tela.atualizar(modo === 'conversa', !!s.canSend && viva);
     if (modo === 'terminal' && !ligadoCru && avisoTerminal.hidden && term == null) ligarCru();
   }
 
@@ -2385,6 +2393,7 @@ function criarPainel(id, opts = {}) {
     },
     fechar() {
       desligarCru();
+      tela.desligar();
       fim.fechar();
       largarConversa();
       largarCru();

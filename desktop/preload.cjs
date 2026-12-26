@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('duckvApp', {
   // A janela principal recebe o pedido de abrir uma sessao vindo do aviso ou do popup rapido.
   aoAbrirSessao: (f) => ipcRenderer.on('duckv:abrirSessao', (_ev, id, aoLado) => f(String(id), !!aoLado)),
   aoAbrirNova: (f) => ipcRenderer.on('duckv:abrirNova', (_ev, o) => f({ conta: o?.conta || null, cwd: String(o?.cwd || ''), texto: String(o?.texto || '') })),
+  // Deixa a janela do duckV fora da foto da tela, so enquanto a foto e tirada
+  foraDaFoto: (sim) => ipcRenderer.invoke('duckv:foraDaFoto', !!sim),
   // Selo "usando a tela"
   telaParar: () => ipcRenderer.send('duckv:telaParar'),
   aoMudarTela: (f) => ipcRenderer.on('duckv:tela', (_ev, texto) => f(String(texto))),
