@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -278,16 +279,22 @@ private fun Conversa(s: Sessao, cor: Color, ferramentas: Boolean, buscaAberta: B
     val lista = rememberLazyListState()
     val noFim by remember { derivedStateOf { lista.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= lista.layoutInfo.totalItemsCount - 3 } ?: true } }
     var primeira by remember { mutableStateOf(true) }
-    // o que voce acabou de mandar aparece sempre, mesmo com a conversa rolada ou o teclado aberto
+    // A conversa acompanha o fim ate voce arrastar para cima. Abrir o teclado encolhe a lista, mas nao conta
+    // como arrastar; mandar uma mensagem volta a acompanhar.
+    var seguir by remember { mutableStateOf(true) }
+    val arrastando by lista.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(arrastando, noFim) { if (noFim) seguir = true else if (arrastando) seguir = false }
+    val altura by remember { derivedStateOf { lista.layoutInfo.viewportSize.height } }
+    LaunchedEffect(altura) { if (seguir && !primeira) lista.scrollToItem(msgs.size + acaminho.size + 1) }
     var mandadas by remember { mutableStateOf(acaminho.size) }
     LaunchedEffect(msgs.size + acaminho.size) {
-        val enviou = acaminho.size > mandadas
+        if (acaminho.size > mandadas) seguir = true
         mandadas = acaminho.size
         if (msgs.isEmpty()) return@LaunchedEffect
         if (primeira) {
             lista.scrollToItem(msgs.size + acaminho.size + 1)
             primeira = false
-        } else if (noFim || enviou) lista.animateScrollToItem(msgs.size + acaminho.size + 1)
+        } else if (seguir) lista.animateScrollToItem(msgs.size + acaminho.size + 1)
     }
     // Rolou para cima e chegou resposta nova: o botao "ir para o fim" aparece com um ponto na cor da conta.
     var vistas by remember { mutableStateOf(msgs.size) }
@@ -298,7 +305,7 @@ private fun Conversa(s: Sessao, cor: Color, ferramentas: Boolean, buscaAberta: B
     LaunchedEffect(noFim, msgs.size) { if (noFim) vistas = msgs.size }
     val escopo = androidx.compose.runtime.rememberCoroutineScope()
     // o item 0 e o resumo da sessao: a mensagem i fica no item i + 1
-    LaunchedEffect(grupoAtual) { grupoAtual?.let { lista.animateScrollToItem(it + 1) } }
+    LaunchedEffect(grupoAtual) { grupoAtual?.let { seguir = false; lista.animateScrollToItem(it + 1) } }
     Box(Modifier.fillMaxSize()) {
     androidx.compose.runtime.CompositionLocalProvider(LocalBusca provides q) {
     LazyColumn(
