@@ -114,7 +114,16 @@ Os comandos de barra que mudam permissões (`/permissions`, `/approvals`, `/yolo
 
 ## Começar em 3 passos
 
-**1. No computador.** Baixe esta pasta (botão **Code › Download ZIP**, ou `git clone`) e rode o instalador do seu sistema, respondendo as perguntas com S ou N:
+**1. No computador.** O jeito mais rápido é um comando só, que baixa o duckV para a pasta `duckv` da sua pasta pessoal e instala tudo sem perguntas:
+
+| Sistema | Cole no terminal |
+|---|---|
+| Linux e macOS | `curl -fsSL https://raw.githubusercontent.com/victor-kauan-coder/duckv/main/instalar-rapido.sh \| sh` |
+| Windows 10 ou 11 (PowerShell) | `irm https://raw.githubusercontent.com/victor-kauan-coder/duckv/main/instalar-rapido.ps1 \| iex` |
+
+Ele traz o Node.js se faltar (no Linux e no macOS, uma cópia só para o duckV, sem `sudo`, conferida pelo SHA-256; no Windows, pelo winget), instala o Claude Code, prepara as contas e os atalhos e liga o duckV. O login das contas fica para o celular, no botão **Entrar nesta conta**, e o Tailscale você instala quando quiser usar fora de casa. Rodar o mesmo comando de novo atualiza o duckV sem mexer nas contas. Para outra pasta, use `DUCKV_PASTA=/outra/pasta` (no Windows, `$env:DUCKV_PASTA = 'D:\duckv'` antes do comando); para responder as perguntas uma a uma, `DUCKV_PERGUNTAR=1`.
+
+Se preferir o caminho com perguntas, baixe esta pasta (botão **Code › Download ZIP**, ou `git clone`) e rode o instalador do seu sistema, respondendo com S ou N:
 
 | Sistema | Como instalar |
 |---|---|
@@ -227,7 +236,7 @@ A instalação não mexe nos seus agentes de sempre: as contas do duckV vivem em
 <summary><b>Instalação manual</b></summary>
 
 1. Instale o [Node.js](https://nodejs.org) 22 ou mais novo e o Claude Code (`npm install -g @anthropic-ai/claude-code`, ou no Linux e no macOS `curl -fsSL https://claude.ai/install.sh | bash`).
-2. Rode `npm install` e `node setup.mjs` (é o que `instalar.cmd` e `instalar.sh` fazem).
+2. Rode `npm install` e `node setup.mjs` (é o que `instalar.cmd` e `instalar.sh` fazem; `node setup.mjs --rapido` instala sem perguntas).
 3. Entre em cada conta: `conta1.cmd` (Windows) ou `./conta1.sh` (Linux e macOS) e `/login`, ou `claude auth login` com `CLAUDE_CONFIG_DIR` apontando para a pasta da conta.
 4. Abra `iniciar-duckv.cmd` ou `./iniciar-duckv.sh` (ou `npm start`).
 

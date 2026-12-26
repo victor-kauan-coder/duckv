@@ -2,6 +2,8 @@
 # Instalacao do duckV no Linux e no macOS: confere o Node.js, baixa as dependencias e
 # chama o assistente (setup.mjs), que prepara as contas, o Claude Code, o Tailscale e os atalhos.
 cd "$(dirname "$0")" || exit 1
+# Node.js que a instalacao rapida baixou so para o duckV, se o do computador faltava.
+[ -x "$HOME/.duckv/node/bin/node" ] && PATH="$HOME/.duckv/node/bin:$PATH"
 echo
 echo " duckV - instalacao"
 echo " =================="
@@ -26,4 +28,4 @@ if [ "$(versao)" = "" ] || [ "$(versao)" -lt 22 ]; then
 fi
 echo "Baixando as dependencias, isso leva um minuto..."
 npm install --omit=dev --no-fund --no-audit || { echo; echo "A instalacao das dependencias falhou. Confira a internet e tente de novo."; exit 1; }
-exec node setup.mjs
+exec node setup.mjs "$@"
