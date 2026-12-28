@@ -698,3 +698,7 @@ Rode **`desinstalar.cmd`** (Windows) ou `sh desinstalar.sh` (Linux e macOS). Ele
 ## Créditos
 
 Fontes Pixelify Sans e JetBrains Mono (SIL Open Font License). Ícones Material Icons (Apache 2.0) no app Android e Phosphor (MIT) na versão web. O pato foi desenhado para este app.
+
+## Licença
+
+O código do duckV é distribuído sob a [licença MIT](LICENSE). Fontes e ícones de terceiros seguem as licenças citadas nos créditos.

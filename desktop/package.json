@@ -10,7 +10,7 @@
     "email": "174162495+victor-kauan-coder@users.noreply.github.com"
   },
   "homepage": "https://github.com/victor-kauan-coder/duckv",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --publish never",
