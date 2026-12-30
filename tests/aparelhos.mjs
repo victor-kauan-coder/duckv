@@ -17,6 +17,8 @@ const PORTA = 18799;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'duckv-aparelhos-'));
 const LOG = path.join(tmp, 'ordens.log');
 fs.writeFileSync(LOG, '');
+const segredo = crypto.randomBytes(32).toString('base64url');
+fs.writeFileSync(path.join(tmp, 'config.json'), JSON.stringify({ port: PORTA, agentSecret: segredo }));
 fs.writeFileSync(path.join(tmp, 'contas.json'), JSON.stringify([{ id: 'conta1', nome: 'Conta 1', cor: '#ff7a1a', dir: path.join(tmp, 'c1') }]));
 // Um celular pareado antes desta versao, quando a permissao da tela era uma so para todos.
 const hashDe = (t) => crypto.createHash('sha256').update(t).digest('hex');
@@ -119,7 +121,6 @@ try {
   ok((await velho.http('/api/desparear', {})).status === 200 && (await velho.http('/api/state')).status === 401 && (await a.http('/api/state')).status === 200, 'desparear num celular nao mexe no outro');
 
   // ------------------------------------------------------------ quem respondeu
-  const segredo = JSON.parse(fs.readFileSync(path.join(tmp, 'config.json'), 'utf8')).agentSecret;
   const kc = await parear('Tablet');
   const c = await ligar(kc);
   const ag = new WebSocket(`ws://127.0.0.1:${PORTA}/agent`, { headers: { 'x-painel-secret': segredo } });
@@ -136,7 +137,7 @@ try {
   ok(!!(await ate(() => !tem(a) && !tem(c))), 'o pedido some dos dois');
   ok(!!(await ate(() => msgs.some((m) => /^Você (aceitou \(Pixel\)|recusou \(Tablet\)): Bash/.test(m.text)))), 'a conversa diz de qual aparelho veio a resposta');
   // ------------------------------------------------------------ tunel da previa
-  const site = http.createServer((q, r) => r.end(`site ${q.url}`)).listen(0, '127.0.0.1');
+  const site = http.createServer((q, r) => r.writeHead(200, { 'content-type': 'text/plain' }).end(`site ${q.url}`)).listen(0, '127.0.0.1');
   await new Promise((r) => site.once('listening', r));
   const pt = site.address().port;
   const conversa = path.join(tmp, 'conversa.jsonl');

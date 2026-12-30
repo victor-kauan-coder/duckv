@@ -72,7 +72,7 @@ ok(txt.endsWith('cookie=nenhum'), 'a chave do celular nao chega ao servidor de d
     for await (const p of q) corpo += p;
     visto.push(q.method);
     if (q.url === '/entrar') return s.writeHead(302, { Location: '/dentro', 'Set-Cookie': 'login=sim; Path=/' }).end();
-    s.end(`${q.method} ${q.url} ${corpo.length} ${q.headers.cookie || ''}`);
+    s.writeHead(200, { 'content-type': 'text/plain' }).end(`${q.method} ${q.url} ${corpo.length} ${q.headers.cookie || ''}`);
   });
   const eco = new WebSocketServer({ server: site });
   eco.on('connection', (w) => w.on('message', (d) => w.send(`eco ${d}`)));
