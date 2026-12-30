@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const ok = (c, m) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m}`); if (!c) process.exitCode = 1; };
+const ok = (c, m) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m.replace(/\n|\r/g, ' ')}`); if (!c) process.exitCode = 1; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ate = async (f, ms = 15000) => { for (const fim = Date.now() + ms; Date.now() < fim; await sleep(50)) { const v = await f(); if (v) return v; } return null; };
 const PORTA = 18801;
@@ -16,6 +16,8 @@ const CODIGO = 'codigo-de-teste-particular-0123456789';
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'duckv-particular-'));
 const proj = fs.mkdtempSync(path.join(os.homedir(), 'duckv-particular-proj-'));
 fs.writeFileSync(path.join(TMP, 'contas.json'), JSON.stringify([{ id: 'conta1', nome: 'Conta 1', cor: '#ff7a1a', dir: path.join(TMP, 'c1') }]));
+const SEGREDO_AGENTE = crypto.randomBytes(32).toString('base64url');
+fs.writeFileSync(path.join(TMP, 'config.json'), JSON.stringify({ port: PORTA, agentSecret: SEGREDO_AGENTE }));
 const env = { ...process.env, PAINEL_CODIGO: CODIGO, PAINEL_PORT: String(PORTA), PAINEL_DATA: TMP, PAINEL_CONTAS: path.join(TMP, 'contas.json'), FAKE_HOOK: path.join(ROOT, 'agent/hook.mjs'), FAKE_SESSIONSTART: '1', PAINEL_CLAUDE_CMD: JSON.stringify([process.execPath, path.join(ROOT, 'tests/terminal-de-mentira.mjs')]) };
 const base = `http://127.0.0.1:${PORTA}`;
 const CHAVE_APP = crypto.randomBytes(32).toString('base64url');
@@ -79,13 +81,12 @@ try {
   await ate(() => cel.estado.retomaveis && cel.ve(b));
   const arq = path.join(proj, 'SEGREDO_ARQUIVO.txt');
   fs.writeFileSync(arq, 'x');
-  const cfg = JSON.parse(fs.readFileSync(path.join(TMP, 'config.json'), 'utf8'));
-  await fetch(`${base}/ingest/arquivo`, { method: 'POST', headers: { 'x-painel-secret': cfg.agentSecret }, body: JSON.stringify({ caminho: arq, instancia: b }) });
+  await fetch(`${base}/ingest/arquivo`, { method: 'POST', headers: { 'x-painel-secret': SEGREDO_AGENTE }, body: JSON.stringify({ caminho: arq, instancia: b }) });
   ok(await ate(() => cel.estado.arquivos.some((x) => x.nome === 'SEGREDO_ARQUIVO.txt')), 'o arquivo mandado por ela chega ao celular');
 
   // /clear troca o id da conversa: o novo tambem fica escondido
   const novo = crypto.randomUUID();
-  const gancho = await fetch(`${base}/ingest/hook`, { method: 'POST', headers: { 'x-painel-secret': cfg.agentSecret }, body: JSON.stringify({ account: 'conta1', instance: b, event: { hook_event_name: 'SessionStart', session_id: novo, cwd: proj } }) });
+  const gancho = await fetch(`${base}/ingest/hook`, { method: 'POST', headers: { 'x-painel-secret': SEGREDO_AGENTE }, body: JSON.stringify({ account: 'conta1', instance: b, event: { hook_event_name: 'SessionStart', session_id: novo, cwd: proj } }) });
   ok(gancho.ok && (await ate(() => JSON.parse(fs.readFileSync(path.join(TMP, 'prefs.json'), 'utf8')).ocultas.includes(novo))), 'o id novo da conversa, depois de um /clear, tambem entra na lista');
 
   const recusas = [];
