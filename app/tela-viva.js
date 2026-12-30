@@ -44,6 +44,15 @@ function criarFaixaTela(aoAbrir) {
 // ------------------------------------------------------------ imagem ao vivo
 const TECLAS_DA_TELA = { Enter: 'enter', Backspace: 'backspace', Tab: 'tab', Escape: 'esc', Delete: 'delete', Home: 'home', End: 'end', PageUp: 'pageup', PageDown: 'pagedown', ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 
+// Digitar ao vivo: o que falta fazer no computador para o texto de la ficar igual ao daqui (o mesmo do Controle.kt).
+function edicao(antes, depois) {
+  const [a, d] = [[...antes], [...depois]];
+  let n = 0;
+  while (n < a.length && n < d.length && a[n] === d[n]) n++;
+  return { apagar: a.length - n, escrever: d.slice(n).join('') };
+}
+const ANCORA = '\u200B'; // invisivel no comeco do campo: sem ele, apagar com o campo vazio nao chegaria ate aqui
+
 // Fotos da tela escolhidas para uma sessao: a caixa de mensagem dela pega daqui ao aparecer.
 const fotosDaTela = new Map(); // sessao -> { caminho, url }
 const fotoComoAnexo = (f) => ({ nome: 'Foto da tela', tamanho: 0, imagem: true, previa: f.url, estado: 'pronto', caminho: f.caminho, url: f.url });
@@ -172,6 +181,8 @@ function criarTelaViva({ aoMandar, noChat } = {}) {
     marca.style.scale = String(1 / zoom);
     marca.getAnimations().forEach((x) => x.cancel());
     marca.animate([{ opacity: 0.9, transform: 'translate(-50%, -50%) scale(0.4)' }, { opacity: 0, transform: 'translate(-50%, -50%) scale(1.4)' }], { duration: 420, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+    Object.assign(mouse, p);
+    recomecar();
     agir({ acao: 'clicar', ...p, ...extra });
   }
   const dedos = new Map();
@@ -241,6 +252,7 @@ function criarTelaViva({ aoMandar, noChat } = {}) {
       const a = ponto(gesto.ev);
       const b = ponto(ev);
       agir({ acao: 'arrastar', ...a, x2: b.x, y2: b.y });
+      desligarArrastar();
     }
     if (!dedos.size) gesto = null;
   };
@@ -268,6 +280,7 @@ function criarTelaViva({ aoMandar, noChat } = {}) {
   const inteira = ferramenta('monitor', 'Tela inteira', () => ((zoom = 1), encaixar()), { hidden: true });
   const bTeclado = ferramenta('keyboard', 'Teclado', () => abrirGaveta('teclado'), { 'aria-expanded': 'false' });
   const bJanelas = ferramenta('app-window', 'Janelas', () => abrirGaveta('janelas'), { 'aria-expanded': 'false' });
+  const desligarArrastar = () => ((modoArrastar = false), bArrastar.setAttribute('aria-pressed', 'false'));
   const bArrastar = ferramenta('hand-palm', 'Arrastar', () => {
     modoArrastar = !modoArrastar;
     bArrastar.setAttribute('aria-pressed', String(modoArrastar));
@@ -307,22 +320,175 @@ function criarTelaViva({ aoMandar, noChat } = {}) {
     ? el('div', { class: 'tv-barra', role: 'toolbar', 'aria-label': 'Ferramentas da tela' }, bMostrar, inteira, bExpandir)
     : el('div', { class: 'tv-barra', role: 'toolbar', 'aria-label': 'Ferramentas da tela' }, bTeclado, bJanelas, bArrastar, aoMandar ? bFoto : null, inteira, bBloquear);
 
-  // ---- teclado: o texto so sai quando a pessoa manda, e pode ficar escondido (senhas)
-  const campo = el('input', { class: 'tv-campo', type: 'text', placeholder: 'Escreva no computador', 'aria-label': 'Texto para digitar no computador', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, maxLength: 4000, enterKeyHint: 'send' });
+  // ---- teclado ao vivo: cada letra vai na hora, e apagar aqui apaga la. O campo guarda so o trecho que esta
+  // sendo escrito: Enter, setas, atalhos e cliques comecam outro, porque o cursor do computador saiu do lugar.
+  const campo = el('input', { class: 'tv-campo', type: 'text', 'aria-label': 'Digite: vai direto para o computador', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: false, enterKeyHint: 'send', value: ANCORA });
+  let escrito = '';
+  const recomecar = () => ((escrito = ''), (campo.value = ANCORA));
+  const presas = new Map(); // ctrl, alt, shift ou win -> travada
+  const apertar = (t) => agir({ acao: 'tecla', tecla: t });
+  function teclar(t) {
+    apertar([...['ctrl', 'alt', 'shift', 'win'].filter((m) => presas.has(m)), t].join('+'));
+    for (const [m, travada] of presas) if (!travada) presas.delete(m);
+    marcarPresas();
+    recomecar();
+  }
+  const escrever = (texto) => agir({ acao: texto.length > 200 ? 'colar' : 'digitar', texto });
+  campo.addEventListener('input', () => {
+    const novo = campo.value.replaceAll(ANCORA, '');
+    const e = edicao(escrito, novo);
+    if (presas.size && e.escrever) return /[a-z0-9]$/i.test(novo) ? teclar(novo.at(-1).toLowerCase()) : recomecar();
+    if (!escrito && !novo) return campo.value.includes(ANCORA) ? undefined : teclar('backspace');
+    for (let i = 0; i < e.apagar; i++) apertar('backspace');
+    if (e.escrever) escrever(e.escrever);
+    escrito = novo;
+    if (novo.length > 48 && novo.endsWith(' ')) recomecar(); // trecho novo: uma correcao nunca apaga demais
+    else if (!campo.value.includes(ANCORA)) campo.value = ANCORA + novo;
+  });
   const olho = el('button', { class: 'tv-ic', type: 'button', 'aria-label': 'Esconder o texto', 'aria-pressed': 'false', onclick: () => {
     const esconder = campo.type === 'text';
     campo.type = esconder ? 'password' : 'text';
     olho.setAttribute('aria-pressed', String(esconder));
   } }, icone('eye', 20));
-  const formTexto = el('form', { class: 'tv-escrever' }, campo, olho, el('button', { class: 'tv-botao tv-forte', type: 'submit' }, 'Digitar'));
-  formTexto.addEventListener('submit', (ev) => {
-    ev.preventDefault();
-    if (!campo.value) return agir({ acao: 'tecla', tecla: 'enter' });
-    agir({ acao: 'digitar', texto: campo.value });
-    campo.value = '';
+  const formTexto = el('form', { class: 'tv-escrever' }, el('label', { class: 'tv-rotulo' }, el('span', { text: 'Digite: vai direto para o computador' }), campo), olho);
+  formTexto.addEventListener('submit', (ev) => (ev.preventDefault(), teclar('enter')));
+  // Uma tecla nao tira o foco do campo (o teclado do celular continua aberto); com `repete`, segurar repete.
+  function tecla(rotulo, fazer, { ic, repete, comRotulo = !ic, ...extra } = {}) {
+    const b = el('button', { class: 'tv-tecla', type: 'button', 'aria-label': comRotulo ? null : rotulo, ...extra }, ic ? icone(ic, 18) : null, comRotulo ? rotulo : null);
+    let espera = 0;
+    let repetiu = false;
+    const parar = () => clearTimeout(espera);
+    b.addEventListener('mousedown', (ev) => ev.preventDefault());
+    b.addEventListener('contextmenu', (ev) => ev.preventDefault());
+    if (repete) {
+      const outra = () => (fazer(), (repetiu = true), (espera = setTimeout(outra, 70)));
+      b.addEventListener('pointerdown', () => ((repetiu = false), parar(), (espera = setTimeout(outra, 400))));
+      for (const fim of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(fim, parar);
+    }
+    b.addEventListener('click', () => (repetiu ? (repetiu = false) : fazer()));
+    return b;
+  }
+  // um toque vale para a proxima tecla, dois toques prendem, o terceiro solta
+  const modificadores = [['Ctrl', 'ctrl'], ['Alt', 'alt'], ['Shift', 'shift'], ['Win', 'win']].map(([rotulo, m]) => {
+    const b = tecla(rotulo, () => {
+      if (!presas.has(m)) presas.set(m, false);
+      else if (!presas.get(m)) presas.set(m, true);
+      else presas.delete(m);
+      marcarPresas();
+    }, { 'aria-pressed': 'false' });
+    b.dataset.m = m;
+    return b;
   });
-  const tecla = (rotulo, t, ic) => el('button', { class: 'tv-tecla', type: 'button', 'aria-label': ic ? rotulo : null, onclick: () => agir({ acao: 'tecla', tecla: t }) }, ic ? icone(ic, 18) : rotulo);
-  const teclas = el('div', { class: 'tv-teclas' }, tecla('Enter', 'enter'), tecla('Apagar', 'backspace', 'backspace'), tecla('Esc', 'esc'), tecla('Tab', 'tab'), tecla('Seta para cima', 'up', 'arrow-up'), tecla('Seta para baixo', 'down', 'arrow-down'), tecla('Seta para a esquerda', 'left', 'arrow-left'), tecla('Seta para a direita', 'right', 'arrow-right'), tecla('Copiar', 'ctrl+c'), tecla('Colar', 'ctrl+v'), tecla('Desfazer', 'ctrl+z'), tecla('Salvar', 'ctrl+s'), tecla('Alt + Tab', 'alt+tab'), tecla('Windows', 'win'), tecla('Área de trabalho', 'win+d'));
+  function marcarPresas() {
+    for (const b of modificadores) {
+      b.setAttribute('aria-pressed', String(presas.has(b.dataset.m)));
+      b.dataset.travada = presas.get(b.dataset.m) ? 'sim' : 'nao';
+    }
+  }
+  const direta = (rotulo, t, extra) => tecla(rotulo, () => teclar(t), extra);
+  const teclas = el('div', { class: 'tv-teclas', role: 'group', 'aria-label': 'Teclas' }, direta('Apagar', 'backspace', { ic: 'backspace', repete: true }), direta('Enter', 'enter'), direta('Esc', 'esc'), direta('Tab', 'tab'), modificadores,
+    direta('Seta para a esquerda', 'left', { ic: 'arrow-left', repete: true }), direta('Seta para cima', 'up', { ic: 'arrow-up', repete: true }), direta('Seta para baixo', 'down', { ic: 'arrow-down', repete: true }), direta('Seta para a direita', 'right', { ic: 'arrow-right', repete: true }),
+    direta('Delete', 'delete', { repete: true }), direta('Home', 'home'), direta('End', 'end'));
+  const colarDaqui = navigator.clipboard?.readText && tecla('Colar deste aparelho', async () => {
+    const texto = await navigator.clipboard.readText().catch(() => '');
+    if (!texto) return avisar('Não consegui ler o que está copiado aqui.');
+    agir({ acao: 'colar', texto });
+    recomecar();
+  });
+  const atalhos = el('div', { class: 'tv-teclas', role: 'group', 'aria-label': 'Atalhos' }, colarDaqui || null,
+    [['Selecionar tudo', 'ctrl+a'], ['Copiar', 'ctrl+c'], ['Colar', 'ctrl+v'], ['Recortar', 'ctrl+x'], ['Desfazer', 'ctrl+z'], ['Refazer', 'ctrl+y'], ['Apagar palavra', 'ctrl+backspace'], ['Salvar', 'ctrl+s'], ['Localizar', 'ctrl+f'], ['Trocar de janela', 'alt+tab'], ['Área de trabalho', 'win+d'], ['Recarregar', 'f5'], ['Tela cheia', 'f11']].map(([rotulo, t]) => tecla(rotulo, () => (apertar(t), recomecar()))));
+
+  // ---- mousepad (so em tela de toque): o ponteiro anda o quanto o dedo anda, e o clique cai onde ele esta
+  const mouse = { x: 0.5, y: 0.5 };
+  const seta = el('i', { class: 'tv-seta', 'aria-hidden': 'true', hidden: true });
+  lente.append(seta);
+  let setaT = 0;
+  let moveuEm = 0;
+  let arrastoDe = null;
+  const limitar = (v) => Math.min(1, Math.max(0, v));
+  function moverMouse(px, py) {
+    mouse.x = limitar(mouse.x + (px * 1.5) / (palco.clientWidth * zoom));
+    mouse.y = limitar(mouse.y + (py * 1.5) / (palco.clientHeight * zoom));
+    Object.assign(seta.style, { left: `${mouse.x * 100}%`, top: `${mouse.y * 100}%`, scale: String(1 / zoom) });
+    seta.hidden = false;
+    clearTimeout(setaT);
+    setaT = setTimeout(() => (seta.hidden = true), 1200); // a imagem do computador ja alcancou
+    if (zoom > 1) {
+      // ampliada, a imagem acompanha o ponteiro
+      const dentro = (v, lado) => Math.min(lado * 0.85, Math.max(lado * 0.15, v)) - v;
+      dx += dentro(dx + mouse.x * palco.clientWidth * zoom, palco.clientWidth);
+      dy += dentro(dy + mouse.y * palco.clientHeight * zoom, palco.clientHeight);
+      encaixar();
+    }
+    if (arrastoDe || Date.now() - moveuEm < 50) return;
+    moveuEm = Date.now();
+    agir({ acao: 'mover', ...mouse });
+  }
+  const clicarNoMouse = (direito) => (recomecar(), agir({ acao: 'clicar', ...mouse, ...(direito ? { botao: 'direito' } : {}) }));
+  const soltarArrasto = () => {
+    agir({ acao: 'arrastar', ...arrastoDe, x2: mouse.x, y2: mouse.y });
+    arrastoDe = null;
+    desligarArrastar();
+  };
+  const area = el('div', { class: 'tv-pad', role: 'img', 'aria-label': 'Mousepad: deslize para mover o ponteiro, toque para clicar' }, el('p', null, 'Deslize para mover o mouse', el('br'), 'Toque para clicar, dois dedos para rolar'));
+  const pad = el('div', { class: 'tv-mouse', hidden: true }, area, el('div', { class: 'tv-cliques' }, el('button', { class: 'tv-tecla', type: 'button', onclick: () => clicarNoMouse(false) }, 'Clicar'), el('button', { class: 'tv-tecla', type: 'button', 'aria-label': 'Clicar com o botão direito', onclick: () => clicarNoMouse(true) }, 'Direito')));
+  const noPad = new Map();
+  let g = null;
+  let toqueEm = 0;
+  area.addEventListener('contextmenu', (ev) => ev.preventDefault());
+  // sem isto o navegador trata o deslizar como rolagem lancada e engole o toque seguinte em qualquer botao
+  for (const x of [area, palco]) x.addEventListener('touchstart', (ev) => ev.target.closest('.tv-aviso') || ev.preventDefault(), { passive: false });
+  area.addEventListener('pointerdown', (ev) => {
+    area.setPointerCapture(ev.pointerId);
+    noPad.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (noPad.size > 1) {
+      clearTimeout(g?.longo);
+      if (g) g.dois = true;
+      return;
+    }
+    const duplo = ev.timeStamp - toqueEm < 300;
+    g = { tipo: 'toque', duplo, dois: false, x: ev.clientX, y: ev.clientY, resto: 0 };
+    g.longo = setTimeout(() => {
+      navigator.vibrate?.(12);
+      if (duplo) ((g.tipo = 'arrasto'), (arrastoDe = { ...mouse }));
+      else ((g.tipo = 'feito'), clicarNoMouse(true));
+    }, 480);
+  });
+  area.addEventListener('pointermove', (ev) => {
+    const antes = noPad.get(ev.pointerId);
+    if (!antes || !g) return;
+    const [px, py] = [ev.clientX - antes.x, ev.clientY - antes.y];
+    noPad.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (g.dois) {
+      if (g.tipo === 'arrasto' || noPad.size < 2) return;
+      g.resto += py / 2;
+      if (Math.abs(g.resto) > 9) g.tipo = 'rolar';
+      const passos = g.tipo === 'rolar' ? Math.trunc(g.resto / 22) : 0;
+      if (!passos) return;
+      g.resto -= passos * 22;
+      return agir({ acao: 'rolar', ...mouse, direcao: passos > 0 ? 'cima' : 'baixo', passos: Math.abs(passos) });
+    }
+    if (g.tipo === 'toque') {
+      if (Math.hypot(ev.clientX - g.x, ev.clientY - g.y) <= 9) return;
+      clearTimeout(g.longo);
+      g.tipo = g.duplo || modoArrastar ? 'arrasto' : 'mover';
+      if (g.tipo === 'arrasto') arrastoDe = { ...mouse };
+    }
+    if (g.tipo === 'mover' || g.tipo === 'arrasto') moverMouse(px, py);
+  });
+  const largar = (ev) => {
+    if (!noPad.delete(ev.pointerId) || noPad.size || !g) return;
+    clearTimeout(g.longo);
+    if (ev.type === 'pointerup' && g.tipo === 'toque') {
+      clicarNoMouse(g.dois);
+      toqueEm = g.dois ? 0 : ev.timeStamp;
+    } else if (g.tipo === 'arrasto') ev.type === 'pointerup' ? soltarArrasto() : (arrastoDe = null);
+    else if (g.tipo === 'mover') agir({ acao: 'mover', ...mouse });
+    g = null;
+  };
+  area.addEventListener('pointerup', largar);
+  area.addEventListener('pointercancel', largar);
+
   // teclado de verdade: com a imagem em foco, o que se digita vai direto
   let fila = '';
   let filaT = 0;
@@ -366,19 +532,32 @@ function criarTelaViva({ aoMandar, noChat } = {}) {
       ...(r.janelas.length ? [] : [el('p', { class: 'tv-nota', text: 'Nenhuma janela aberta.' })]),
     );
   }
-  const gavetas = { teclado: el('div', { class: 'tv-gaveta', hidden: true }, formTexto, teclas), janelas: el('div', { class: 'tv-gaveta', hidden: true }, lista), foto: el('div', { class: 'tv-gaveta', hidden: true }, destinos) };
+  const gavetas = { teclado: el('div', { class: 'tv-gaveta', hidden: true }, formTexto, teclas, atalhos), janelas: el('div', { class: 'tv-gaveta', hidden: true }, lista), foto: el('div', { class: 'tv-gaveta', hidden: true }, destinos) };
   const botoes = { teclado: bTeclado, janelas: bJanelas, foto: bFoto };
+  function focarNoCampo() {
+    campo.focus();
+    // digitando, a imagem aproxima de onde foi o ultimo clique
+    if (toque.matches && zoom === 1 && (mouse.x !== 0.5 || mouse.y !== 0.5)) {
+      zoom = 2;
+      dx = palco.clientWidth * (0.5 - mouse.x * 2);
+      dy = palco.clientHeight * (0.5 - mouse.y * 2);
+      encaixar();
+    }
+  }
+  const toque = matchMedia('(pointer: coarse)');
+  const mostrarPad = () => (pad.hidden = !!noChat || !podeMexer() || !toque.matches || Object.values(gavetas).some((x) => !x.hidden));
   function abrirGaveta(qual) {
     for (const [k, g] of Object.entries(gavetas)) {
       const abre = k === qual && g.hidden;
       g.hidden = !abre;
       botoes[k].setAttribute('aria-expanded', String(abre));
       if (abre && k === 'janelas') carregarJanelas();
-      if (abre && k === 'teclado') campo.focus();
+      if (abre && k === 'teclado') focarNoCampo();
     }
+    mostrarPad();
   }
 
-  const raiz = el('div', { class: 'tv' }, palco, barra, ...Object.values(gavetas));
+  const raiz = el('div', { class: 'tv' }, palco, barra, ...Object.values(gavetas), pad);
   return {
     raiz,
     ligar() {
@@ -398,6 +577,7 @@ function criarTelaViva({ aoMandar, noChat } = {}) {
       if (bMostrar) bMostrar.hidden = !podeEnviar;
       bTeclado.hidden = bArrastar.hidden = bBloquear.hidden = !mexe;
       if (!mexe) gavetas.teclado.hidden = true;
+      mostrarPad();
       if (mexe) palco.tabIndex = 0;
       else palco.removeAttribute('tabindex');
     },

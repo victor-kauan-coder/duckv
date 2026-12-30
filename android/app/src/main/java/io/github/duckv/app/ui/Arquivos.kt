@@ -216,15 +216,15 @@ fun CartaoArquivo(e: Estado?, a: Arquivo, modifier: Modifier = Modifier) {
     val todos by Baixados.estado.collectAsState()
     val b = todos[a.id]
     val agora = System.currentTimeMillis() - (e?.desvio ?: 0)
-    Column(modifier.widthIn(max = 520.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.cartao).padding(14.dp)) {
+    Column(modifier.widthIn(max = 520.dp).fillMaxWidth().clip(FormaCartao).background(c.cartao).padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(c.invFundo), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(44.dp).clip(FormaBotao).background(c.invFundo), contentAlignment = Alignment.Center) {
                 Icon(iconeDo(a), null, tint = c.invTexto, modifier = Modifier.size(24.dp))
             }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(a.nome, style = Texto.corpo.copy(fontWeight = FontWeight.Medium), color = c.texto, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
-                    listOf(tamanhoLegivel(a.tamanho), extensao(a.nome).ifBlank { null }, "há ${falta((agora - a.em).coerceAtLeast(0))}").filterNotNull().joinToString(" · "),
+                    listOf(tamanhoLegivel(a.tamanho), extensao(a.nome).ifBlank { null }, "há ${falta((agora - a.em).coerceAtLeast(0))}").filterNotNull().joinToString(", "),
                     style = Texto.pequeno, color = c.apoio,
                 )
             }
@@ -235,7 +235,7 @@ fun CartaoArquivo(e: Estado?, a: Arquivo, modifier: Modifier = Modifier) {
                 val f = if (b.total > 0) (b.feito.toFloat() / b.total).coerceIn(0f, 1f) else 0f
                 LinearProgressIndicator({ f }, Modifier.fillMaxWidth().heightIn(min = 6.dp).clip(RoundedCornerShape(3.dp)), color = c.primario, trackColor = c.primario.copy(alpha = 0.2f), drawStopIndicator = {})
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Baixando · ${(f * 100).toInt()}% de ${tamanhoLegivel(b.total)}", style = Texto.pequeno.copy(fontFeatureSettings = "tnum"), color = c.apoio, modifier = Modifier.weight(1f))
+                    Text("Baixando, ${(f * 100).toInt()}% de ${tamanhoLegivel(b.total)}", style = Texto.pequeno.copy(fontFeatureSettings = "tnum"), color = c.apoio, modifier = Modifier.weight(1f))
                     Botao("Parar", { Baixados.parar(a.id) }, peso = Peso.Quieto, altura = 36.dp)
                 }
             }
@@ -247,7 +247,7 @@ fun CartaoArquivo(e: Estado?, a: Arquivo, modifier: Modifier = Modifier) {
                 Text(b.motivo, style = Texto.apoio, color = c.perigo)
                 Botao("Tentar de novo", { Baixados.baixar(ctx, a) }, Modifier.padding(top = 8.dp), Icons.Rounded.Refresh, Peso.Comum, altura = 40.dp)
             }
-            null -> Botao("Baixar · ${tamanhoLegivel(a.tamanho)}", { Baixados.baixar(ctx, a) }, Modifier.fillMaxWidth().padding(top = 12.dp), Icons.Rounded.Download, Peso.Principal, altura = 44.dp)
+            null -> Botao("Baixar, ${tamanhoLegivel(a.tamanho)}", { Baixados.baixar(ctx, a) }, Modifier.fillMaxWidth().padding(top = 12.dp), Icons.Rounded.Download, Peso.Principal, altura = 44.dp)
         }
     }
 }

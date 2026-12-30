@@ -72,7 +72,7 @@ private val CORES = listOf(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TelaOpcoes(e: Estado?, aoAutomacoes: () -> Unit, aoVoltar: () -> Unit) {
+fun TelaOpcoes(e: Estado?, aoAutomacoes: () -> Unit, aoConectar: () -> Unit, aoVoltar: () -> Unit) {
     val c = cores
     val aviso = LocalAviso.current
     val ctx = LocalContext.current
@@ -189,12 +189,9 @@ fun TelaOpcoes(e: Estado?, aoAutomacoes: () -> Unit, aoVoltar: () -> Unit) {
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TituloSecao("Este celular")
-                Text("Ligado a ${Hub.base ?: "nenhum computador"}. Desparear apaga o acesso deste celular; para voltar, escaneie de novo o código da janela do duckV.", style = Texto.apoio, color = c.apoio)
-                BotaoConfirma("Desparear este celular", Icons.AutoMirrored.Rounded.Logout, {
-                    Hub.desparear()
-                    Vigia.ajustar(ctx)
-                }, Modifier.fillMaxWidth(), Peso.Perigo)
+                TituloSecao("Computadores")
+                Text("As opções acima são do computador marcado. Todos avisam este celular, e cada um tem a própria chave.", style = Texto.apoio, color = c.apoio)
+                ListaDeComputadores(aoConectar) { Hub.escolher(it) }
             }
         }
     }
@@ -208,7 +205,7 @@ private fun BlocoConta(e: Estado, conta: Conta, salvar: (JSONObject) -> Unit, po
     var aberto by rememberSaveable { mutableStateOf(false) }
     var nome by rememberSaveable(conta.id, conta.nome) { mutableStateOf(conta.nome) }
     var pasta by rememberSaveable(conta.id) { mutableStateOf(conta.padroes.cwd.orEmpty()) }
-    val forma = RoundedCornerShape(16.dp)
+    val forma = FormaCartao
     val padrao = { p: JSONObject -> salvar(JSONObject().put("op", "conta").put("id", conta.id).put("padroes", p)) }
     Column(Modifier.fillMaxWidth().clip(forma).background(c.cartao)) {
         Row(Modifier.fillMaxWidth().clickable { aberto = !aberto }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -229,7 +226,7 @@ private fun BlocoConta(e: Estado, conta: Conta, salvar: (JSONObject) -> Unit, po
                     supportingText = { Text("Aparece no topo do app e nos avisos.") },
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { salvarNome() }),
-                    shape = RoundedCornerShape(10.dp), colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
+                    shape = FormaBotao, colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
                 )
                 if (mudou) Botao("Salvar nome", salvarNome, Modifier.fillMaxWidth(), Icons.Rounded.Check, Peso.Principal)
                 // O patinho escolhe a cara do pato e a cor da conta de uma vez so.
@@ -252,7 +249,7 @@ private fun BlocoConta(e: Estado, conta: Conta, salvar: (JSONObject) -> Unit, po
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         pasta, { pasta = it }, Modifier.weight(1f), label = { Text("Pasta do projeto") }, singleLine = true,
-                        shape = RoundedCornerShape(10.dp), colors = campoCores(), textStyle = Texto.codigo.copy(color = c.texto),
+                        shape = FormaBotao, colors = campoCores(), textStyle = Texto.codigo.copy(color = c.texto),
                     )
                     if (pasta != conta.padroes.cwd.orEmpty()) IconButton({ padrao(JSONObject().put("cwd", pasta.trim())) }) { Icon(Icons.Rounded.Check, "Salvar pasta", tint = c.ok) }
                 }
@@ -276,7 +273,7 @@ private fun Rapidas(rapidas: List<String>, salvar: (JSONObject) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TituloSecao("Mensagens rápidas")
         Text("Aparecem como botões acima da caixa de mensagem de cada sessão. Até 12.", style = Texto.apoio, color = c.apoio)
-        val forma = RoundedCornerShape(16.dp)
+        val forma = FormaCartao
         Column(Modifier.fillMaxWidth().clip(forma).background(c.cartao)) {
             if (rapidas.isEmpty()) Text("Nenhuma mensagem rápida. Adicione uma abaixo.", style = Texto.apoio, color = c.apoio, modifier = Modifier.padding(14.dp))
             rapidas.forEachIndexed { i, r ->
@@ -290,7 +287,7 @@ private fun Rapidas(rapidas: List<String>, salvar: (JSONObject) -> Unit) {
         OutlinedTextField(
             nova, { nova = it.take(200) }, Modifier.fillMaxWidth(), label = { Text("Nova mensagem rápida") },
             placeholder = { Text("Rode o lint e corrija o que aparecer.", color = c.apoio) },
-            shape = RoundedCornerShape(10.dp), colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
+            shape = FormaBotao, colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
         )
         Botao("Adicionar", {
             when {

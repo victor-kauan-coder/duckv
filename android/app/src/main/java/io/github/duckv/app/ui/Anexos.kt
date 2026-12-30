@@ -114,7 +114,7 @@ fun AnexosAntesDeEnviar(anexos: List<AnexoPronto>, subindo: Int, cor: Color, aoT
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for (a in anexos) {
-            val forma = RoundedCornerShape(14.dp)
+            val forma = FormaBotao
             if (a.imagem && (a.uri != null || a.url != null)) {
                 val bmp by produceState<Bitmap?>(null, a.uri, a.url) { value = withContext(Dispatchers.IO) { a.uri?.let { miniaturaLocal(ctx, it) } ?: a.url?.let(Hub::imagemDoDuckv) } }
                 Box(Modifier.size(72.dp).clip(forma).background(c.elevada).border(1.dp, c.linha, forma)) {
@@ -133,7 +133,7 @@ fun AnexosAntesDeEnviar(anexos: List<AnexoPronto>, subindo: Int, cor: Color, aoT
             }
         }
         if (subindo > 0) {
-            Box(Modifier.size(72.dp).clip(RoundedCornerShape(14.dp)).background(c.elevada), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(72.dp).clip(FormaBotao).background(c.elevada), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(24.dp), color = cor, strokeWidth = 3.dp)
             }
         }
@@ -157,7 +157,7 @@ fun AnexosDaMensagem(itens: List<AnexoNaMsg>, cor: Color) {
     val c = cores
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for (a in itens) {
-            val forma = RoundedCornerShape(12.dp)
+            val forma = FormaBotao
             if (a.imagem) {
                 var tentativa by remember(a.url) { mutableStateOf(0) }
                 val bmp by produceState<Bitmap?>(null, a.url, tentativa) { value = withContext(Dispatchers.IO) { Hub.imagemDoDuckv(a.url) } }

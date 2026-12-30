@@ -19,9 +19,18 @@ import kotlin.concurrent.thread
 
 typealias Retorno = (erro: String?, r: JSONObject?) -> Unit
 
-// Ligacao unica com o duckV do computador. A tela e o servico de avisos
-// leem os mesmos fluxos daqui.
+// A ligacao com o duckV de cada computador pareado. Todas ficam vivas ao mesmo tempo, para os avisos chegarem de
+// qualquer um; a tela mostra e comanda um por vez, o ativo, e le os fluxos daqui.
 object Hub {
+    /** Os computadores pareados, na ordem em que entraram. */
+    val pcs = MutableStateFlow<List<Pc>>(emptyList())
+    /** O computador que o app mostra agora: tudo o que se manda daqui vai so para ele. */
+    val ativo = MutableStateFlow<String?>(null)
+    val situacoes = MutableStateFlow<Map<String, Situacao>>(emptyMap())
+    /** Algo que aconteceu com um computador fora da tela aberta (ele desconectou este celular): o app avisa e limpa. */
+    val recado = MutableStateFlow<String?>(null)
+
+    // O que segue e sempre do ativo.
     val estado = MutableStateFlow<Estado?>(null)
     val ligado = MutableStateFlow<Boolean?>(null)
     val pareado = MutableStateFlow(false)
@@ -33,7 +42,8 @@ object Hub {
 
     var aberta: String? = null
         private set
-    var aoMudarEstado: ((Estado) -> Unit)? = null
+    var aoMudarEstado: ((Pc, Estado) -> Unit)? = null
+    var aoTirar: ((Pc) -> Unit)? = null
 
     private lateinit var prefs: SharedPreferences
     private val principal = Handler(Looper.getMainLooper())
@@ -42,42 +52,88 @@ object Hub {
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .build()
-    private var ws: WebSocket? = null
-    private var espera = 800L
-    private var ref = 0
-    private val pendentes = HashMap<Int, Retorno>()
+    private val ligacoes = HashMap<String, Ligacao>()
     private var visivel = true
     private var querLigado = false
 
-    /** Ultima conta vista no inicio: voltar de uma conversa (ou reabrir o app) cai nela. */
-    var contaVista: String?
-        get() = prefs.getString("contaVista", null)
-        set(v) = prefs.edit().putString("contaVista", v).apply()
     /** Conta escolhida na folha rapida ("auto", "todas" ou o id da conta): a proxima vez abre nela. */
     var contaRapida: String
-        get() = prefs.getString("contaRapida", null) ?: "auto"
-        set(v) = prefs.edit().putString("contaRapida", v).apply()
+        get() = prefs.getString("contaRapida:${ativo.value}", null) ?: "auto"
+        set(v) = prefs.edit().putString("contaRapida:${ativo.value}", v).apply()
     /** Equipe que acabou de abrir: o inicio rola ate o cartao dela. */
     val equipeFoco = MutableStateFlow<String?>(null)
-    /** Pular para a conta que pede atencao so na primeira vez que o app abre. */
-    var pulouPede = false
 
-    val base get() = prefs.getString("base", null)
-    private val token get() = prefs.getString("token", null)
+    fun pc(id: String?) = pcs.value.find { it.id == id }
+    val pcAtivo get() = pc(ativo.value)
 
     private lateinit var appCtx: Context
 
     fun iniciar(ctx: Context) {
         appCtx = ctx.applicationContext
         prefs = ctx.getSharedPreferences("claudev", Context.MODE_PRIVATE)
-        NuvemGuardada.carregar(appCtx)
         opcoes.value = OpcoesLocais.ler(prefs)
-        pareado.value = base != null && token != null
+        pcs.value = Guardados.ler(prefs)
+        ativo.value = (pc(prefs.getString("ativo", null)) ?: pcs.value.firstOrNull())?.id
+        NuvemGuardada.carregar(appCtx, ativo.value)
+        espelhar()
     }
 
     fun guardar(o: OpcoesLocais) {
         opcoes.value = o
         o.gravar(prefs)
+    }
+
+    // ------------------------------------------------------------ computadores
+
+    private fun guardarPcs(l: List<Pc>) {
+        pcs.value = l
+        Guardados.gravar(prefs, l)
+        espelhar()
+    }
+
+    /** Os fluxos do computador ativo acompanham a situacao dele. */
+    private fun espelhar() {
+        val s = situacoes.value[ativo.value]
+        pareado.value = pcs.value.isNotEmpty()
+        ligado.value = s?.ligado
+        estado.value = s?.estado
+    }
+
+    private fun situar(id: String, f: (Situacao) -> Situacao) {
+        situacoes.value += id to f(situacoes.value[id] ?: Situacao())
+        if (id == ativo.value) espelhar()
+    }
+
+    /** Mostra outro computador. Nada do anterior passa para ele: conversa, fotos e respostas a caminho ficam para tras. */
+    fun escolher(id: String) {
+        if (id == ativo.value || pc(id) == null) return
+        aberta?.let { fechar(it) }
+        ligacoes[ativo.value]?.pendentes?.clear()
+        aCaminho.value = emptyList()
+        fotosDaTela.clear()
+        rascunho.value = null
+        equipeFoco.value = null
+        ativo.value = id
+        prefs.edit().putString("ativo", id).apply()
+        NuvemGuardada.carregar(appCtx, id)
+        espelhar()
+        if (querLigado) ligar()
+    }
+
+    /** O nome vale so neste celular; vazio volta ao nome que o computador diz ter. */
+    fun renomear(id: String, nome: String) {
+        val n = nome.trim().take(40)
+        guardarPcs(pcs.value.map { if (it.id != id) it else if (n.isEmpty()) it.copy(nome = nomeDoEndereco(it.base), renomeado = false) else it.copy(nome = n, renomeado = true) })
+    }
+
+    private fun esquecerPc(p: Pc) {
+        ligacoes.remove(p.id)?.fechar()
+        if (ativo.value == p.id) pcs.value.find { it.id != p.id }?.let { escolher(it.id) } ?: run { aberta = null; conversa.value = emptyList(); ativo.value = null }
+        situacoes.value -= p.id
+        prefs.edit().remove("contaRapida:${p.id}").apply()
+        NuvemGuardada.esquecer(appCtx, p.id)
+        guardarPcs(pcs.value.filter { it.id != p.id })
+        aoTirar?.invoke(p)
     }
 
     // ------------------------------------------------------------ pareamento
@@ -89,7 +145,7 @@ object Hub {
         val k = runCatching { uri.getQueryParameter("k") }.getOrNull()?.takeIf { it.length >= 16 } ?: return null
         if (uri.scheme != "http" && uri.scheme != "https" || uri.host.isNullOrEmpty()) return null
         val porta = if (uri.port > 0) ":${uri.port}" else ""
-        return "${uri.scheme}://${uri.host}$porta" to k
+        return "${uri.scheme}://${uri.host!!.lowercase()}$porta" to k
     }
 
     /**
@@ -136,8 +192,15 @@ object Hub {
             }
             principal.post {
                 if (erro == null) {
-                    prefs.edit().putString("base", b).putString("token", chave).apply()
-                    pareado.value = true
+                    // o mesmo endereco de novo: fica um so na lista, e a chave antiga deixa de valer no computador
+                    val velho = pcs.value.find { it.base == b }
+                    if (velho != null) {
+                        ligacoes.remove(velho.id)?.fechar()
+                        avisarSaida(velho)
+                    }
+                    val novo = Pc(velho?.id ?: java.util.UUID.randomUUID().toString(), velho?.nome ?: nomeDoEndereco(b), b, chave!!, velho?.renomeado == true)
+                    guardarPcs(if (velho != null) pcs.value.map { if (it.id == novo.id) novo else it } else pcs.value + novo)
+                    escolher(novo.id)
                     ligar()
                 }
                 pronto(erro)
@@ -145,58 +208,48 @@ object Hub {
         }
     }
 
-    fun desparear() {
-        val b = base
-        val k = token
-        if (b != null && k != null) {
-            thread {
-                runCatching {
-                    cliente.newCall(
-                        Request.Builder().url("$b/api/desparear").header("Cookie", "painel=$k")
-                            .post(ByteArray(0).toRequestBody(null)).build(),
-                    ).execute().close()
-                }
-            }
+    /** Pede ao computador que apague a chave deste celular. */
+    private fun avisarSaida(p: Pc, pronto: (Boolean) -> Unit = {}) {
+        thread {
+            val foi = runCatching { cliente.newCall(pedido(p, "/api/desparear").post(ByteArray(0).toRequestBody(null)).build()).execute().use { it.isSuccessful || it.code == 401 } }.getOrDefault(false)
+            principal.post { pronto(foi) }
         }
-        prefs.edit().remove("base").remove("token").apply()
-        desligar()
-        estado.value = null
-        pareado.value = false
     }
+
+    /** Tira um computador deste celular. [pronto] diz se ele foi avisado; desligado, a chave ainda vale nele ate ser tirada la. */
+    fun desparear(id: String, pronto: (Boolean) -> Unit) {
+        val p = pc(id) ?: return
+        esquecerPc(p)
+        avisarSaida(p, pronto)
+    }
+
+    private fun pedido(p: Pc, caminho: String) = Request.Builder().url(p.base + caminho).header("Cookie", "painel=${p.chave}")
 
     // ------------------------------------------------------------ imagens da conversa
 
     private val imagens = android.util.LruCache<String, android.graphics.Bitmap>(24)
 
-    /** Baixa uma imagem da conversa (so celulares pareados conseguem). Chame fora da thread principal. */
     /** GET num caminho do duckV com a chave deste celular (a tela de previa busca cada pedaco por aqui). [prazo] em segundos; 0 espera quanto for. Fora da thread principal. */
     fun buscar(caminho: String, prazo: Long = 0): Response? {
-        val b = base ?: return null
+        val p = pcAtivo ?: return null
         // O cabecalho X-DuckV-Previa abre as rotas de previa, que um link no navegador nao alcanca.
-        return runCatching { cliente.newCall(Request.Builder().url(b + caminho).header("Cookie", "painel=$token").header("X-DuckV-Previa", "1").build()).apply { timeout().timeout(prazo, TimeUnit.SECONDS) }.execute() }.getOrNull()
+        return runCatching { cliente.newCall(pedido(p, caminho).header("X-DuckV-Previa", "1").build()).apply { timeout().timeout(prazo, TimeUnit.SECONDS) }.execute() }.getOrNull()
     }
 
-    fun imagem(id: String): android.graphics.Bitmap? {
-        imagens.get(id)?.let { return it }
-        val b = base ?: return null
-        val req = Request.Builder().url("$b/api/img/$id").header("Cookie", "painel=$token").build()
-        val bmp = runCatching {
-            cliente.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.bytes()?.let(::decodificar) else null }
-        }.getOrNull() ?: return null
-        imagens.put(id, bmp)
-        return bmp
-    }
+    /** Baixa uma imagem da conversa (so celulares pareados conseguem). Chame fora da thread principal. */
+    fun imagem(id: String): android.graphics.Bitmap? = baixarImagem("/api/img/$id")
 
     /** Imagem servida pelo duckV num caminho dele (miniatura de um anexo: /api/anexo/...). Fora da thread principal. */
-    fun imagemDoDuckv(caminho: String): android.graphics.Bitmap? {
-        if (!caminho.startsWith("/api/anexo/")) return null
-        imagens.get(caminho)?.let { return it }
-        val b = base ?: return null
-        val req = Request.Builder().url(b + caminho).header("Cookie", "painel=$token").build()
+    fun imagemDoDuckv(caminho: String): android.graphics.Bitmap? = if (caminho.startsWith("/api/anexo/")) baixarImagem(caminho) else null
+
+    private fun baixarImagem(caminho: String): android.graphics.Bitmap? {
+        val p = pcAtivo ?: return null
+        val chave = p.id + caminho // dois computadores podem ter o mesmo caminho
+        imagens.get(chave)?.let { return it }
         val bmp = runCatching {
-            cliente.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.bytes()?.let(::decodificar) else null }
+            cliente.newCall(pedido(p, caminho).build()).execute().use { r -> if (r.isSuccessful) r.body?.bytes()?.let(::decodificar) else null }
         }.getOrNull() ?: return null
-        imagens.put(caminho, bmp)
+        imagens.put(chave, bmp)
         return bmp
     }
 
@@ -223,9 +276,8 @@ object Hub {
         baixar("/api/atualizacao/apk", jaTem, destino, cancelado, progresso)
 
     private fun baixar(caminho: String, jaTem: Long, destino: java.io.OutputStream, cancelado: () -> Boolean, progresso: (Long, Long) -> Unit): Result<Unit> = runCatching {
-        val b = base ?: error("Sem conexão com o computador.")
-        val req = Request.Builder().url("$b$caminho").header("Cookie", "painel=$token")
-            .apply { if (jaTem > 0) header("Range", "bytes=$jaTem-") }.build()
+        val p = pcAtivo ?: error("Sem conexão com o computador.")
+        val req = pedido(p, caminho).apply { if (jaTem > 0) header("Range", "bytes=$jaTem-") }.build()
         cliente.newCall(req).execute().use { r ->
             if (!r.isSuccessful) error(runCatching { JSONObject(r.body?.string() ?: "{}").optString("erro") }.getOrNull()?.ifBlank { null } ?: "O computador recusou o download (${r.code}).")
             val corpo = r.body ?: error("O computador não mandou o arquivo.")
@@ -251,14 +303,13 @@ object Hub {
 
     /** Manda um arquivo do celular para o computador; devolve (nome, caminho no computador) ou o erro. Fora da thread principal. */
     fun anexar(ctx: Context, uri: Uri): Result<Pair<String, String>> = runCatching {
-        val b = base ?: error("Sem conexão com o computador.")
+        val p = pcAtivo ?: error("Sem conexão com o computador.")
         val nome = ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
             if (it.moveToFirst()) it.getString(0) else null
         } ?: "arquivo"
         val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Não consegui ler $nome.")
         if (bytes.size > 25 * 1024 * 1024) error("$nome passa de 25 MB.")
-        val req = Request.Builder().url("$b/api/anexo?nome=${Uri.encode(nome)}").header("Cookie", "painel=$token")
-            .post(bytes.toRequestBody("application/octet-stream".toMediaType())).build()
+        val req = pedido(p, "/api/anexo?nome=${Uri.encode(nome)}").post(bytes.toRequestBody("application/octet-stream".toMediaType())).build()
         cliente.newCall(req).execute().use { r ->
             val j = JSONObject(r.body?.string() ?: "{}")
             if (!r.isSuccessful) error(j.optString("erro").ifBlank { "O computador recusou $nome." })
@@ -268,8 +319,31 @@ object Hub {
 
     // ------------------------------------------------------------ mensagens a caminho
 
-    /** Mensagens ja aceitas pelo computador que ainda nao apareceram na conversa: (sessao, texto). */
-    val aCaminho = MutableStateFlow<List<Pair<String, String>>>(emptyList())
+    /** Mensagens ja aceitas pelo computador que ainda nao apareceram na conversa. */
+    val aCaminho = MutableStateFlow<List<ACaminho>>(emptyList())
+
+    /** Chame ao mandar (e nao na resposta do computador, que pode chegar depois da propria mensagem). */
+    fun marcarACaminho(sessao: String, texto: String): ACaminho {
+        val m = ACaminho(sessao, texto, noComputador())
+        aCaminho.value += m
+        return m
+    }
+
+    fun esquecer(m: ACaminho) {
+        aCaminho.value = aCaminho.value.filterNot { it.sessao == m.sessao && it.em == m.em && it.texto == m.texto }
+    }
+
+    /** A hora de agora no relogio do computador, o mesmo das mensagens da conversa. */
+    private fun noComputador() = System.currentTimeMillis() - (estado.value?.desvio ?: 0)
+
+    /** Tira o que ja apareceu na conversa, ou que nao vai aparecer: veja [aindaACaminho]. */
+    fun conferirACaminho(sessao: String) {
+        val s = estado.value?.sessoes?.find { it.id == sessao }
+        val (desta, outras) = aCaminho.value.partition { it.sessao == sessao }
+        if (desta.isEmpty()) return
+        val ficam = if (s == null || !s.viva) emptyList() else aindaACaminho(desta, conversa.value.takeIf { aberta == sessao }.orEmpty(), s.fila, noComputador())
+        if (ficam != desta) aCaminho.value = outras + ficam
+    }
 
     /** Mensagem tocada em "Editar": (sessao, texto) que o campo da conversa pega e limpa. */
     val rascunho = MutableStateFlow<Pair<String, String>?>(null)
@@ -278,27 +352,56 @@ object Hub {
 
     fun ligar() {
         querLigado = true
-        if (ws != null || !pareado.value) return
-        val b = base ?: return
-        val url = b.replaceFirst("http", "ws") + "/ws"
-        val req = Request.Builder().url(url).header("Cookie", "painel=$token").build()
-        ws = cliente.newWebSocket(req, Ouvinte())
+        for (p in pcs.value) ligacoes.getOrPut(p.id) { Ligacao(p.id) }.ligar()
     }
 
     fun desligar() {
         querLigado = false
-        ws?.close(1000, null)
-        ws = null
+        for (l in ligacoes.values) l.fechar()
+        ligacoes.clear()
+        situacoes.value = situacoes.value.mapValues { it.value.copy(ligado = null) }
+        espelhar()
     }
 
-    private class Ouvinte : WebSocketListener() {
+    /** A ligacao viva com um computador. Tudo na thread principal, menos os avisos do OkHttp, que passam por ela. */
+    private class Ligacao(val id: String) : WebSocketListener() {
+        var ws: WebSocket? = null
+        var espera = 800L
+        var ref = 0
+        val pendentes = HashMap<Int, Retorno>()
+
+        fun ligar() {
+            if (ws != null) return
+            val p = pc(id) ?: return
+            ws = cliente.newWebSocket(Request.Builder().url(p.base.replaceFirst("http", "ws") + "/ws").header("Cookie", "painel=${p.chave}").build(), this)
+        }
+
+        fun fechar() {
+            val s = ws
+            ws = null // o que ainda chegar por ela e ignorado
+            s?.close(1000, null)
+        }
+
+        fun mandar(obj: JSONObject, resposta: Retorno? = null) {
+            val s = ws
+            if (s == null || situacoes.value[id]?.ligado != true) {
+                resposta?.invoke("Sem conexão com o computador.", null)
+                return
+            }
+            if (resposta != null) {
+                obj.put("ref", ++ref)
+                pendentes[ref] = resposta
+            }
+            s.send(obj.toString())
+        }
+
         override fun onOpen(webSocket: WebSocket, response: Response) {
             principal.post {
                 if (webSocket != ws) return@post
                 espera = 800
-                ligado.value = true
+                situar(id) { it.copy(ligado = true) }
                 mandar(JSONObject().put("t", "vis").put("visible", visivel))
-                aberta?.let { mandar(JSONObject().put("t", "open").put("instance", it)) }
+                if (id == ativo.value) aberta?.let { mandar(JSONObject().put("t", "open").put("instance", it)) }
             }
         }
 
@@ -308,65 +411,72 @@ object Hub {
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-            caiu(webSocket, null)
+            principal.post { caiu(webSocket, code == DESPAREADO) }
+        }
+
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            webSocket.close(1000, null)
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            caiu(webSocket, response?.code)
+            val recusou = response?.code == 401
+            principal.post { caiu(webSocket, recusou) }
         }
-    }
 
-    private fun caiu(socket: WebSocket, codigo: Int?) {
-        principal.post { caiuAqui(socket, codigo) }
-    }
-
-    private fun caiuAqui(socket: WebSocket, codigo: Int?) {
-        if (socket != ws) return
-        ws = null
-        ligado.value = false
-        for (f in pendentes.values) f("Sem conexão com o computador.", null)
-        pendentes.clear()
-        if (codigo == 401) {
-            pareado.value = false
-            prefs.edit().remove("token").apply()
-            return
-        }
-        if (querLigado) principal.postDelayed({ if (querLigado) ligar() }, espera)
-        espera = (espera * 1.7).toLong().coerceAtMost(10_000)
-    }
-
-    private fun receber(m: JSONObject) {
-        when (m.optString("t")) {
-            "state" -> {
-                val e = lerEstado(m)
-                estado.value = e
-                // a lista da nuvem fica guardada para quando o computador estiver fora de alcance
-                NuvemGuardada.guardar(appCtx, e)
-                aoMudarEstado?.invoke(e)
+        private fun caiu(socket: WebSocket, tirado: Boolean) {
+            if (socket != ws) return
+            ws = null
+            situar(id) { it.copy(ligado = false) }
+            val esperando = pendentes.values.toList()
+            pendentes.clear()
+            for (f in esperando) f("Sem conexão com o computador.", null)
+            if (tirado) {
+                val p = pc(id) ?: return
+                esquecerPc(p)
+                recado.value = "${p.nome} desconectou este celular. Para voltar, escaneie o código na janela do duckV dele."
+                return
             }
-            "history" -> if (m.optString("instance") == aberta) conversa.value = lerMsgs(m.optJSONArray("items"))
-            "msgs" -> if (m.optString("instance") == aberta) conversa.value = conversa.value + lerMsgs(m.optJSONArray("items"))
-            "screen" -> if (m.optString("instance") == aberta) tela.value = lerTela(m)
-            "ack", "err" -> pendentes.remove(m.optInt("ref"))?.invoke(if (m.optString("t") == "err") m.optString("msg") else null, m)
+            if (querLigado) principal.postDelayed({ if (querLigado && ligacoes[id] === this) ligar() }, espera)
+            // fora da tela, um computador que passa a noite desligado nao pode gastar a bateria tentando a cada 10 s
+            espera = (espera * 1.7).toLong().coerceAtMost(if (visivel) 10_000 else 120_000)
+        }
+
+        private fun receber(m: JSONObject) {
+            when (m.optString("t")) {
+                "state" -> {
+                    val e = lerEstado(m)
+                    situar(id) { it.copy(estado = e) }
+                    // a lista da nuvem fica guardada para quando o computador estiver fora de alcance
+                    if (id == ativo.value) NuvemGuardada.guardar(appCtx, id, e)
+                    m.optString("maquina").trim().take(40).takeIf { it.isNotEmpty() }?.let { nome ->
+                        if (pc(id)?.let { !it.renomeado && it.nome != nome } == true) guardarPcs(pcs.value.map { if (it.id == id) it.copy(nome = nome) else it })
+                    }
+                    pc(id)?.let { aoMudarEstado?.invoke(it, e) }
+                }
+                "ack", "err" -> pendentes.remove(m.optInt("ref"))?.invoke(if (m.optString("t") == "err") m.optString("msg") else null, m)
+                // conversa e tela de terminal so interessam as do computador que esta na tela
+                else -> if (id == ativo.value && m.optString("instance") == aberta) when (m.optString("t")) {
+                    "history" -> conversa.value = lerMsgs(m.optJSONArray("items"))
+                    "msgs" -> conversa.value += lerMsgs(m.optJSONArray("items"))
+                    "screen" -> tela.value = lerTela(m)
+                }
+            }
         }
     }
+
+    private const val DESPAREADO = 4001 // o computador tirou este celular da lista (server.mjs)
 
     fun mandar(obj: JSONObject, resposta: Retorno? = null) {
-        val s = ws
-        if (s == null || ligado.value != true) {
-            resposta?.invoke("Sem conexão com o computador.", null)
-            return
-        }
-        if (resposta != null) {
-            obj.put("ref", ++ref)
-            pendentes[ref] = resposta
-        }
-        s.send(obj.toString())
+        val l = ligacoes[ativo.value]
+        if (l == null) resposta?.invoke("Sem conexão com o computador.", null) else l.mandar(obj, resposta)
     }
 
     fun visibilidade(v: Boolean) {
         visivel = v
-        mandar(JSONObject().put("t", "vis").put("visible", v))
+        for (l in ligacoes.values) {
+            l.mandar(JSONObject().put("t", "vis").put("visible", v))
+            if (v) l.espera = 800
+        }
         if (v && pareado.value) ligar()
     }
 
@@ -397,26 +507,27 @@ object Hub {
         mandar(JSONObject().put("t", "comandos").put("instance", sessao)) { erro, m -> if (erro == null) r(lerComandos(m?.optJSONArray("itens"))) }
 
     /**
-     * Mensagem mandada por HTTP, sem depender da ligacao aberta: a resposta escrita na notificacao
-     * chega com o app fechado. Devolve o erro, ou null. Fora da thread principal.
+     * Pedido por HTTP a um computador escolhido, sem depender da ligacao aberta nem de qual esta na tela: e por aqui que
+     * os botoes das notificacoes respondem com o app fechado. Devolve o erro, ou null. Fora da thread principal.
      */
-    fun enviarDireto(sessao: String, texto: String): String? {
-        val b = base ?: return "Celular não pareado."
-        val corpo = JSONObject().put("instance", sessao).put("text", texto).toString().toRequestBody("application/json".toMediaType())
-        return try {
-            cliente.newCall(Request.Builder().url("$b/api/send").header("Cookie", "painel=$token").post(corpo).build()).execute().use { r ->
-                if (r.isSuccessful) null
-                else if (r.code == 404) "O duckV do computador está desatualizado. Atualize a pasta e abra de novo."
-                else runCatching { JSONObject(r.body!!.string()).optString("erro") }.getOrNull()?.ifBlank { null } ?: "Erro ${r.code}"
-            }
-        } catch (_: Exception) {
-            "Sem conexão com o computador."
+    fun postar(p: Pc, caminho: String, corpo: JSONObject): String? = try {
+        cliente.newCall(pedido(p, caminho).post(corpo.toString().toRequestBody("application/json".toMediaType())).build()).apply { timeout().timeout(20, TimeUnit.SECONDS) }.execute().use { r ->
+            if (r.isSuccessful) null
+            else if (r.code == 404) "O duckV do computador está desatualizado. Atualize a pasta e abra de novo."
+            else if (r.code == 401) "${p.nome} desconectou este celular."
+            else runCatching { JSONObject(r.body!!.string()).optString("erro") }.getOrNull()?.ifBlank { null } ?: "Erro ${r.code}"
         }
+    } catch (_: Exception) {
+        "Sem conexão com o computador."
     }
 
     /** Fila de uma sessao aberta pelo duckV: troca o texto de uma mensagem que espera, ou a tira. */
     fun filaEditar(sessao: String, id: String, texto: String, r: Retorno) =
         mandar(JSONObject().put("t", "filaEditar").put("instance", sessao).put("id", id).put("text", texto), r)
+
+    /** Passa a mensagem para a frente da fila e interrompe o que o agente faz, para ele ler agora. */
+    fun filaAgora(sessao: String, id: String, r: Retorno) =
+        mandar(JSONObject().put("t", "filaAgora").put("instance", sessao).put("id", id), r)
 
     fun filaTirar(sessao: String, id: String, r: Retorno) =
         mandar(JSONObject().put("t", "filaTirar").put("instance", sessao).put("id", id), r)

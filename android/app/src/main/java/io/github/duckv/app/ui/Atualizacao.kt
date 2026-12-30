@@ -32,6 +32,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,7 +58,7 @@ import java.util.Locale
 fun CartaoAtualizacao(v: VersaoApp, pato: String, aoVer: () -> Unit, aoDepois: () -> Unit) {
     val c = cores
     Row(
-        Modifier.widthIn(max = 600.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.cartao)
+        Modifier.widthIn(max = 600.dp).fillMaxWidth().clip(FormaCartao).background(c.cartao)
             .clickable(role = Role.Button, onClickLabel = "Ver a versão nova", onClick = aoVer)
             .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -70,7 +71,7 @@ fun CartaoAtualizacao(v: VersaoApp, pato: String, aoVer: () -> Unit, aoDepois: (
         }
         Text(
             "Depois", style = Texto.rotulo, color = c.apoio,
-            modifier = Modifier.clip(RoundedCornerShape(20.dp)).clickable(role = Role.Button, onClick = aoDepois).padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.clip(FormaCartao).clickable(role = Role.Button, onClick = aoDepois).padding(horizontal = 12.dp, vertical = 10.dp),
         )
     }
 }
@@ -93,6 +94,17 @@ fun FolhaAtualizacao(v: VersaoApp, pato: String, aoFechar: () -> Unit) {
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
         podeInstalar = Atualizacao.podeInstalar(ctx)
         onPauseOrDispose { }
+    }
+
+    // "Baixar e instalar" e um toque so: ao terminar (ou ao voltar da permissao), o instalador do Android abre sozinho.
+    var pediu by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(etapa, podeInstalar) {
+        val e = etapa
+        if (e is Etapa.Baixando) pediu = true
+        else if (e is Etapa.Pronta && podeInstalar && pediu) {
+            pediu = false
+            Atualizacao.instalar(ctx, e.arquivo)?.let(aviso)
+        }
     }
 
     ModalBottomSheet(aoFechar, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.fundo) {
@@ -124,7 +136,7 @@ fun FolhaAtualizacao(v: VersaoApp, pato: String, aoFechar: () -> Unit) {
                     listOf(
                         v.publicada.takeIf { it > 0 }?.let { "Publicada em " + SimpleDateFormat("d 'de' MMMM", Locale.forLanguageTag("pt-BR")).format(Date(it)) },
                         v.tamanho.takeIf { it > 0 }?.let { tamanhoLegivel(it) },
-                    ).filterNotNull().joinToString(" · "),
+                    ).filterNotNull().joinToString(", "),
                     style = Texto.pequeno, color = c.apoio,
                 )
             }
@@ -133,7 +145,7 @@ fun FolhaAtualizacao(v: VersaoApp, pato: String, aoFechar: () -> Unit) {
 
             if (v.notas.isNotBlank()) {
                 Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.cartao).padding(16.dp),
+                    Modifier.fillMaxWidth().clip(FormaCartao).background(c.cartao).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text("O que mudou", style = Texto.secao, color = c.texto)
@@ -159,7 +171,7 @@ private fun Pilula(versao: String, atual: Boolean) {
         versao,
         style = Texto.codigo.copy(textDecoration = if (atual) null else TextDecoration.LineThrough),
         color = if (atual) c.invTexto else c.apoio,
-        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (atual) c.invFundo else c.elevada).padding(horizontal = 10.dp, vertical = 4.dp),
+        modifier = Modifier.clip(FormaBotao).background(if (atual) c.invFundo else c.elevada).padding(horizontal = 10.dp, vertical = 4.dp),
     )
 }
 
@@ -170,7 +182,7 @@ private fun Acao(etapa: Etapa, v: VersaoApp, podeInstalar: Boolean, aviso: (Stri
     val largo = Modifier.fillMaxWidth()
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         when (etapa) {
-            Etapa.Parada -> Botao("Baixar e instalar · ${tamanhoLegivel(v.tamanho)}", { Atualizacao.baixar(ctx, v) }, largo, Icons.Rounded.Download, Peso.Principal, altura = 52.dp)
+            Etapa.Parada -> Botao("Baixar e instalar, ${tamanhoLegivel(v.tamanho)}", { Atualizacao.baixar(ctx, v) }, largo, Icons.Rounded.Download, Peso.Principal, altura = 52.dp)
             is Etapa.Baixando, Etapa.Conferindo -> {
                 val total = (etapa as? Etapa.Baixando)?.total?.takeIf { it > 0 } ?: v.tamanho
                 val feito = (etapa as? Etapa.Baixando)?.feito ?: total
@@ -181,7 +193,7 @@ private fun Acao(etapa: Etapa, v: VersaoApp, podeInstalar: Boolean, aviso: (Stri
                 Celulas(casas, cheias, Laranja, quenteDe = null, agora = if (cheias < casas) cheias else -1, altura = 6.dp)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        if (etapa == Etapa.Conferindo) "Conferindo o arquivo…" else "Baixando do computador · ${(f * 100).toInt()}%",
+                        if (etapa == Etapa.Conferindo) "Conferindo o arquivo…" else "Baixando do computador, ${(f * 100).toInt()}%",
                         style = Texto.rotulo, color = c.texto, modifier = Modifier.weight(1f),
                     )
                     Text("${tamanhoLegivel(feito)} de ${tamanhoLegivel(total)}", style = Texto.pequeno, color = c.apoio)

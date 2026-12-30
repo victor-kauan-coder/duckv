@@ -106,11 +106,6 @@ fun atividadeDe(s: Sessao): Pair<String, String> {
     return a.ifEmpty { "Trabalhando" } to ""
 }
 
-private fun andamento(t: Turno) = listOfNotNull(
-    t.acoes.takeIf { it > 0 }?.let { plural(it, "ação", "ações") },
-    t.tokens.takeIf { it >= 100 }?.let { "${compacto(it)} tokens" },
-)
-
 const val JANELA_5H = 5 * 3600_000L
 const val JANELA_SEMANA = 7 * 86_400_000L
 
@@ -170,8 +165,13 @@ fun EsperaDaResposta(s: Sessao, enviando: Boolean, aoTentarDeNovo: (() -> Unit)?
         s.status == "working" && s.atividade == "Recebendo sua mensagem" -> "Mensagem entregue" to ""
         s.status == "working" -> atividadeDe(s)
         trabalha -> "Enviando" to ""
-        turno?.fim != null && (turno.acoes > 0 || turno.tokens >= 100) -> (listOf("Trabalhou por ${duracao(turno.fim - turno.em)}") + andamento(turno)).joinToString(" · ") to ""
+        turno?.fim != null && (turno.acoes > 0 || turno.tokens >= 100) -> "Trabalhou por ${duracao(turno.fim - turno.em)}" to ""
         else -> return
+    }
+    // o cartao do pedido, logo abaixo, ja diz tudo; aqui fica so o aviso para o leitor de tela
+    if (s.precisa && (s.podeEnviar || s.perms.isNotEmpty())) {
+        Box(Modifier.size(1.dp).clearAndSetSemantics { contentDescription = "$titulo. $detalhe"; liveRegion = LiveRegionMode.Polite })
+        return
     }
     val erro = !s.precisa && s.status == "error"
     val fim = !s.precisa && !erro && !trabalha
@@ -188,9 +188,10 @@ fun EsperaDaResposta(s: Sessao, enviando: Boolean, aoTentarDeNovo: (() -> Unit)?
                 }
             }
             Column(Modifier.padding(start = 10.dp)) {
-                Text(titulo, style = if (fim) Texto.pequeno else Texto.rotulo, color = if (fim) c.apoio else if (erro) c.perigo else if (s.precisa) c.realce else c.texto)
-                val conta = if (passou >= 1000 && turno != null) (listOf(duracao(passou)) + andamento(turno)).joinToString(" · ") else ""
-                if (conta.isNotEmpty()) Text(conta, style = Texto.pequeno, color = c.apoio)
+                Row {
+                    Text(titulo, style = if (fim) Texto.pequeno else Texto.rotulo, color = if (fim) c.apoio else if (erro) c.perigo else if (s.precisa) c.realce else c.texto, modifier = Modifier.weight(1f, fill = false).alignByBaseline())
+                    if (passou >= 1000) Text(duracao(passou), style = Texto.pequeno, color = c.apoio, modifier = Modifier.padding(start = 8.dp).alignByBaseline())
+                }
                 val nota = detalhe.ifEmpty { if (passou > 40_000) "Esta está demorando mais. Pode fazer outra coisa enquanto isso." else "" }
                 if (nota.isNotEmpty()) Text(nota, style = Texto.apoio, color = c.apoio, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
@@ -198,11 +199,3 @@ fun EsperaDaResposta(s: Sessao, enviando: Boolean, aoTentarDeNovo: (() -> Unit)?
         if (erro && aoTentarDeNovo != null) Botao("Mandar de novo", aoTentarDeNovo, Modifier.padding(start = 10.dp), Icons.Rounded.Replay, altura = 44.dp)
     }
 }
-
-/** Uma linha com o que a sessao tem: conta, modelo, tarefas, linhas mudadas. */
-fun extrasDaSessao(s: Sessao): String = listOfNotNull(
-    nomeModelo(s.model).takeIf { it.isNotEmpty() },
-    pasta(s.cwd).takeIf { it.isNotEmpty() && it != s.titulo },
-    s.tarefas.takeIf { it.isNotEmpty() }?.let { ts -> "${ts.count { it.status == "completed" }} de ${ts.size} tarefas" },
-    if (s.linhasMais > 0 || s.linhasMenos > 0) "+${s.linhasMais} −${s.linhasMenos}" else null,
-).joinToString(" · ")

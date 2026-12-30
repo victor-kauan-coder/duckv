@@ -3,6 +3,7 @@ package io.github.duckv.app.ui
 import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -21,12 +22,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,30 +37,22 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Keyboard
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Mouse
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.StopCircle
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Window
 import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -66,6 +61,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -79,8 +75,10 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -97,10 +95,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -139,7 +133,7 @@ fun FaixaTela(e: Estado, aoVer: (() -> Unit)?, modifier: Modifier = Modifier) {
     val resta = uso.ate - relogio(e)
     val mandar = { t: String, ok: String? -> Hub.mandar(pedido(t)) { er, _ -> (er ?: ok)?.let(aviso) } }
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.invFundo).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
+        modifier.fillMaxWidth().clip(FormaCartao).background(c.invFundo).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
     ) {
         Row(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.Top) {
             Icon(Icons.Rounded.Mouse, null, tint = c.invTexto, modifier = Modifier.padding(top = 2.dp).size(20.dp))
@@ -255,7 +249,7 @@ fun TelaNoChat(e: Estado, sessao: String, podeEnviar: Boolean, aoExpandir: () ->
     var fotografando by remember { mutableStateOf(false) }
     val vivo = lembrarTelaViva(pode, 0) { palco.width * zoom.coerceAtMost(2f) }
     val alto = (LocalConfiguration.current.screenHeightDp * 0.3f).dp
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.cartao).padding(8.dp)) {
+    Column(modifier.fillMaxWidth().clip(FormaCartao).background(c.cartao).padding(8.dp)) {
         if (pode) Box(Modifier.fillMaxWidth().heightIn(max = alto), contentAlignment = Alignment.Center) {
             Palco(
                 vivo.imagem, vivo.recado, zoom, desloca, false, Modifier,
@@ -290,6 +284,7 @@ fun TelaNoChat(e: Estado, sessao: String, podeEnviar: Boolean, aoExpandir: () ->
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TelaComputador(e: Estado?, aoVoltar: () -> Unit, aoMandar: (String) -> Unit) {
     val c = cores
@@ -306,9 +301,49 @@ fun TelaComputador(e: Estado?, aoVoltar: () -> Unit, aoMandar: (String) -> Unit)
     var gaveta by rememberSaveable { mutableStateOf<String?>(null) }
     var arrastar by rememberSaveable { mutableStateOf(false) }
     var foto by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var mouse by remember { mutableStateOf(Offset(0.5f, 0.5f)) } // 0..1 na tela do computador
+    var cliques by remember { mutableIntStateOf(0) }
+    var andando by remember { mutableStateOf(false) } // o ponteiro desenhado aqui, ate a imagem do computador alcancar
+    var enviadoEm by remember { mutableLongStateOf(0L) }
+    var arrastoDe by remember { mutableStateOf<Offset?>(null) }
 
     val vivo = lembrarTelaViva(pode, mon) { palco.width * zoom.coerceAtMost(2f) }
     val agir = { a: JSONObject -> Hub.mandar(pedido("telaAcao").put("a", a.put("mon", mon))) { er, _ -> er?.let(aviso) } }
+
+    // ---- o mouse
+    val noPonto = { acao: String, p: Offset -> JSONObject().put("acao", acao).put("x", p.x.toDouble()).put("y", p.y.toDouble()) }
+    val encaixar = { z: Float, d: Offset -> Offset(d.x.coerceIn(palco.width * (1 - z), 0f), d.y.coerceIn(palco.height * (1 - z), 0f)) }
+    val aproximar = { z: Float -> zoom = z; desloca = encaixar(z, Offset(palco.width * (0.5f - mouse.x * z), palco.height * (0.5f - mouse.y * z))) }
+    val moverMouse = { passo: Offset ->
+        if (palco.width > 0) {
+            mouse = Offset((mouse.x + passo.x * 1.5f / (palco.width * zoom)).coerceIn(0f, 1f), (mouse.y + passo.y * 1.5f / (palco.height * zoom)).coerceIn(0f, 1f))
+            andando = true
+            // ampliada, a imagem acompanha o ponteiro
+            if (zoom > 1f) {
+                val x = desloca.x + mouse.x * palco.width * zoom
+                val y = desloca.y + mouse.y * palco.height * zoom
+                val bx = palco.width * 0.15f
+                val by = palco.height * 0.15f
+                desloca = encaixar(zoom, desloca + Offset(x.coerceIn(bx, palco.width - bx) - x, y.coerceIn(by, palco.height - by) - y))
+            }
+            val agora = SystemClock.uptimeMillis()
+            if (arrastoDe == null && agora - enviadoEm > 50) {
+                enviadoEm = agora
+                agir(noPonto("mover", mouse))
+            }
+        }
+    }
+    LaunchedEffect(mouse, andando) { if (andando) { delay(1200); andando = false } }
+
+    // Digitando, a imagem aproxima de onde foi o ultimo clique e volta ao fechar o teclado do celular.
+    val digitando = gaveta == "teclado" && mexe && WindowInsets.isImeVisible
+    LaunchedEffect(digitando) {
+        if (digitando && zoom == 1f && cliques > 0) {
+            delay(300) // o palco muda de tamanho quando o teclado sobe
+            aproximar(2f)
+        } else if (!digitando && zoom == 2f) aproximar(1f)
+    }
+    BackHandler(gaveta != null) { gaveta = null }
 
     val abrir = { qual: String -> gaveta = if (gaveta == qual) null else qual }
     val tirarFoto = {
@@ -327,11 +362,18 @@ fun TelaComputador(e: Estado?, aoVoltar: () -> Unit, aoMandar: (String) -> Unit)
                 vivo.imagem, vivo.recado, zoom, desloca, arrastar, Modifier,
                 aoMedir = { palco = it },
                 aoMover = { z, d -> zoom = z; desloca = d },
-                aoAgir = { a -> if (mexe) agir(a) else if (a.optString("acao") == "clicar") aviso(SO_VER) },
+                aoAgir = { a ->
+                    if (mexe) {
+                        agir(a)
+                        if (a.optString("acao") == "clicar") { mouse = Offset(a.optDouble("x").toFloat(), a.optDouble("y").toFloat()); cliques++ }
+                        if (a.optString("acao") == "arrastar") arrastar = false
+                    } else if (a.optString("acao") == "clicar") aviso(SO_VER)
+                },
+                ponteiro = mouse.takeIf { andando },
             )
             if (zoom > 1f) IconButton(
                 { zoom = 1f; desloca = Offset.Zero },
-                Modifier.align(Alignment.BottomEnd).padding(8.dp).size(48.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xE6262624)),
+                Modifier.align(Alignment.BottomEnd).padding(8.dp).size(48.dp).clip(FormaBotao).background(Color(0xE6262624)),
             ) { Icon(Icons.Rounded.ZoomOutMap, "Ver a tela inteira", tint = Color(0xFFF5F4EF)) }
         }
     }
@@ -342,14 +384,19 @@ fun TelaComputador(e: Estado?, aoVoltar: () -> Unit, aoMandar: (String) -> Unit)
             arrastar = !arrastar
             if (arrastar) aviso("Deslize o dedo para arrastar no computador")
         }
-        Ferramenta(Icons.Rounded.PhotoCamera, "Enviar foto", gaveta == "foto") {
+        Ferramenta(Icons.Rounded.PhotoCamera, "Foto", gaveta == "foto") {
             if (gaveta == "foto") { gaveta = null } else { tirarFoto() }
         }
-        if (mexe) Bloquear { agir(JSONObject().put("acao", "bloquear")) }
+        if (mexe) Ferramenta(Icons.Rounded.MoreHoriz, "Mais", gaveta == "mais") { abrir("mais") }
     }
     val painel: @Composable () -> Unit = {
         when (gaveta) {
-            "teclado" -> if (mexe) Teclado(agir)
+            "teclado" -> if (mexe) Teclado(cliques, agir)
+            "mais" -> Column {
+                BotaoConfirma("Bloquear o computador", Icons.Rounded.Lock, { agir(JSONObject().put("acao", "bloquear")) }, Modifier.fillMaxWidth())
+                Text("Para voltar, só com a senha, no próprio computador.", style = Texto.pequeno, color = c.apoio, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
+                Feito(pc?.registro.orEmpty())
+            }
             "janelas" -> Janelas(mon, mexe, { mon = it; zoom = 1f; desloca = Offset.Zero }) { agir(JSONObject().put("acao", "focar").put("janela", it)); gaveta = null }
             "foto" -> foto?.let { f -> if (e != null) EscolherSessao(e, f.second) { id -> Hub.fotosDaTela[id] = f; gaveta = null; aoMandar(id) } }
         }
@@ -369,15 +416,34 @@ fun TelaComputador(e: Estado?, aoVoltar: () -> Unit, aoMandar: (String) -> Unit)
         return
     }
     Column(Modifier.fillMaxSize().background(c.fundo).imePadding()) {
-        Topo("Computador", if (mexe) "Ver e controlar" else if (pode) "Só ver" else null, aoVoltar)
+        if (digitando) Box(Modifier.fillMaxWidth().statusBarsPadding()) // digitando, a altura e da imagem e das teclas
+        else Topo("Computador", if (mexe) "Ver e controlar" else if (pode) "Só ver" else null, aoVoltar)
         if (e != null && pc?.uso != null) FaixaTela(e, null, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp))
         if (!pode) {
             SemTela(if (e == null) "Esperando o computador." else if (pc?.ok != true) pc?.motivo ?: "Este computador ainda não mostra a tela. Atualize o duckV nele." else null)
             return@Column
         }
-        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) { vista(Modifier) }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) { ferramentas() }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding()) {
+        Box(Modifier.padding(horizontal = 12.dp).then(if (digitando) Modifier.weight(1f) else Modifier).fillMaxWidth(), contentAlignment = Alignment.Center) { vista(Modifier) }
+        if (!digitando) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) { ferramentas() }
+        if (gaveta == null && mexe) Mousepad(
+            arrastar, Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp).navigationBarsPadding(),
+            aoMover = moverMouse,
+            aoSoltar = { agir(noPonto("mover", mouse)) },
+            aoClicar = { direito -> agir(noPonto("clicar", mouse).apply { if (direito) put("botao", "direito") }); cliques++ },
+            aoRolar = { n -> agir(noPonto("rolar", mouse).put("direcao", if (n > 0) "cima" else "baixo").put("passos", abs(n))) },
+            aoArrastar = { comecou ->
+                val de = arrastoDe
+                if (comecou) arrastoDe = mouse
+                else if (de != null) {
+                    agir(noPonto("arrastar", de).put("x2", mouse.x.toDouble()).put("y2", mouse.y.toDouble()))
+                    arrastoDe = null
+                    arrastar = false
+                }
+            },
+        ) else Column(
+            (if (digitando) Modifier else Modifier.weight(1f)).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = if (digitando) 8.dp else 0.dp)
+                .then(if (digitando) Modifier else Modifier.navigationBarsPadding()),
+        ) {
             painel()
             if (gaveta == null) Feito(pc?.registro.orEmpty())
         }
@@ -392,7 +458,7 @@ private fun SemTela(motivo: String?) {
         Icon(Icons.Rounded.DesktopWindows, null, tint = c.apoio, modifier = Modifier.size(40.dp))
         Text(if (motivo == null) "A tela está fechada para o celular" else "Sem a tela do computador", style = Texto.tela, color = c.texto, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 16.dp))
         Text(
-            motivo ?: "Para abrir, vá ao duckV no computador, em Computador, e escolha \"Só ver\" ou \"Ver e controlar\" em Tela no celular. Só o próprio computador pode mudar isso.",
+            motivo ?: "Para abrir, vá ao duckV no computador, em Computador, e escolha \"Só ver\" ou \"Ver e controlar\" na linha deste celular. Só o próprio computador pode mudar isso.",
             style = Texto.apoio, color = c.apoio, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp),
         )
     }
@@ -405,7 +471,7 @@ private fun SemTela(motivo: String?) {
 @Composable
 private fun Palco(
     imagem: ImageBitmap?, recado: String?, zoom: Float, desloca: Offset, arrastar: Boolean, modifier: Modifier,
-    aoMedir: (IntSize) -> Unit, aoMover: (Float, Offset) -> Unit, aoAgir: (JSONObject) -> Unit,
+    aoMedir: (IntSize) -> Unit, aoMover: (Float, Offset) -> Unit, aoAgir: (JSONObject) -> Unit, ponteiro: Offset? = null,
 ) {
     val c = cores
     val tato = LocalHapticFeedback.current
@@ -420,7 +486,7 @@ private fun Palco(
     val agir by androidx.compose.runtime.rememberUpdatedState(aoAgir)
     val proporcao = imagem?.let { it.width.toFloat() / it.height.coerceAtLeast(1) } ?: (16f / 9f)
     Box(
-        modifier.aspectRatio(proporcao).clip(RoundedCornerShape(12.dp)).background(Color(0xFF141413)).border(1.dp, c.linha, RoundedCornerShape(12.dp))
+        modifier.aspectRatio(proporcao).clip(FormaBotao).background(Color(0xFF141413)).border(1.dp, c.linha, FormaBotao)
             .clipToBounds().onSizeChanged(aoMedir)
             .semantics { contentDescription = "Tela do computador ao vivo" }
             .pointerInput(Unit) {
@@ -498,11 +564,19 @@ private fun Palco(
             Canvas(Modifier.fillMaxSize()) {
                 val t = onda.value
                 if (t < 1f) drawCircle(Color(0xFFD97757).copy(alpha = 0.9f * (1 - t)), (8 + 14 * t).dp.toPx() / zoom, Offset(marca.x * size.width, marca.y * size.height))
+                if (ponteiro != null) {
+                    val u = 1.dp.toPx() / zoom
+                    val x = ponteiro.x * size.width
+                    val y = ponteiro.y * size.height
+                    val seta = Path().apply { moveTo(x, y); lineTo(x, y + 18 * u); lineTo(x + 5 * u, y + 14 * u); lineTo(x + 13 * u, y + 13 * u); close() }
+                    drawPath(seta, Laranja)
+                    drawPath(seta, Color(0xFF10272A), style = Stroke(1.5f * u))
+                }
             }
         }
         if (recado != null) Text(
             recado, style = Texto.apoio, color = Color(0xFFF5F4EF), textAlign = TextAlign.Center,
-            modifier = Modifier.padding(24.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xE6262624)).padding(horizontal = 16.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            modifier = Modifier.padding(24.dp).clip(FormaBotao).background(Color(0xE6262624)).padding(horizontal = 16.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
         )
     }
 }
@@ -511,72 +585,12 @@ private fun Palco(
 private fun Ferramenta(icone: ImageVector, rotulo: String, ligada: Boolean, alerta: Boolean = false, aoTocar: () -> Unit) {
     val c = cores
     Column(
-        Modifier.width(64.dp).clip(RoundedCornerShape(12.dp)).background(if (alerta) c.erroCont else if (ligada) c.marcado else Color.Transparent)
+        Modifier.width(64.dp).clip(FormaBotao).background(if (alerta) c.erroCont else if (ligada) c.marcado else Color.Transparent)
             .clickable(role = Role.Button, onClick = aoTocar).semantics { selected = ligada }.heightIn(min = 60.dp).padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
         Icon(icone, null, tint = if (alerta) c.noErroCont else c.texto, modifier = Modifier.size(22.dp))
         Text(rotulo, style = Texto.pequeno.copy(letterSpacing = 0.sp), color = if (alerta) c.noErroCont else c.apoio, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible, modifier = Modifier.padding(top = 4.dp))
-    }
-}
-
-/** Bloquear o Windows pede dois toques: para voltar, so com a senha, no computador. */
-@Composable
-private fun Bloquear(aoConfirmar: () -> Unit) {
-    var armado by remember { mutableStateOf(false) }
-    LaunchedEffect(armado) {
-        if (armado) {
-            delay(4000)
-            armado = false
-        }
-    }
-    Ferramenta(Icons.Rounded.Lock, if (armado) "Confirmar" else "Bloquear", false, alerta = armado) {
-        if (armado) aoConfirmar()
-        armado = !armado
-    }
-}
-
-// ------------------------------------------------------------ teclado
-
-private val TECLAS = listOf(
-    "Enter" to "enter", "Apagar" to "backspace", "Esc" to "esc", "Tab" to "tab", "Cima" to "up", "Baixo" to "down", "Esquerda" to "left", "Direita" to "right",
-    "Copiar" to "ctrl+c", "Colar" to "ctrl+v", "Desfazer" to "ctrl+z", "Salvar" to "ctrl+s", "Alt + Tab" to "alt+tab", "Windows" to "win", "Área de trabalho" to "win+d",
-)
-private val SETAS = mapOf(
-    "up" to ("Seta para cima" to Icons.Rounded.KeyboardArrowUp), "down" to ("Seta para baixo" to Icons.Rounded.KeyboardArrowDown),
-    "left" to ("Seta para a esquerda" to Icons.AutoMirrored.Rounded.KeyboardArrowLeft), "right" to ("Seta para a direita" to Icons.AutoMirrored.Rounded.KeyboardArrowRight),
-)
-
-/** O texto so sai quando voce manda, e pode ficar escondido (senhas). Nada do que se digita aqui e guardado. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun Teclado(agir: (JSONObject) -> Unit) {
-    val c = cores
-    var texto by remember { mutableStateOf("") }
-    var escondido by rememberSaveable { mutableStateOf(false) }
-    val enviar = {
-        agir(if (texto.isEmpty()) JSONObject().put("acao", "tecla").put("tecla", "enter") else JSONObject().put("acao", "digitar").put("texto", texto))
-        texto = ""
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedTextField(
-            texto, { texto = it.take(4000) }, Modifier.fillMaxWidth(), singleLine = true,
-            label = { Text("Texto para digitar no computador") }, colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto), shape = RoundedCornerShape(12.dp),
-            visualTransformation = if (escondido) PasswordVisualTransformation() else VisualTransformation.None,
-            // como campo de senha, o teclado do celular nao aprende nem sugere o que foi escrito
-            keyboardOptions = KeyboardOptions(keyboardType = if (escondido) KeyboardType.Password else KeyboardType.Text, imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { enviar() }),
-            trailingIcon = {
-                IconButton({ escondido = !escondido }) { Icon(if (escondido) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (escondido) "Mostrar o texto" else "Esconder o texto", tint = c.apoio) }
-            },
-        )
-        Botao(if (texto.isEmpty()) "Apertar Enter" else "Digitar", enviar, Modifier.fillMaxWidth(), peso = Peso.Principal, altura = 48.dp)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((rotulo, tecla) in TECLAS) {
-                val seta = SETAS[tecla]
-                Botao(if (seta == null) rotulo else null, { agir(JSONObject().put("acao", "tecla").put("tecla", tecla)) }, icone = seta?.second, altura = 44.dp, descricao = seta?.first)
-            }
-        }
     }
 }
 
@@ -609,7 +623,7 @@ private fun Janelas(mon: Int, mexe: Boolean, aoMonitor: (Int) -> Unit, aoFocar: 
         erro != null -> Text(erro.orEmpty(), style = Texto.apoio, color = c.perigo)
         js == null -> Text("Buscando as janelas abertas", style = Texto.apoio, color = c.apoio)
         js.isEmpty() -> Text("Nenhuma janela aberta.", style = Texto.apoio, color = c.apoio)
-        else -> Column(Modifier.clip(RoundedCornerShape(16.dp)).background(c.cartao)) {
+        else -> Column(Modifier.clip(FormaCartao).background(c.cartao)) {
             js.forEachIndexed { i, j ->
                 if (i > 0) Divisoria(Modifier.padding(start = 16.dp))
                 LinhaDaTela(j.titulo, j.programa + when (j.estado) { "frente" -> ", na frente"; "minimizada" -> ", minimizada"; else -> "" }, mexe) { aoFocar(j.id) }
@@ -634,12 +648,12 @@ private fun EscolherSessao(e: Estado, url: String, aoEscolher: (String) -> Unit)
     val bmp by produceState<ImageBitmap?>(null, url) { value = withContext(Dispatchers.IO) { Hub.imagemDoDuckv(url)?.asImageBitmap() } }
     val vivas = e.sessoes.filter { it.viva && it.hospedada }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        bmp?.let { Image(it, "Foto da tela que vai ser enviada", Modifier.fillMaxWidth().heightIn(max = 220.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Fit) }
+        bmp?.let { Image(it, "Foto da tela que vai ser enviada", Modifier.fillMaxWidth().heightIn(max = 220.dp).clip(FormaBotao), contentScale = ContentScale.Fit) }
         Text(
             if (vivas.isEmpty()) "Nenhuma sessão aberta para receber a foto. Abra uma e tente de novo." else "Escolha a sessão. A foto entra na mensagem e só vai quando você enviar.",
             style = Texto.apoio, color = c.apoio,
         )
-        if (vivas.isNotEmpty()) Column(Modifier.clip(RoundedCornerShape(16.dp)).background(c.cartao)) {
+        if (vivas.isNotEmpty()) Column(Modifier.clip(FormaCartao).background(c.cartao)) {
             vivas.forEachIndexed { i, s ->
                 if (i > 0) Divisoria(Modifier.padding(start = 16.dp))
                 LinhaDaTela(s.titulo, e.conta(s.conta).nome, true) { aoEscolher(s.id) }

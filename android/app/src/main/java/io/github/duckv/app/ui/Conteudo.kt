@@ -77,7 +77,7 @@ fun TabelaMarkdown(t: Trecho.Tabela, cor: Color) {
         val maior = (listOf(t.cabecalho[n]) + t.linhas.map { it[n] }).maxOf { it.length }
         (maior * 8 + 24).coerceIn(72, 260).dp
     }
-    val forma = RoundedCornerShape(12.dp)
+    val forma = FormaBotao
     Box(Modifier.clip(forma).border(1.dp, c.linha, forma).horizontalScroll(rememberScrollState())) {
         Column {
             Row(Modifier.background(cor.copy(alpha = if (c.escuro) 0.22f else 0.14f))) {

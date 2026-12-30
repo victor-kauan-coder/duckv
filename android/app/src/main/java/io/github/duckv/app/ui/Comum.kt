@@ -45,7 +45,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -90,6 +89,9 @@ fun plural(n: Int, um: String, varios: String) = "$n ${if (n == 1) um else vario
 // Aviso curto no rodape da tela (snackbar).
 val LocalAviso = staticCompositionLocalOf<(String) -> Unit> { {} }
 
+/** Aviso com o botao Desfazer: o que aconteceu e o que fazer se voce tocar nele. */
+val LocalDesfazer = staticCompositionLocalOf<(String, () -> Unit) -> Unit> { { _, _ -> } }
+
 // ------------------------------------------------------------ medidores
 
 /**
@@ -103,7 +105,6 @@ fun Celulas(total: Int, cheias: Int, cor: Color, modifier: Modifier = Modifier, 
     Canvas(modifier.fillMaxWidth().height(alto)) {
         if (total <= 0) return@Canvas
         val h = size.height
-        val raio = CornerRadius(h / 2, h / 2)
         val trilho = cor.copy(alpha = if (c.escuro) 0.28f else 0.22f)
         if (quenteDe == null) {
             // casas: uma por tarefa
@@ -115,7 +116,7 @@ fun Celulas(total: Int, cheias: Int, cor: Color, modifier: Modifier = Modifier, 
                     i == agora -> cor.copy(alpha = 0.55f)
                     else -> trilho
                 }
-                drawRoundRect(corCasa, Offset(i * (w + gap), 0f), Size(w, h), raio)
+                drawRoundRect(corCasa, Offset(i * (w + gap), 0f), Size(w, h), androidx.compose.ui.geometry.CornerRadius(h / 2))
             }
             return@Canvas
         }
@@ -123,12 +124,12 @@ fun Celulas(total: Int, cheias: Int, cor: Color, modifier: Modifier = Modifier, 
         val cheio = if (f >= 1f) c.perigo else cor
         val gap = 4.dp.toPx()
         val wCheio = size.width * f
-        if (f > 0f) drawRoundRect(cheio, Offset.Zero, Size(wCheio.coerceAtLeast(h), h), raio)
+        if (f > 0f) drawRoundRect(cheio, Offset.Zero, Size(wCheio.coerceAtLeast(h), h), androidx.compose.ui.geometry.CornerRadius(h / 2))
         if (f < 1f) {
             val ini = if (f > 0f) wCheio + gap else 0f
-            drawRoundRect(trilho, Offset(ini, 0f), Size((size.width - ini).coerceAtLeast(0f), h), raio)
+            drawRoundRect(trilho, Offset(ini, 0f), Size((size.width - ini).coerceAtLeast(0f), h), androidx.compose.ui.geometry.CornerRadius(h / 2))
             // ponto de parada no fim do trilho
-            drawCircle(cheio, h / 2, Offset(size.width - h / 2, h / 2))
+            drawRoundRect(cheio, Offset(size.width - h, 0f), Size(h, h), androidx.compose.ui.geometry.CornerRadius(h / 2))
         }
     }
 }
@@ -139,7 +140,7 @@ enum class Peso { Principal, Comum, Quieto, Perigo, Invertido }
 
 /**
  * Botoes do Material 3. Principal: cheio laranja. Comum: tonal. Quieto: contornado.
- * Perigo: contornado em vermelho. Invertido: contornado sobre um cartao colorido.
+ * Perigo: contornado em vermelho. Invertido: tonal sobre o cartao de pedido.
  * [vertical] desenha um bloco de acao (icone em cima do rotulo) num cartao tonal.
  */
 @Composable
@@ -168,7 +169,7 @@ fun Botao(
         }
         Surface(
             aoTocar, modifier.heightIn(min = 88.dp).semantics { if (descricao != null) contentDescription = descricao },
-            enabled = habilitado, shape = RoundedCornerShape(16.dp), color = fundo, contentColor = frente,
+            enabled = habilitado, shape = FormaCartao, color = fundo, contentColor = frente,
         ) {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 if (icone != null) Icon(icone, null, Modifier.size(24.dp))
@@ -188,26 +189,26 @@ fun Botao(
         if (texto != null) Text(texto, style = Texto.rotulo, textAlign = TextAlign.Center, maxLines = linhas, overflow = TextOverflow.Ellipsis)
     }
     when (peso) {
-        Peso.Principal -> Button(aoTocar, m, habilitado, contentPadding = pad, content = conteudo)
+        Peso.Principal -> Button(aoTocar, m, habilitado, shape = CircleShape, contentPadding = pad, content = conteudo)
         Peso.Comum -> FilledTonalButton(
-            aoTocar, m, habilitado, contentPadding = pad,
+            aoTocar, m, habilitado, shape = CircleShape, contentPadding = pad,
             colors = ButtonDefaults.filledTonalButtonColors(containerColor = c.cartaoAlto, contentColor = c.texto),
             content = conteudo,
         )
         Peso.Quieto -> OutlinedButton(
-            aoTocar, m, habilitado, contentPadding = pad,
+            aoTocar, m, habilitado, shape = CircleShape, contentPadding = pad,
             colors = ButtonDefaults.outlinedButtonColors(contentColor = c.texto),
             border = BorderStroke(1.dp, if (habilitado) c.vazio else c.linha), content = conteudo,
         )
         Peso.Perigo -> OutlinedButton(
-            aoTocar, m, habilitado, contentPadding = pad,
+            aoTocar, m, habilitado, shape = CircleShape, contentPadding = pad,
             colors = ButtonDefaults.outlinedButtonColors(contentColor = c.perigo),
             border = BorderStroke(1.dp, if (habilitado) c.perigo else c.linha), content = conteudo,
         )
-        Peso.Invertido -> OutlinedButton(
-            aoTocar, m, habilitado, contentPadding = pad,
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = c.invTexto),
-            border = BorderStroke(1.dp, c.invTexto.copy(alpha = 0.45f)), content = conteudo,
+        Peso.Invertido -> FilledTonalButton(
+            aoTocar, m, habilitado, shape = CircleShape, contentPadding = pad,
+            colors = ButtonDefaults.filledTonalButtonColors(containerColor = c.invLinha, contentColor = c.invTexto, disabledContainerColor = c.invLinha.copy(alpha = 0.5f), disabledContentColor = c.invApoio),
+            content = conteudo,
         )
     }
 }
@@ -245,7 +246,7 @@ fun Escolha(texto: String, marcado: Boolean, aoTocar: () -> Unit, modifier: Modi
             marcado -> { { Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) } }
             else -> null
         },
-        shape = RoundedCornerShape(8.dp),
+        shape = CircleShape,
         colors = FilterChipDefaults.filterChipColors(
             selectedContainerColor = c.invFundo, selectedLabelColor = c.invTexto, selectedLeadingIconColor = c.invTexto,
             labelColor = c.texto, containerColor = Color.Transparent,
@@ -264,7 +265,7 @@ fun TituloSecao(texto: String, modifier: Modifier = Modifier) {
 @Composable
 fun Cartao(modifier: Modifier = Modifier, conteudo: @Composable () -> Unit) {
     Card(
-        modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+        modifier.fillMaxWidth(), shape = FormaCartao,
         colors = CardDefaults.cardColors(containerColor = cores.cartao, contentColor = cores.texto),
     ) { conteudo() }
 }
@@ -279,7 +280,7 @@ fun Marca(cor: Color, modifier: Modifier = Modifier, tamanho: Dp = 10.dp) {
 fun Chave(texto: String, marcado: Boolean, ajuda: String? = null, aoMudar: (Boolean) -> Unit) {
     val c = cores
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Switch) { aoMudar(!marcado) }.heightIn(min = 48.dp).padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().clip(FormaBotao).clickable(role = Role.Switch) { aoMudar(!marcado) }.heightIn(min = 48.dp).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {

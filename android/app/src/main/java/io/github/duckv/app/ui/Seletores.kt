@@ -70,7 +70,7 @@ data class Opcao(val id: String, val nome: String, val sobre: String? = null)
 @Composable
 fun ListaEscolha(opcoes: List<Opcao>, marcado: String?, aoEscolher: (String) -> Unit, modifier: Modifier = Modifier, cor: Color = Laranja) {
     val c = cores
-    val forma = RoundedCornerShape(16.dp)
+    val forma = FormaCartao
     Column(modifier.fillMaxWidth().clip(forma).background(c.cartao).selectableGroup()) {
         opcoes.forEachIndexed { i, o ->
             val sim = o.id == marcado

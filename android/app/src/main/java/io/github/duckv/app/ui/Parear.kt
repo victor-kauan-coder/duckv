@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.OutlinedTextField
@@ -27,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
@@ -46,7 +48,7 @@ import io.github.duckv.app.Hub
 import io.github.duckv.app.Vigia
 
 @Composable
-fun TelaParear(pato: String) {
+fun TelaParear(pato: String, aoVoltar: (() -> Unit)? = null) {
     val c = cores
     val ctx = LocalContext.current
     var link by rememberSaveable { mutableStateOf("") }
@@ -65,7 +67,10 @@ fun TelaParear(pato: String) {
             ocupado = false
             sas = null
             erro = er
-            if (er == null) Vigia.ajustar(ctx)
+            if (er == null) {
+                Vigia.ajustar(ctx)
+                aoVoltar?.invoke()
+            }
         }
     }
     val leitor = androidx.activity.compose.rememberLauncherForActivityResult(ScanContract()) { r ->
@@ -73,26 +78,34 @@ fun TelaParear(pato: String) {
     }
 
     Column(
-        Modifier.fillMaxSize().background(c.fundo).statusBarsPadding().navigationBarsPadding().imePadding()
-            .verticalScroll(rolagem).padding(24.dp),
+        Modifier.fillMaxSize().background(c.fundo).navigationBarsPadding().imePadding().verticalScroll(rolagem),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Pato(if (ocupado) "trabalha" else "dorme", if (pato == "nenhum") "parado" else pato, Laranja, Modifier.widthIn(max = 420.dp).fillMaxWidth().height(150.dp).padding(top = 24.dp))
-        Logo(tamanho = 40)
+        // a lagoa ainda vazia de contas; conectando, o pato nada
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth()) {
+            val ceu = paisagem(System.currentTimeMillis(), c.escuro)
+            BarraDeStatus(escura = ceu.texto.luminance() < 0.5f, depois = !c.escuro)
+            Lagoa(ceu, listOf(Comporta(12.0, if (ocupado) "trabalha" else "parado", null)), if (pato == "nenhum") "parado" else pato, Modifier.height(285.dp))
+            if (aoVoltar == null) Logo(Modifier.statusBarsPadding().padding(start = 24.dp, top = 20.dp), 44, ceu.texto)
+            else androidx.compose.material3.IconButton(aoVoltar, Modifier.statusBarsPadding().padding(start = 4.dp, top = 4.dp).size(52.dp)) {
+                androidx.compose.material3.Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar", tint = ceu.texto)
+            }
+        }
         Text(
-            "Acompanhe e comande seus agentes de código, como Claude Code, Codex e Gemini, direto do celular.",
-            style = Texto.corpo, color = c.apoio, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 420.dp),
+            if (aoVoltar == null) "Acompanhe e comande seus agentes de código, como Claude Code, Codex e Gemini, direto do celular."
+            else "Mais um computador neste celular. Os que já estão aqui continuam ligados.",
+            style = Texto.corpo, color = c.apoio, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 468.dp).padding(horizontal = 24.dp),
         )
-        Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.widthIn(max = 468.dp).fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // o computador e o celular, ligados: o que o pareamento faz, num desenho
             androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                 PixelArte(NOTEBOOK, Modifier.size(width = 84.dp, height = 60.dp), mapOf('#' to c.texto, 'o' to Laranja, 'b' to c.apoio))
                 PixelArte(listOf("o.o.o.o.o"), Modifier.size(width = 54.dp, height = 8.dp).padding(horizontal = 6.dp), mapOf('o' to Laranja))
                 PixelArte(CELULAR, Modifier.size(width = 40.dp, height = 46.dp), mapOf('#' to c.texto, 'o' to Laranja))
             }
-            Text("Para começar", style = Texto.rotulo.copy(fontWeight = FontWeight.SemiBold), color = c.texto)
-            Text("No computador, abra o duckV. Na janela aparece um código QR: escaneie aqui.", style = Texto.apoio, color = c.apoio)
+            Text(if (aoVoltar == null) "Para começar" else "No outro computador", style = Texto.rotulo.copy(fontWeight = FontWeight.SemiBold), color = c.texto)
+            Text("Abra o duckV no computador. Na janela, em Celulares, aparece um código QR: escaneie aqui.", style = Texto.apoio, color = c.apoio)
             Botao(
                 "Escanear código", {
                     leitor.launch(
@@ -106,7 +119,7 @@ fun TelaParear(pato: String) {
             OutlinedTextField(
                 link, { link = it.trim() }, Modifier.fillMaxWidth(), singleLine = true,
                 placeholder = { Text("https://seu-pc.rede.ts.net/parear?k=…", color = c.apoio) },
-                textStyle = Texto.codigo.copy(color = c.texto), shape = RoundedCornerShape(10.dp), colors = campoCores(),
+                textStyle = Texto.codigo.copy(color = c.texto), shape = FormaBotao, colors = campoCores(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { if (link.isNotBlank()) parear(link) }),
             )
@@ -116,7 +129,7 @@ fun TelaParear(pato: String) {
             if (ocupado && conferir != null) {
                 // verificacao extra: os mesmos 4 numeros na janela do computador, e voce confirma la
                 Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(c.invFundo).padding(20.dp),
+                    Modifier.fillMaxWidth().clip(FormaCartao).background(c.invFundo).padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text("Digite no computador", style = Texto.conta, color = c.invTexto)

@@ -48,7 +48,7 @@ fun FaixaRetomar(e: Estado, modifier: Modifier = Modifier) {
     val nomes = lista.take(3).joinToString(", ") { "${it.nome ?: pasta(it.cwd).ifEmpty { "Sessão" }} (${e.conta(it.conta).nome})" } +
         if (n > 3) " e mais ${n - 3}" else ""
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.invFundo).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 6.dp)
+        modifier.fillMaxWidth().clip(FormaCartao).background(c.invFundo).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 6.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
     ) {
         Row(verticalAlignment = Alignment.Top) {

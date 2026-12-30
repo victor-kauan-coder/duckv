@@ -220,6 +220,13 @@ export function parseEntry(e) {
     if (text) out.items.push({ id: `${e.uuid}:0`, role: 'user', text: clip(text, 8000), ts: Date.parse(e.timestamp) || Date.now() });
     return out;
   }
+  // Comandos que o Claude Code resolve sozinho (/model, /login...) ficam numa linha de sistema. Sem isto o
+  // celular esperaria para sempre o comando aparecer na conversa.
+  if (e.type === 'system' && e.subtype === 'local_command' && !e.isSidechain && String(e.content).includes('<command-name>')) {
+    const text = cleanUserText(e.content);
+    if (text) out.items.push({ id: `${e.uuid}:0`, role: 'user', text: clip(text, 8000), ts: Date.parse(e.timestamp) || Date.now() });
+    return out;
+  }
   const msg = e.message;
   if (!msg || typeof msg !== 'object') return out;
   const ts = Date.parse(e.timestamp) || Date.now();
@@ -250,6 +257,9 @@ export function parseEntry(e) {
   if (e.type === 'user') {
     if (side) return out;
     const c = msg.content;
+    // O turno foi interrompido (Esc, ou "Nao" num pedido do terminal): o Claude Code nao manda Stop nesse caso.
+    const bruto = typeof c === 'string' ? [c] : Array.isArray(c) ? c.filter((b) => b?.type === 'text').map((b) => b.text) : [];
+    if (bruto.some((t) => /^\s*\[Request interrupted/.test(t))) out.interrompido = ts;
     if (typeof c === 'string') {
       if (e.isMeta) return out;
       const text = cleanUserText(c);

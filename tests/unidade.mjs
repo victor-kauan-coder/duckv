@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const imp = (f) => import(pathToFileURL(path.join(ROOT, f)).href);
 const { hostPermitido } = await imp('hub/rede.mjs');
-const { textoPerigoso } = await imp('hub/filtro.mjs');
+const { textoPerigoso, previaLegivel } = await imp('hub/filtro.mjs');
 const { agenteDe, catalogo } = await imp('hub/agentes.mjs');
 const pv = await imp('hub/previas.mjs');
 const { parseEntry } = await imp('hub/transcript.mjs');
@@ -156,6 +156,36 @@ if (WIN) {
   ok(piorB < 500, `limpeza de marcacoes (titulos, Cline) aguenta 600 KB hostis (${piorB.toFixed(1)} ms)`);
   ok(semBlocos('<ide_opened_file>a</ide_opened_file>Oi') === 'Oi' && semBlocos('x<a>1</b>y<c>2</c>z') === 'x<a>1</b>yz' && semBlocos('<a>sem fim') === '<a>sem fim', 'blocos internos saem, marcacoes sem par ficam');
   ok(dentroDe('<user_input mode="act">ola</user_input>', 'user_input') === 'ola' && dentroDe('<user_inputs>x</user_input>', 'user_input') === null, 'mensagem do Cline tirada do <user_input>');
+}
+
+// ---------------------------------------------------------------- de onde vem a atualizacao do app
+{
+  // duckV instalado pelo zip: sem git, e com um gh que nao responde, a versao vem do repositorio do package.json
+  const { criarAtualizacao } = await imp('hub/atualizacao.mjs');
+  const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'duckv-semgit-'));
+  fs.writeFileSync(path.join(pasta, 'package.json'), '{"repository":"github:dono/projeto"}');
+  const [caminho, busca, pedidos] = [process.env.PATH, globalThis.fetch, []];
+  process.env.PATH = '';
+  globalThis.fetch = async (u) => (pedidos.push(String(u)), String(u).includes('api.github.com') ? Response.json({ tag_name: 'v9.0.0', assets: [{ name: 'duckV.apk', browser_download_url: 'https://exemplo/duckV.apk' }] }) : new Response('apk'));
+  const at = criarAtualizacao({ raiz: pasta, dados: pasta, aoMudar() {}, automatico: false });
+  await at.procurar(true);
+  process.env.PATH = caminho;
+  globalThis.fetch = busca;
+  ok(at.publico().versao === '9.0.0' && at.arquivo() && pedidos[0].includes('repos/dono/projeto/'), `atualizacao funciona sem git na pasta (${at.publico().erro || 'ok'})`);
+  fs.rmSync(pasta, { recursive: true, force: true });
+}
+
+// ---------------------------------------------------------------- o pedido de permissao por extenso
+ok(previaLegivel('{"description":"Lista","command":"ls\\n\\n \\n\\nrm -rf x","timeout":5}') === 'ls\nrm -rf x\ndescription: Lista\ntimeout: 5', 'pedido: o comando vem primeiro, sem linhas em branco, e nenhum campo some');
+ok(previaLegivel('{"content":"a\\nfile_path: b","edits":[{"x":1}]}') === 'content: a\n  file_path: b\nedits: [{"x":1}]', 'pedido: um texto de varias linhas nao se passa por outro campo');
+ok(['{"command":"rm -rf…', '{}', '[1]', 'null', ''].every((x) => previaLegivel(x) === x), 'pedido cortado ou sem campos fica como veio');
+
+// ---------------------------------------------------------------- digitar ao vivo no computador
+{
+  const { createContext, runInContext } = await import('node:vm');
+  const edicao = runInContext(`${fs.readFileSync(path.join(ROOT, 'app/tela-viva.js'), 'utf8')}\n;edicao`, createContext({}));
+  const casos = [['ol', 'ola', 0, 'a'], ['ola', 'o', 2, ''], ['voce', 'você ', 1, 'ê '], ['abc', 'ma', 3, 'ma'], ['oi😀', 'oi😁', 1, '😁']];
+  ok(casos.every(([a, d, apagar, escrever]) => JSON.stringify(edicao(a, d)) === JSON.stringify({ apagar, escrever })), 'digitar ao vivo: apaga e escreve so o que mudou');
 }
 
 // ---------------------------------------------------------------- o que as telas calculam

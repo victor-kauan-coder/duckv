@@ -95,6 +95,8 @@ data class Sessao(
     val equipe: Equipe? = null,
     /** Mensagens que esperam o turno do agente acabar ("Na fila"), so nas sessoes abertas pelo duckV. */
     val fila: List<NaFila> = emptyList(),
+    /** Por que a fila nao anda, quando o computador sabe dizer. */
+    val filaAviso: String? = null,
     val atualizado: Long = 0,
     val turno: Turno? = null,
 ) {
@@ -141,6 +143,36 @@ data class Automacao(
     val execucoes: Int,
 )
 data class NaFila(val id: String, val texto: String)
+
+/** Mensagem que o computador aceitou e a conversa ainda nao mostrou. [solta]: a ultima vez que esteve na fila (ou foi mandada). */
+data class ACaminho(val sessao: String, val texto: String, val em: Long, val solta: Long = em)
+
+fun mesmoTexto(a: String, b: String) = a.trim().replace(ESPACOS, " ") == b.trim().replace(ESPACOS, " ")
+private val ESPACOS = Regex("\\s+")
+
+/**
+ * Quais mensagens ainda valem o "Enviando". O texto que volta na conversa nem sempre e igual ao mandado
+ * (imagem vira "[Image #1]", tabulacao vira espaco) e ha comandos que nunca voltam: por isso outra mensagem
+ * sua depois dela, ou 20 s fora da fila (4 s num comando), tambem encerram a espera.
+ */
+fun aindaACaminho(itens: List<ACaminho>, conversa: List<Msg>, fila: List<NaFila>, agora: Long): List<ACaminho> {
+    val folga = 2000L
+    val esperando = fila.toMutableList()
+    val voltaram = conversa.filter { it.papel == "user" }.toMutableList()
+    val restam = itens.map { m ->
+        val i = esperando.indexOfFirst { mesmoTexto(it.texto, m.texto) }
+        if (i < 0) m else { esperando.removeAt(i); m.copy(solta = agora) }
+    }.filter { m ->
+        val i = voltaram.indexOfFirst { it.ts >= m.em - folga && mesmoTexto(it.texto, m.texto) }
+        if (i >= 0) voltaram.removeAt(i)
+        i < 0
+    }
+    return restam.filter { m ->
+        val i = if (m.solta == agora) -1 else voltaram.indexOfFirst { it.ts >= m.solta - folga }
+        if (i >= 0) voltaram.removeAt(i)
+        i < 0 && agora - m.solta < if (m.texto.startsWith("/")) 4_000 else 20_000
+    }
+}
 
 data class Host(
     val disponivel: Boolean,
@@ -295,6 +327,7 @@ fun lerEstado(m: JSONObject): Estado {
                 q.s("id")?.takeIf { it.isNotEmpty() }?.let { Equipe(it, q.optInt("ordem"), q.optInt("total"), q.s("branch"), q.optBoolean("isolado"), q.s("motivo"), q.s("principal")) }
             },
             fila = i.optJSONArray("fila").mapa { NaFila(it.optString("id"), it.optString("texto")) },
+            filaAviso = i.s("filaAviso"),
             atualizado = i.optLong("updatedAt"),
             turno = i.optJSONObject("turno")?.let { Turno(it.optLong("em"), it.l("fim"), it.optInt("acoes"), it.optLong("tokens")) },
         )

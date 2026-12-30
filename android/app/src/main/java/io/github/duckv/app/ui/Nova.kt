@@ -164,7 +164,7 @@ fun TelaNova(e: Estado?, contaInicial: String?, pastaInicial: String, tarefaInic
                     if (daEquipe.size >= 2) androidx.compose.material3.FilterChip(
                         todas, { io.github.duckv.app.Sons.clique(); conta = TODAS }, { Text("Todas as contas", style = Texto.rotulo) }, Modifier.heightIn(min = 32.dp),
                         leadingIcon = { Patinhos(daEquipe) },
-                        shape = RoundedCornerShape(8.dp),
+                        shape = FormaBotao,
                         colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
                             selectedContainerColor = c.invFundo, selectedLabelColor = c.invTexto, labelColor = c.texto, containerColor = Color.Transparent,
                         ),
@@ -191,7 +191,7 @@ fun TelaNova(e: Estado?, contaInicial: String?, pastaInicial: String, tarefaInic
                 }
                 AnimatedVisibility(naNuvem) {
                     Row(
-                        Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.superficie).padding(12.dp),
+                        Modifier.padding(top = 10.dp).fillMaxWidth().clip(FormaBotao).background(c.superficie).padding(12.dp),
                         verticalAlignment = Alignment.Top,
                     ) {
                         Icon(iconeOrigem("nuvem"), null, Modifier.size(18.dp), tint = c.apoio)
@@ -208,7 +208,7 @@ fun TelaNova(e: Estado?, contaInicial: String?, pastaInicial: String, tarefaInic
                 OutlinedTextField(
                     buscaRepo, { buscaRepo = it }, Modifier.fillMaxWidth(), singleLine = true,
                     placeholder = { Text("Buscar entre os seus repositórios", color = c.apoio) },
-                    shape = RoundedCornerShape(10.dp), colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
+                    shape = FormaBotao, colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
                 )
                 // sem login no GitHub, quem explica e o cartao acima
                 if (e.github.login != null) erroRepos?.let { Text(it, style = Texto.apoio, color = c.perigo) }
@@ -218,7 +218,7 @@ fun TelaNova(e: Estado?, contaInicial: String?, pastaInicial: String, tarefaInic
                     val q = buscaRepo.trim().lowercase()
                     val achados = lista.filter { q.isEmpty() || "${it.repo} ${it.descricao.orEmpty()}".lowercase().contains(q) }.take(40)
                     if (achados.isEmpty()) Text(if (q.isEmpty()) "Nenhum repositório encontrado." else "Nenhum repositório com esse nome.", style = Texto.apoio, color = c.apoio)
-                    val forma = RoundedCornerShape(16.dp)
+                    val forma = FormaCartao
                     Column(Modifier.fillMaxWidth().clip(forma).background(c.cartao)) {
                         for ((i, r) in achados.withIndex()) {
                             if (i > 0) Divisoria(Modifier.padding(start = 16.dp))
@@ -233,7 +233,7 @@ fun TelaNova(e: Estado?, contaInicial: String?, pastaInicial: String, tarefaInic
                                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
                                     Text(r.repo, style = Texto.rotulo, color = if (marcado) c.invTexto else c.texto, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(
-                                        listOfNotNull(if (r.pasta != null) "Neste computador" else "Baixa uma cópia leve ao criar", if (r.privado) "privado" else null, r.descricao).joinToString(" · "),
+                                        listOfNotNull(if (r.pasta != null) "Neste computador" else "Baixa uma cópia leve ao criar", if (r.privado) "privado" else null, r.descricao).joinToString(", "),
                                         style = Texto.pequeno, color = if (marcado) c.invApoio else c.apoio, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     )
                                 }
@@ -250,12 +250,12 @@ fun TelaNova(e: Estado?, contaInicial: String?, pastaInicial: String, tarefaInic
                     placeholder = { Text("C:\\projetos\\meu-projeto", color = c.apoio) },
                     textStyle = Texto.codigo.copy(color = c.texto), singleLine = true, isError = erroPasta != null,
                     supportingText = erroPasta?.let { { Text(it, color = c.perigo) } },
-                    shape = RoundedCornerShape(10.dp), colors = campoCores(),
+                    shape = FormaBotao, colors = campoCores(),
                 )
                 Botao("Procurar no computador", { navegar(cwd.ifBlank { e.host.home }) }, Modifier.fillMaxWidth(), Icons.Rounded.FolderOpen, Peso.Quieto)
                 erroLista?.let { Text(it, style = Texto.apoio, color = c.perigo) }
                 lista?.let { l ->
-                    val forma = RoundedCornerShape(12.dp)
+                    val forma = FormaBotao
                     Column(Modifier.fillMaxWidth().clip(forma).background(c.cartao)) {
                         Text(l.caminho, style = Texto.codigo, color = c.apoio, modifier = Modifier.padding(12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Divisoria()
@@ -279,7 +279,7 @@ fun TelaNova(e: Estado?, contaInicial: String?, pastaInicial: String, tarefaInic
             if (naNuvem || todas) OutlinedTextField(
                 tarefa, { tarefa = it.take(8000) }, Modifier.fillMaxWidth(), label = { Text(if (todas) "O que a equipe deve fazer" else "O que a sessão deve fazer") },
                 placeholder = { Text("Ex.: corrija o teste que está falhando e abra um pull request", color = c.apoio) },
-                minLines = 3, maxLines = 8, shape = RoundedCornerShape(10.dp), colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
+                minLines = 3, maxLines = 8, shape = FormaBotao, colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
             )
             else {
                 Column {
@@ -289,19 +289,19 @@ fun TelaNova(e: Estado?, contaInicial: String?, pastaInicial: String, tarefaInic
                         placeholder = { Text("Opcional. Ex.: rode os testes e corrija o que falhar", color = c.apoio) },
                         supportingText = { Text("Em branco, a sessão abre esperando você.", color = c.apoio) },
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
-                        minLines = 2, maxLines = 8, shape = RoundedCornerShape(10.dp), colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
+                        minLines = 2, maxLines = 8, shape = FormaBotao, colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
                     )
                 }
                 OutlinedTextField(
                     nome, { nome = it.take(50) }, Modifier.fillMaxWidth(), label = { Text("Nome da sessão (opcional)") },
-                    singleLine = true, shape = RoundedCornerShape(10.dp), colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
+                    singleLine = true, shape = FormaBotao, colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
                 )
             }
           }
           if (!naNuvem) Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             TituloSecao("Como começar", Modifier.padding(bottom = 0.dp))
             // Os padroes da conta ja vem escolhidos; o resumo evita tres listas longas no caminho de quem so quer abrir.
-            val resumo = listOfNotNull(nomeDoModelo(ag, modelo), if (ag.esforcos.isEmpty()) null else ag.esforcos.find { it.id == esforco }?.rotulo ?: ESFORCOS[esforco] ?: "Esforço padrão").joinToString(" · ")
+            val resumo = listOfNotNull(nomeDoModelo(ag, modelo), if (ag.esforcos.isEmpty()) null else ag.esforcos.find { it.id == esforco }?.rotulo ?: ESFORCOS[esforco] ?: "Esforço padrão").joinToString(", ")
             Cartao {
                 Row(
                     Modifier.fillMaxWidth().clickable(onClickLabel = if (ajustar) "Esconder ajustes" else "Mudar ajustes") { ajustar = !ajustar }.padding(16.dp),
@@ -408,7 +408,7 @@ fun TelaNova(e: Estado?, contaInicial: String?, pastaInicial: String, tarefaInic
 @Composable
 private fun LinhaPasta(icone: androidx.compose.ui.graphics.vector.ImageVector, texto: String, caminho: String? = null, aoTocar: () -> Unit) {
     val c = cores
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = aoTocar).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clip(FormaBotao).clickable(onClick = aoTocar).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icone, null, tint = c.apoio, modifier = Modifier.size(20.dp))
         EspacoLargo(16.dp)
         // o nome da pasta em destaque; o caminho ate ela embaixo, cortado no comeco

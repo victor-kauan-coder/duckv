@@ -30,9 +30,12 @@ object NuvemGuardada {
     val lista = MutableStateFlow<Lista?>(null)
     private var marca = ""
 
-    fun carregar(ctx: Context) {
-        if (lista.value != null) return
-        val t = prefs(ctx).getString("lista", null) ?: return
+    /** A lista do computador [pc], que passou a ser o da tela. */
+    fun carregar(ctx: Context, pc: String?) {
+        lista.value = null
+        marca = ""
+        // "lista" sem o computador e de antes da 2.27, quando havia um so
+        val t = prefs(ctx).getString("lista:$pc", null) ?: prefs(ctx).getString("lista", null) ?: return
         runCatching {
             val o = JSONObject(t)
             val a = o.optJSONArray("itens") ?: JSONArray()
@@ -46,8 +49,10 @@ object NuvemGuardada {
         }
     }
 
+    fun esquecer(ctx: Context, pc: String) = prefs(ctx).edit().remove("lista:$pc").remove("lista").apply()
+
     /** Chamado a cada estado novo do computador: guarda as sessoes da nuvem que ele mostra agora. */
-    fun guardar(ctx: Context, e: Estado) {
+    fun guardar(ctx: Context, pc: String, e: Estado) {
         val itens = e.sessoes.filter { it.remota && it.sessaoId != null }.map { s ->
             val conta = e.conta(s.conta)
             Item(
@@ -66,7 +71,7 @@ object NuvemGuardada {
         lista.value = l
         val a = JSONArray()
         for (i in itens) a.put(JSONObject().put("sid", i.sid).put("titulo", i.titulo).put("origem", i.origem).put("estado", i.estado).put("frase", i.frase).put("link", i.link ?: "").put("repo", i.repo ?: "").put("conta", i.conta).put("cor", i.cor))
-        prefs(ctx).edit().putString("lista", JSONObject().put("itens", a).put("vistaEm", agora).toString()).apply()
+        prefs(ctx).edit().remove("lista").putString("lista:$pc", JSONObject().put("itens", a).put("vistaEm", agora).toString()).apply()
     }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("nuvem_guardada", Context.MODE_PRIVATE)

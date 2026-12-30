@@ -58,6 +58,8 @@ sealed interface Rota {
     data object Automacoes : Rota
     /** Uma automacao: [id] nulo e uma automacao nova. */
     data class UmaAutomacao(val id: String?) : Rota
+    /** Conectar mais um computador (o primeiro nao e uma rota: sem nenhum, a tela de parear e a unica). */
+    data object Conectar : Rota
 
     companion object {
         // A pilha vai para o estado salvo da Activity como lista de textos: trocar o tema do sistema (ou
@@ -73,6 +75,7 @@ sealed interface Rota {
                 is Historico -> "h$SEP${it.conta}"
                 Automacoes -> "a"
                 is UmaAutomacao -> "u$SEP${it.id.orEmpty()}"
+                Conectar -> "p"
             }
         })
         fun ler(lista: List<String>?): List<Rota> = lista.orEmpty().mapNotNull {
@@ -85,6 +88,7 @@ sealed interface Rota {
                 "c" -> Computador
                 "h" -> p.getOrNull(1)?.let(::Historico)
                 "a" -> Automacoes
+                "p" -> Conectar
                 "u" -> UmaAutomacao(p.getOrNull(1)?.ifEmpty { null })
                 else -> null
             }
@@ -94,41 +98,62 @@ sealed interface Rota {
 
 class MainActivity : ComponentActivity() {
     private val pilha = mutableStateListOf<Rota>(Rota.Inicio)
+    /** O computador a que as telas da pilha pertencem: uma conversa de um nunca abre em outro. */
+    private var pcDaPilha: String? = null
     /** Contas que nao entraram na equipe aberta pela folha rapida: o app avisa ao abrir. */
     private var falhasDaEquipe by androidx.compose.runtime.mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState != null) {
+        pcDaPilha = Hub.ativo.value
+        if (savedInstanceState != null && savedInstanceState.getString("pc") == pcDaPilha) {
             pilha.clear()
             pilha.addAll(Rota.ler(savedInstanceState.getStringArrayList("pilha")))
-        } else abrirDoAviso(intent)
+        } else if (savedInstanceState == null) abrirDoAviso(intent)
         setContent {
             val opcoes by Hub.opcoes.collectAsState()
             TemaClaudeV(opcoes.tema) {
                 val c = cores
                 val claro = !c.escuro
-                androidx.compose.runtime.LaunchedEffect(claro) {
+                // Disposable, e nao Launched: roda antes dos efeitos das telas, e a lagoa do inicio pode trocar a cor dos icones
+                androidx.compose.runtime.DisposableEffect(claro) {
                     val barra = if (claro) SystemBarStyle.light(0, 0) else SystemBarStyle.dark(0)
                     enableEdgeToEdge(barra, barra)
+                    onDispose { }
                 }
                 val e by Hub.estado.collectAsState()
                 val ligado by Hub.ligado.collectAsState()
                 val pareado by Hub.pareado.collectAsState()
+                val ativo by Hub.ativo.collectAsState()
+                androidx.compose.runtime.LaunchedEffect(ativo) { if (pcDaPilha != ativo) irParaOInicio() }
                 val snack = remember { SnackbarHostState() }
                 val escopo = rememberCoroutineScope()
-                val aviso: (String) -> Unit = { t -> escopo.launch { snack.currentSnackbarData?.dismiss(); snack.showSnackbar(t) } }
+                val aviso: (String) -> Unit = { t -> escopo.launch { snack.currentSnackbarData?.dismiss(); snack.showSnackbar(t, duration = if (t.length > 80) androidx.compose.material3.SnackbarDuration.Long else androidx.compose.material3.SnackbarDuration.Short) } }
 
+                val recado by Hub.recado.collectAsState()
+                recado?.let { r ->
+                    androidx.compose.runtime.LaunchedEffect(r) {
+                        aviso(r)
+                        Hub.recado.value = null
+                    }
+                }
                 falhasDaEquipe?.let { f ->
                     androidx.compose.runtime.LaunchedEffect(f) {
                         aviso("Não entraram na equipe: $f")
                         falhasDaEquipe = null
                     }
                 }
-                CompositionLocalProvider(LocalAviso provides aviso) {
+                val desfazer: (String, () -> Unit) -> Unit = { t, voltarAtras ->
+                    escopo.launch {
+                        snack.currentSnackbarData?.dismiss()
+                        if (snack.showSnackbar(t, "Desfazer", duration = androidx.compose.material3.SnackbarDuration.Short) == androidx.compose.material3.SnackbarResult.ActionPerformed) voltarAtras()
+                    }
+                }
+                CompositionLocalProvider(LocalAviso provides aviso, io.github.duckv.app.ui.LocalDesfazer provides desfazer) {
                     Box(Modifier.fillMaxSize()) {
                         if (!pareado) TelaParear(opcoes.pato)
-                        else {
+                        // trocar de computador refaz as telas do zero: nenhum texto ou escolha passa de um para o outro
+                        else androidx.compose.runtime.key(ativo) {
                             val topo = pilha.last()
                             BackHandler(pilha.size > 1) { pilha.removeAt(pilha.lastIndex) }
                             val voltar = { if (pilha.size > 1) pilha.removeAt(pilha.lastIndex) }
@@ -145,12 +170,24 @@ class MainActivity : ComponentActivity() {
                                     Rota.Inicio -> Inicio(
                                         e, ligado, opcoes.pato,
                                         aoAbrirSessao = { pilha.add(Rota.Sessao(it)) },
-                                        aoNova = { pilha.add(Rota.Nova(it)) },
+                                        aoIr = { d ->
+                                            when (d) {
+                                                is io.github.duckv.app.ui.Destino.Sessao -> pilha.add(Rota.Sessao(d.id))
+                                                is io.github.duckv.app.ui.Destino.Nova -> pilha.add(Rota.Nova(d.conta, d.cwd, d.texto))
+                                                is io.github.duckv.app.ui.Destino.Equipe -> {
+                                                    Hub.equipeFoco.value = d.id
+                                                    if (d.falhas.isNotEmpty()) falhasDaEquipe = d.falhas.joinToString("; ")
+                                                }
+                                                io.github.duckv.app.ui.Destino.Inicio -> Unit
+                                            }
+                                        },
                                         aoOpcoes = { pilha.add(Rota.Opcoes) },
                                         aoHistorico = { pilha.add(Rota.Historico(it)) },
                                         aoVerTela = { pilha.add(Rota.Sessao(it.id)) },
                                         aoComputador = { pilha.add(Rota.Computador) },
+                                        aoConectar = { pilha.add(Rota.Conectar) },
                                     )
+                                    Rota.Conectar -> TelaParear(opcoes.pato) { voltar() }
                                     is Rota.Sessao -> TelaSessao(e, rota.id, opcoes.pato, opcoes.ferramentas, { voltar() }, { pilha.add(Rota.Computador) }, { id ->
                                         pilha.removeAt(pilha.lastIndex)
                                         pilha.add(Rota.Sessao(id))
@@ -164,7 +201,7 @@ class MainActivity : ComponentActivity() {
                                         pilha.removeAt(pilha.lastIndex)
                                         pilha.add(Rota.Sessao(id))
                                     }
-                                    Rota.Opcoes -> TelaOpcoes(e, { pilha.add(Rota.Automacoes) }) { voltar() }
+                                    Rota.Opcoes -> TelaOpcoes(e, { pilha.add(Rota.Automacoes) }, { pilha.add(Rota.Conectar) }) { voltar() }
                                     Rota.Computador -> TelaComputador(e, { voltar() }) { id ->
                                         // a foto espera na caixa de mensagem da sessao escolhida
                                         pilha.remove(Rota.Sessao(id))
@@ -181,7 +218,10 @@ class MainActivity : ComponentActivity() {
                         val nova = Atualizacao.disponivel(this@MainActivity, e)
                         if (pareado && folha && nova != null) io.github.duckv.app.ui.FolhaAtualizacao(nova, opcoes.pato) { Atualizacao.folha.value = false }
                         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 80.dp)) {
-                            Snackbar(containerColor = c.invFundo, contentColor = c.invTexto) { Text(it.visuals.message, style = Texto.rotulo) }
+                            Snackbar(
+                                containerColor = c.invFundo, contentColor = c.invTexto,
+                                action = it.visuals.actionLabel?.let { acao -> { androidx.compose.material3.TextButton({ it.performAction() }) { Text(acao, style = Texto.rotulo, color = c.invTexto) } } },
+                            ) { Text(it.visuals.message, style = Texto.rotulo) }
                         }
                     }
                 }
@@ -192,6 +232,13 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putStringArrayList("pilha", Rota.guardar(pilha))
+        outState.putString("pc", pcDaPilha)
+    }
+
+    private fun irParaOInicio() {
+        pcDaPilha = Hub.ativo.value
+        pilha.clear()
+        pilha.add(Rota.Inicio)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -201,6 +248,16 @@ class MainActivity : ComponentActivity() {
 
     // Toque numa notificacao ou na folha rapida: abre a sessao, a equipe, a tela Nova (ou a folha da versao nova).
     private fun abrirDoAviso(i: Intent?) {
+        // O aviso diz de qual computador veio. Se ele ja saiu deste celular, nada abre: o resto seria de outro.
+        i?.getStringExtra("pc")?.let { pc ->
+            i.removeExtra("pc")
+            if (Hub.pc(pc) == null) {
+                Hub.recado.value = "Esse computador não está mais ligado a este celular."
+                return
+            }
+            Hub.escolher(pc)
+            if (pcDaPilha != pc) irParaOInicio()
+        }
         if (i?.getBooleanExtra("atualizar", false) == true) {
             i.removeExtra("atualizar")
             Atualizacao.folha.value = true

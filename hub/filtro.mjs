@@ -13,3 +13,21 @@ export function textoPerigoso(text, ag, extras = []) {
   if (extra) return extra.bloqueado;
   return `O comando ${nome} não vale pelo celular. Digite / para ver os que valem; os outros mexem em permissões ou no computador e ficam lá.`;
 }
+
+// O que a ferramenta vai receber, para ler antes de aceitar: o comando puro e os outros campos com nome.
+// Nenhum campo some. Linhas em branco saem, para nao empurrar parte do comando para fora da vista. O que nao e JSON
+// inteiro (cortado) fica como veio.
+export function previaLegivel(texto) {
+  let o;
+  try {
+    o = JSON.parse(texto);
+  } catch {
+    return texto;
+  }
+  if (!o || typeof o !== 'object' || Array.isArray(o) || !Object.keys(o).length) return texto;
+  const linhas = (v) => (typeof v === 'string' ? v : JSON.stringify(v)).replace(/\n\s*\n/g, '\n');
+  return Object.entries(o)
+    .sort(([a], [b]) => (b === 'command') - (a === 'command'))
+    .map(([k, v]) => (k === 'command' ? linhas(v) : `${k}: ${linhas(v).replace(/\n/g, '\n  ')}`))
+    .join('\n');
+}

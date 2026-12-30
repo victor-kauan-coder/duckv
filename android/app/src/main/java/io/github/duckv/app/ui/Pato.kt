@@ -46,10 +46,10 @@ private val SPRITE = listOf(
     ".....f...g......",
     "....ff..gg......",
 )
-private val CELULAS = SPRITE.flatMapIndexed { y, l -> l.mapIndexedNotNull { x, c -> if (c == '.') null else Triple(x, y, c) } }
+internal val CELULAS = SPRITE.flatMapIndexed { y, l -> l.mapIndexedNotNull { x, c -> if (c == '.') null else Triple(x, y, c) } }
 private val SOM = listOf(17f to 1f, 18f to 0f, 17f to 3.6f)
 private val EXCLAMA = listOf(11f to -5f, 11f to -4f, 11f to -3f, 11f to -1f)
-private val SONO = listOf(14 to -4, 15 to -4, 16 to -4, 15 to -3, 14 to -2, 15 to -2, 16 to -2)
+internal val SONO = listOf(14 to -4, 15 to -4, 16 to -4, 15 to -3, 14 to -2, 15 to -2, 16 to -2)
 
 private val TRUQUES = mapOf(
     "parado" to listOf("grasna", "bate", "rabo", "pisca", "cisca", "olha", "pulinho"),
@@ -147,10 +147,14 @@ fun Pato(estado: String, modo: String, cor: Color, modifier: Modifier = Modifier
         Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }
     val anima = modo != "parado" && !semMovimento
-    val t by produceState(0L, anima) {
+    val t by produceState(0L, anima, andar) {
         if (!anima) return@produceState
         val t0 = withFrameMillis { it }
-        while (true) withFrameMillis { value = it - t0 }
+        while (true) {
+            withFrameMillis { value = it - t0 }
+            // so quem anda na pista precisa de todo quadro; os pequenos mexem em passos, a uns 12 por segundo
+            if (!andar) delay(66)
+        }
     }
     var truque by remember { mutableStateOf<String?>(null) }
     var truqueDesde by remember { mutableLongStateOf(0L) }

@@ -331,32 +331,6 @@ function roteiro(pista, inicio = 0.1) {
   viver();
 }
 
-// ------------------------------------------------------------ tipos de patinho
-// Os mesmos do celular: cada conta escolhe o seu, e a cor da conta vem junto. O pato e pintado pelas
-// variaveis --pato-* no proprio elemento, entao o pato da caixa de mensagem e o da conta sao o mesmo.
-const TIPOS_PATO = [
-  { id: 'classico', nome: 'Clássico', sobre: 'Branquinho, bico amarelo', penas: '#fff6ee', asa: '#e6d3bf', bico: '#ffd84a', pe: '#ff9a3d', cor: '#ff7a1a' },
-  { id: 'borracha', nome: 'De borracha', sobre: 'O da banheira', penas: '#ffd23f', asa: '#f2b705', bico: '#ff8a00', pe: '#ff8a00', cor: '#f2a900' },
-  { id: 'marreco', nome: 'Marreco', sobre: 'Cabeça verde de lago', penas: '#d9c7a8', asa: '#8c6e4e', bico: '#e8c547', pe: '#f28c28', cor: '#2b8a6e', cabeca: '#2e7d4f' },
-  { id: 'pessego', nome: 'Pêssego', sobre: 'Rosado e fofo', penas: '#ffdccb', asa: '#f7b79a', bico: '#ff8a65', pe: '#ff8a65', cor: '#f26b4e' },
-  { id: 'chocolate', nome: 'Chocolate', sobre: 'Marrom de quintal', penas: '#9a6644', asa: '#6b4226', bico: '#f2b24c', pe: '#e07b39', cor: '#b5651d' },
-  { id: 'mar', nome: 'Do mar', sobre: 'Penas cinza-azuladas', penas: '#e6eef5', asa: '#9ec3dd', bico: '#ffc94a', pe: '#6fa8dc', cor: '#3d8bfd' },
-  { id: 'noturno', nome: 'Noturno', sobre: 'Plumagem de madrugada', penas: '#4a4152', asa: '#6e6279', bico: '#ffb347', pe: '#ffb347', cor: '#7e57c2', contorno: '#15111a' },
-  { id: 'rosa', nome: 'Rosa', sobre: 'Para quem gosta de cor', penas: '#ffc9df', asa: '#f48fb1', bico: '#ffd84a', pe: '#f06292', cor: '#e0569a' },
-];
-const tipoPato = (id) => TIPOS_PATO.find((t) => t.id === id) || TIPOS_PATO[0];
-function vestirPato(no, id) {
-  const t = tipoPato(id);
-  if (!no || no.dataset.tipo === t.id) return;
-  no.dataset.tipo = t.id;
-  no.style.setProperty('--pato-penas', t.penas);
-  no.style.setProperty('--pato-asa', t.asa);
-  no.style.setProperty('--pato-bico', t.bico);
-  no.style.setProperty('--pato-pe', t.pe);
-  no.style.setProperty('--pato-cabeca', t.cabeca || t.penas);
-  if (t.contorno) no.style.setProperty('--pato-contorno-claro', t.contorno);
-  else no.style.removeProperty('--pato-contorno-claro');
-}
 const miniPato = (estado, cor, tipo) => {
   const p = bicho(false);
   p.definir(estado);
@@ -1179,7 +1153,15 @@ function origem(conta, sessao) {
 function cartaoPergunta(sessao, id, comOrigem) {
   const conta = contaDe(sessao);
   const p = sessao.pergunta;
-  const tecla = (k) => mandar({ t: 'key', instance: sessao.id, key: k }, (erro) => erro && avisar(erro));
+  // Um segundo clique iria para a tela seguinte. Se a pergunta continuar aberta, os botoes voltam.
+  const tecla = (k) => {
+    const botoes = cartao.querySelectorAll('.respostas button');
+    for (const b of botoes) b.disabled = true;
+    mandar({ t: 'key', instance: sessao.id, key: k }, (erro) => {
+      if (erro) avisar(erro);
+      setTimeout(() => botoes.forEach((b) => (b.disabled = false)), erro ? 0 : 3000);
+    });
+  };
   const cartao = el(
     'section',
     { class: 'pedido', 'data-id': id, 'aria-label': 'Pergunta do agente', tabIndex: -1 },
@@ -1204,13 +1186,13 @@ function cartaoPergunta(sessao, id, comOrigem) {
   );
   return cartao;
 }
-function cartaoLocal(sessao, comOrigem) {
+function cartaoLocal(sessao, id, comOrigem) {
   const conta = contaDe(sessao);
   // Na nuvem ou no Cowork, a resposta e la: o cartao diz o que ela pede e leva ate onde responder.
   if (sessao.origem === 'nuvem' || sessao.origem === 'cowork') {
     return el(
       'section',
-      { class: 'pedido local', 'data-id': `local-${sessao.id}` },
+      { class: 'pedido local', 'data-id': id },
       comOrigem ? origem(conta, sessao) : null,
       el('h3', null, icone(sessao.origem === 'nuvem' ? 'cloud' : 'briefcase', 18), sessao.origem === 'nuvem' ? 'Esperando você na nuvem' : 'Esperando você no Cowork'),
       el('p', { class: 'oque', text: sessao.activity || 'A sessão parou e espera uma resposta sua.' }),
@@ -1219,7 +1201,7 @@ function cartaoLocal(sessao, comOrigem) {
   }
   return el(
     'section',
-    { class: 'pedido local', 'data-id': `local-${sessao.id}` },
+    { class: 'pedido local', 'data-id': id },
     comOrigem ? origem(conta, sessao) : null,
     el('h3', null, icone('terminal-window', 18), 'Esperando resposta no terminal'),
     el('p', {
@@ -1234,9 +1216,12 @@ function pedidosDe(sessoes, comOrigem) {
     if (s.status === 'ended') continue;
     for (const p of s.perms) itens.push({ id: p.id, at: p.at, criar: () => cartaoPedido(s, p, comOrigem) });
     if (s.hosted && s.pergunta && !s.perms.length) {
-      const id = `q:${s.id}:${s.pergunta.titulo}:${s.pergunta.opcoes.map((o) => o.rotulo).join('|')}`.slice(0, 300);
+      const id = `q:${s.id}:${JSON.stringify(s.pergunta)}`; // com o contexto: a mesma pergunta pode ser de outro comando
       itens.push({ id, at: s.updatedAt, criar: () => cartaoPergunta(s, id, comOrigem) });
-    } else if (!s.perms.length && s.status === 'waiting') itens.push({ id: `local-${s.id}`, at: s.updatedAt, criar: () => cartaoLocal(s, comOrigem) });
+    } else if (!s.perms.length && s.status === 'waiting') {
+      const id = `local-${s.id}:${s.localAsk?.at || ''}`;
+      itens.push({ id, at: s.updatedAt, criar: () => cartaoLocal(s, id, comOrigem) });
+    }
   }
   return itens.sort((a, b) => a.at - b.at);
 }
@@ -1601,67 +1586,6 @@ function buscaNaConversa(conversa) {
   return obj;
 }
 
-// ------------------------------------------------------------ mensagens na fila
-// Enquanto o agente trabalha, o que voce manda espera no duckV: cada mensagem vira um cartao "Na fila"
-// acima da caixa, com editar e tirar. Elas saem sozinhas quando o turno acaba.
-function cartoesDaFila(id) {
-  const raiz = el('div', { class: 'fila-msgs', role: 'list', 'aria-label': 'Mensagens na fila', hidden: true });
-  let editando = null;
-  let marca = '';
-  const redesenhar = () => ((marca = ''), desenhar(sessaoPorId(id)));
-  function cartao(item) {
-    if (editando === item.id) {
-      const campoId = `fila-${id}-${item.id}`;
-      const campo = el('textarea', { id: campoId, rows: 2, value: item.texto });
-      const salvar = () => {
-        const texto = campo.value.trim();
-        if (!texto) return avisar('A mensagem ficou vazia. Para desistir dela, use Tirar da fila.');
-        mandar({ t: 'filaEditar', instance: id, id: item.id, text: texto }, (erro) => {
-          if (erro) return avisar(erro);
-          editando = null;
-          redesenhar();
-        });
-      };
-      campo.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Escape') return ev.preventDefault(), (editando = null), redesenhar();
-        if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) return ev.preventDefault(), salvar();
-      });
-      requestAnimationFrame(() => (campo.focus(), campo.setSelectionRange(campo.value.length, campo.value.length)));
-      return el(
-        'div',
-        { class: 'na-fila editando', role: 'listitem' },
-        el('label', { for: campoId, text: 'Editar a mensagem na fila' }),
-        campo,
-        el('div', { class: 'na-fila-acoes' }, el('button', { class: 'botao texto pequeno', type: 'button', text: 'Cancelar', onclick: () => ((editando = null), redesenhar()) }), el('button', { class: 'botao pequeno', type: 'button', text: 'Salvar', onclick: salvar })),
-      );
-    }
-    return el(
-      'div',
-      { class: 'na-fila', role: 'listitem' },
-      el('span', { class: 'na-fila-rotulo' }, icone('hourglass-medium', 14), 'Na fila'),
-      el('p', { text: item.texto }),
-      el(
-        'div',
-        { class: 'na-fila-acoes' },
-        el('button', { class: 'botao texto pequeno', type: 'button', onclick: () => ((editando = item.id), redesenhar()) }, icone('pencil-simple', 16), 'Editar'),
-        el('button', { class: 'botao texto pequeno', type: 'button', onclick: () => mandar({ t: 'filaTirar', instance: id, id: item.id }, (erro) => avisar(erro || 'Tirada da fila')) }, icone('x', 16), 'Tirar da fila'),
-      ),
-    );
-  }
-  function desenhar(s) {
-    const itens = s?.fila || [];
-    if (editando && !itens.some((x) => x.id === editando)) editando = null;
-    const m = JSON.stringify([itens, editando]);
-    if (m === marca) return;
-    const tinha = raiz.childElementCount;
-    marca = m;
-    raiz.hidden = !itens.length;
-    raiz.replaceChildren(...itens.map(cartao));
-    if (itens.length > tinha && raiz.lastElementChild) animarEntrada(raiz.lastElementChild);
-  }
-  return { raiz, desenhar };
-}
-
 function criarPainel(id, opts = {}) {
   let modo = opts.modo === 'terminal' || opts.modo === 'mudancas' ? opts.modo : 'conversa';
   const corConta = el('span', { class: 'p-cor', 'aria-hidden': 'true' });
@@ -1714,11 +1638,12 @@ function criarPainel(id, opts = {}) {
   const leitura = el('div', { class: 'leitura', hidden: true });
   const doca = el('div', { class: 'doca' }, el('div', { class: 'doca-pato' }, pato), form, leitura);
   const nota = el('p', { class: 'p-nota' });
-  const filaMsgs = cartoesDaFila(id);
-  const baixo = el('div', { class: 'p-baixo' }, pedidos, nota, filaMsgs.raiz, doca);
   const mandarDeNovo = (texto) => {
-    const desistir = fim.mandou(texto, criarMensagem({ role: 'user', text: texto }));
-    mandar({ t: 'send', instance: id, text: texto }, (erro) => erro && (desistir?.(), avisar(erro)));
+    const respondeu = fim.mandou(texto);
+    mandar({ t: 'send', instance: id, text: texto }, (erro) => {
+      respondeu(erro);
+      if (erro) (devolver(texto), avisar(erro));
+    });
   };
   // "Mandar de novo", depois de um erro, repete a sua ultima mensagem
   const fim = fimDaConversa(conversa, { reenviar: () => mandarDeNovo((conversas.get(id) || []).findLast((m) => m.role === 'user')?.text || 'Continue de onde parou.') });
@@ -1729,6 +1654,8 @@ function criarPainel(id, opts = {}) {
       ['repeat', 'Mandar de novo', () => mandarDeNovo(m.text)],
     ];
   };
+  const filaMsgs = filaDeMensagens(id, { aoTirar: fim.tirouDaFila, verTerminal: () => S.desktop && trocarModo('terminal'), enterSalva: true });
+  const baixo = el('div', { class: 'p-baixo' }, pedidos, nota, filaMsgs.raiz, doca);
   const escritor = escritorDaConversa(fim, (m) => criarMensagem(m, acoesDaSua(m)));
   const busca = buscaNaConversa(conversa);
   const vistaConversa = el('div', { class: 'p-corpo' }, info, tela.painel, busca.raiz, conversa, baixo);
@@ -1926,7 +1853,8 @@ function criarPainel(id, opts = {}) {
     if (campo.value.startsWith('/') && !comandos) {
       comandos = [];
       mandar({ t: 'comandos', instance: id }, (erro, r) => {
-        comandos = erro ? [] : (r.itens || []).map((c) => ({ nome: String(c.nome || c.name || '').replace(/^\//, ''), descricao: c.descricao || c.description || '' })).filter((c) => c.nome);
+        if (erro) return void (comandos = null); // tenta de novo na proxima letra
+        comandos = (r.itens || []).map((c) => ({ nome: String(c.nome || c.name || '').replace(/^\//, ''), descricao: c.descricao || c.description || '' })).filter((c) => c.nome);
         filtrarComandos();
       });
     }
@@ -1962,6 +1890,13 @@ function criarPainel(id, opts = {}) {
     }
   });
   campo.addEventListener('blur', () => setTimeout(() => (listaComandos.hidden = true), 120));
+  // O computador recusou: o texto volta para a caixa, junto do que ja foi escrito depois.
+  function devolver(texto, vao = []) {
+    campo.value = [texto, campo.value].filter(Boolean).join('\n\n');
+    anexos = [...vao, ...anexos];
+    desenharAnexos();
+    ajustarAltura();
+  }
   form.addEventListener('submit', (ev) => {
     ev.preventDefault();
     if (anexos.some((a) => a.estado === 'enviando')) return avisar('Espere os anexos terminarem de subir.');
@@ -1972,20 +1907,15 @@ function criarPainel(id, opts = {}) {
     if (!texto) return;
     // A mensagem aparece na conversa na hora. Se o computador recusar, ela volta para a caixa.
     const escrito = campo.value;
-    const desistir = fim.mandou(texto, criarMensagem({ role: 'user', text: texto }));
+    const respondeu = fim.mandou(texto);
     campo.value = '';
     passoHistorico = -1;
     anexos = anexos.filter((a) => !prontosAgora.includes(a));
     desenharAnexos();
     ajustarAltura();
     mandar({ t: 'send', instance: id, text: texto }, (erro) => {
-      if (!erro) return;
-      desistir?.();
-      if (!campo.value) campo.value = escrito;
-      anexos = [...prontosAgora, ...anexos];
-      desenharAnexos();
-      ajustarAltura();
-      avisar(erro);
+      respondeu(erro);
+      if (erro) (devolver(escrito, prontosAgora), avisar(erro));
     });
   });
 
@@ -2148,7 +2078,10 @@ function criarPainel(id, opts = {}) {
     fit = new FitAddon.FitAddon();
     term.loadAddon(fit);
     term.open(caixaTerminal);
-    term.onData((data) => ligadoCru && mandar({ t: 'cruEntrada', instance: id, data }));
+    // em pedacos: o servidor recusa entradas grandes, e um texto colado sumiria inteiro (o "u" nao parte um emoji)
+    term.onData((data) => {
+      if (ligadoCru) for (const pedaco of data.match(/[\s\S]{1,4000}/gu) || []) mandar({ t: 'cruEntrada', instance: id, data: pedaco });
+    });
     // Ctrl+C com texto marcado copia; o resto vai para o programa. Os atalhos do duckV, dentro do
     // terminal, levam Shift junto (Ctrl+Shift+K...), para nao roubar as teclas do agente.
     term.attachCustomKeyEventHandler((ev) => {
@@ -2160,12 +2093,19 @@ function criarPainel(id, opts = {}) {
         return false;
       }
       if (mod && ev.shiftKey && ev.key.toLowerCase() === 'v') {
-        navigator.clipboard.readText().then((t) => t && ligadoCru && mandar({ t: 'cruEntrada', instance: id, data: t.slice(0, 8000) }));
+        ev.preventDefault(); // o navegador tambem colaria, e o texto sairia em dobro
+        navigator.clipboard.readText().then((t) => t && term.paste(t));
         return false;
       }
+      // Ctrl+V fica com o navegador, que cola o texto; sem isto iria so a tecla para o programa
+      if (mod && !ev.altKey && ev.key.toLowerCase() === 'v') return false;
       if (mod && ev.shiftKey) return false;
       return true;
     });
+    // so imagem na area de transferencia: o Ctrl+V vai para o agente, que a le
+    caixaTerminal.addEventListener('paste', (ev) => {
+      if (!ev.clipboardData.getData('text') && ligadoCru) mandar({ t: 'cruEntrada', instance: id, data: '\x16' });
+    }, true);
     observador.observe(caixaTerminal);
   }
   function ajustarTerminal() {
@@ -4162,16 +4102,29 @@ function criarComputador() {
   const agentes = interruptor(true, (v) => mudar({ agentes: v }), 'Agentes podem pedir para usar a tela');
   const mudar = (o) => mandar({ t: 'telaPermissao', ...o }, (erro) => erro && avisar(erro));
   const niveis = [
-    ['nao', 'Não', 'Nenhum celular vê este computador.'],
-    ['ver', 'Só ver', 'Celulares conectados veem a tela ao vivo, sem tocar em nada.'],
-    ['controlar', 'Ver e controlar', 'Celulares conectados também clicam, digitam e trocam de janela, como se estivessem aqui.'],
-  ].map(([v, t, a]) => [v, el('button', { class: 'escolha', type: 'button', role: 'radio', onclick: () => mudar({ celular: v }) }, el('i', { class: 'radio' }), el('span', { class: 't' }, el('b', { text: t }), el('span', { text: a })))]);
+    { v: 'nao', t: 'Não vê', apoio: 'Este celular não vê a tela.' },
+    { v: 'ver', t: 'Só ver', apoio: 'Vê a tela ao vivo, sem tocar em nada.' },
+    { v: 'controlar', t: 'Ver e controlar', apoio: 'Também clica, digita e troca de janela, como se estivesse aqui.' },
+  ];
+  // uma linha por aparelho; ela so e refeita quando a lista muda, para nao fechar um menu aberto
+  const lista = el('ul', { class: 'aparelhos' });
+  let marca = '';
+  let menus = new Map();
+  function desenharAparelhos(aps) {
+    const nova = JSON.stringify(aps.map((a) => [a.id, a.nome]));
+    if (nova !== marca) {
+      marca = nova;
+      menus = new Map(aps.map((a) => [a.id, seletor({ opcoes: niveis, valor: a.tela, rotulo: `O que ${a.nome} pode fazer com a tela`, aoMudar: (v) => mudar({ aparelho: a.id, celular: v }) })]));
+      lista.replaceChildren(...(aps.length ? aps.map((a) => el('li', null, icone('device-mobile', 22), el('span', { class: 't' }, el('b', { text: a.nome })), menus.get(a.id))) : [el('li', { class: 'p-nota', text: 'Nenhum aparelho conectado ainda. Conecte em Celulares.' })]));
+    }
+    for (const a of aps) if (menus.get(a.id).value !== a.tela) menus.get(a.id).value = a.tela;
+  }
   const vendo = el('p', { class: 'ajuda' });
   const permissoes = el(
     'div',
     { class: 'comp-permissoes' },
     el('section', { class: 'bloco' }, el('h3', { text: 'Agentes' }), el('div', { class: 'linha-opcao' }, el('span', { class: 't' }, el('b', { text: 'Podem pedir para usar a tela' }), el('span', { text: 'Cada sessão pede antes, diz para quê e recebe 30 minutos. Você para a qualquer momento.' })), agentes), el('p', { class: 'ajuda', text: 'O agente não digita em terminais nem no menu Iniciar, não abre gerenciadores de senha, não mexe no duckV e solta o mouse quando você pega nele. Senhas, compras e códigos ficam com você.' })),
-    el('section', { class: 'bloco' }, el('h3', { text: 'Tela no celular' }), el('div', { class: 'escolhas', role: 'radiogroup', 'aria-label': 'Tela no celular' }, niveis.map(([, b]) => b)), vendo),
+    el('section', { class: 'bloco' }, el('h3', { text: 'Tela no celular' }), el('p', { class: 'ajuda', text: 'Cada aparelho tem a própria permissão. Um celular novo começa sem ver a tela.' }), lista, vendo),
   );
   const indisponivel = el('p', { class: 'aviso-faixa neutra', hidden: true });
   const raiz = el('div', { class: 'pagina' }, el('div', { class: 'pagina-largura' }, el('div', null, el('h2', { class: 'titulo-pagina', text: 'Tela do computador' }), sub), indisponivel, visor.raiz, longe, permissoes, el('section', { class: 'bloco' }, el('h3', { text: 'O que foi feito' }), registro.raiz)));
@@ -4189,7 +4142,7 @@ function criarComputador() {
       longe.hidden = c.maquina;
       longe.textContent = !podeVerTela() ? 'A tela está fechada para outros aparelhos. Só dá para abrir no próprio computador, nesta mesma página.' : podeMexerNaTela() ? 'Clique na imagem para usar o mouse e o teclado. Shift+Esc devolve o teclado ao duckV.' : 'Só ver está liberado.';
       agentes.setAttribute('aria-checked', String(!!c.agentes));
-      for (const [v, b] of niveis) b.setAttribute('aria-checked', String(c.celular === v));
+      if (c.maquina) desenharAparelhos(c.aparelhos || []);
       vendo.textContent = c.vendo?.length ? `Vendo agora: ${c.vendo.join(', ')}.` : 'Ninguém está vendo agora.';
       registro.atualizar();
       visor.raiz.hidden = !aoVivo;
@@ -4202,12 +4155,32 @@ function criarComputador() {
     },
   };
 }
+// Dois celulares do mesmo modelo chegam com o mesmo nome: aqui da para dizer de quem e cada um.
+function renomearAparelho(a) {
+  const dl = dialogo('Nome do aparelho', 'É como ele aparece neste computador e nas conversas.');
+  const campo = el('input', { type: 'text', id: 'nome-aparelho', value: a.nome, maxLength: 40 });
+  const erro = el('p', { class: 'erro', role: 'alert', hidden: true });
+  dl.corpo.append(el('div', { class: 'campo' }, el('label', { for: 'nome-aparelho', text: 'Nome' }), campo), erro);
+  dl.pe.append(el('span', { class: 'espaco' }), el('button', { class: 'botao texto', type: 'button', text: 'Cancelar', onclick: () => dl.d.close() }), el('button', { class: 'botao principal', type: 'submit', text: 'Salvar' }));
+  dl.form.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    mandar({ t: 'aparelhoNome', id: a.id, nome: campo.value }, (e) => {
+      if (!e) return dl.d.close();
+      erro.textContent = e;
+      erro.hidden = false;
+    });
+  });
+  dl.d.showModal();
+  campo.select();
+}
 function criarCelulares() {
   const raiz = el('div', { class: 'pagina' });
   let marca = '';
+  const situacao = (a) => `${a.ligado ? 'Ligado agora' : a.visto ? `Visto por último ${haQuanto(a.visto)}` : 'Ainda não apareceu'}. Conectado em ${fData.format(a.criado).replace(/\.$/, '')}.`;
   function atualizar() {
     const dk = S.desktop;
-    const nova = JSON.stringify([dk?.link, dk?.aparelhos, !!dk]);
+    // o texto entra na marca: "ha 5 min" anda sozinho, e "visto" mudar sem mudar o texto nao refaz a lista
+    const nova = JSON.stringify([dk?.link, dk?.aparelhos.map((a) => [a.id, a.nome, situacao(a)]), !!dk]);
     if (nova === marca) return;
     marca = nova;
     if (!dk) {
@@ -4217,27 +4190,33 @@ function criarCelulares() {
     const lista = el(
       'ul',
       { class: 'aparelhos' },
-      dk.aparelhos.length
-        ? dk.aparelhos.map((a) =>
-            el(
-              'li',
-              null,
-              icone('device-mobile', 22),
-              el('span', { class: 't' }, el('b', { text: a.nome }), el('span', { text: `Conectado em ${fData.format(a.criado)}` })),
-              duasVezes(el('button', { class: 'botao perigo pequeno', type: 'button' }, el('span', { text: 'Desconectar' })), 'Desconectar', () => mandar({ t: 'aparelhoTirar', id: a.id }, (e) => avisar(e || `${a.nome} desconectado`))),
-            ),
-          )
-        : el('li', { class: 'p-nota', text: 'Nenhum aparelho conectado ainda.' }),
+      dk.aparelhos.map((a) =>
+        el(
+          'li',
+          null,
+          icone('device-mobile', 22),
+          el('span', { class: 't' }, el('b', { text: a.nome }), el('span', { text: situacao(a) })),
+          el('button', { class: 'so-icone', type: 'button', 'aria-label': `Mudar o nome de ${a.nome}`, title: 'Mudar o nome', onclick: () => renomearAparelho(a) }, icone('pencil-simple', 18)),
+          duasVezes(el('button', { class: 'botao perigo pequeno', type: 'button' }, el('span', { text: 'Desconectar' })), 'Desconectar', () => mandar({ t: 'aparelhoTirar', id: a.id }, (e) => avisar(e || `${a.nome} desconectado`))),
+        ),
+      ),
     );
+    // quem ja entrou vem primeiro: cortar um acesso nao pode depender de rolar a pagina
+    const n = dk.aparelhos.length;
+    const conectados = n
+      ? el('section', { class: 'bloco' }, el('h3', { text: 'Aparelhos conectados' }), el('p', { class: 'ajuda', text: 'Desconectar corta o acesso na hora, sem mexer nos outros.' }), lista,
+          n > 1 ? el('div', { class: 'chips' }, duasVezes(el('button', { class: 'botao perigo pequeno', type: 'button' }, el('span', { text: 'Desconectar todos' })), 'Desconectar todos', () => mandar({ t: 'aparelhoTirarTodos' }, (e) => avisar(e || 'Todos os aparelhos foram desconectados')))) : null)
+      : null;
     raiz.replaceChildren(
       el(
         'div',
         { class: 'pagina-largura' },
         el('div', null, el('h2', { class: 'titulo-pagina', text: 'Celulares' }), el('p', { class: 'sub', text: 'Acompanhe e comande as mesmas sessões pelo app duckV no Android, ou pelo navegador no iPhone, no Mac e em outros computadores.' })),
+        conectados,
         el(
           'section',
           { class: 'bloco' },
-          el('h3', { text: 'Conectar um celular' }),
+          el('h3', { text: n ? 'Conectar outro celular' : 'Conectar um celular' }),
           el(
             'div',
             { class: 'par-grade' },
@@ -4248,7 +4227,7 @@ function criarCelulares() {
               el(
                 'ol',
                 { class: 'passos' },
-                el('li', null, 'Abra o app ', el('b', { text: 'duckV' }), ' no celular e toque em ', el('b', { text: 'Conectar' }), '.'),
+                el('li', null, 'Abra o app ', el('b', { text: 'duckV' }), ' no celular e toque em ', el('b', { text: 'Escanear código' }), '. Se ele já usa outro computador, toque antes no nome do computador, no alto, e em ', el('b', { text: 'Conectar outro computador' }), '.'),
                 el('li', null, 'Aponte a câmera para o código ao lado.'),
                 el('li', null, 'O celular mostra ', el('b', { text: '4 números' }), ': esta janela vai pedir que você os digite.'),
               ),
@@ -4290,7 +4269,6 @@ function criarCelulares() {
           ),
           el('p', { class: 'ajuda', text: 'O link sozinho não dá acesso: o aparelho só entra depois que você digita aqui os 4 números que aparecem nele.' }),
         ),
-        el('section', { class: 'bloco' }, el('h3', { text: 'Aparelhos conectados' }), el('p', { class: 'ajuda', text: 'Cada aparelho tem a própria chave. Desconectar apaga a chave daquele aparelho na hora.' }), lista),
       ),
     );
   }

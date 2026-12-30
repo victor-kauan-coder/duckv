@@ -28,7 +28,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Difference
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.foundation.layout.ime
 import androidx.compose.material.icons.rounded.FolderOff
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -49,6 +51,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,14 +107,14 @@ private fun lerDiff(m: JSONObject) = Diff(
 private val ESTADO_ARQUIVO = mapOf("novo" to "Novo", "apagado" to "Apagado", "renomeado" to "Renomeado")
 private val CAB = Regex("""^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$""")
 
-/** "@@ -12,7 +12,9 @@ fun x" vira "Linhas 12 a 20 · fun x" (as de depois; num arquivo apagado, as de antes). */
+/** "@@ -12,7 +12,9 @@ fun x" vira "Linhas 12 a 20, fun x" (as de depois; num arquivo apagado, as de antes). */
 private fun tituloDoTrecho(cab: String): String {
     val m = CAB.find(cab) ?: return cab
     val g = m.groupValues
     val depois = g[4].ifEmpty { "1" }.toInt()
     val (ini, qtd) = if (depois > 0) g[3].toInt() to depois else g[1].toInt() to g[2].ifEmpty { "1" }.toInt()
     val faixa = if (qtd > 1) "Linhas $ini a ${ini + qtd - 1}" else "Linha $ini"
-    return if (g[5].isNotBlank()) "$faixa · ${g[5].trim()}" else faixa
+    return if (g[5].isNotBlank()) "$faixa, ${g[5].trim()}" else faixa
 }
 
 private fun linhaDoComentario(c: Comentario) =
@@ -130,7 +133,7 @@ private fun Numeros(somadas: Int, tiradas: Int) {
 private fun SeloEstado(estado: String) {
     val rotulo = ESTADO_ARQUIVO[estado] ?: return
     val c = cores
-    Text(rotulo, style = Texto.pequeno.copy(fontWeight = FontWeight.Medium), color = c.apoio, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(c.cartaoAlto).padding(horizontal = 8.dp, vertical = 2.dp))
+    Text(rotulo, style = Texto.pequeno.copy(fontWeight = FontWeight.Medium), color = c.apoio, modifier = Modifier.clip(FormaBotao).background(c.cartaoAlto).padding(horizontal = 8.dp, vertical = 2.dp))
 }
 
 @Composable
@@ -193,7 +196,7 @@ fun Mudancas(s: Sessao, cor: Color) {
                 d.arquivos.isEmpty() -> Vazio(Icons.Rounded.CheckCircle, "Nada mudou desde o último commit", "Quando o agente mexer em algum arquivo desta pasta, a mudança aparece aqui.")
                 else -> LazyColumn(Modifier.fillMaxSize(), state = lista, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 24.dp)) {
                     item(key = "lista") {
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.cartao).padding(vertical = 4.dp)) {
+                        Column(Modifier.fillMaxWidth().clip(FormaCartao).background(c.cartao).padding(vertical = 4.dp)) {
                             d.arquivos.forEachIndexed { i, f ->
                                 Row(
                                     Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "Ir para o arquivo") {
@@ -279,7 +282,7 @@ fun Mudancas(s: Sessao, cor: Color) {
                                         Text("Comentário sobre a linha $num", style = Texto.rotulo, color = c.apoio)
                                         OutlinedTextField(
                                             rascunho, { rascunho = it }, Modifier.fillMaxWidth().focusRequester(foco), minLines = 2, maxLines = 6,
-                                            textStyle = Texto.corpo.copy(color = c.texto), shape = RoundedCornerShape(12.dp),
+                                            textStyle = Texto.corpo.copy(color = c.texto), shape = FormaBotao,
                                             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.texto, unfocusedBorderColor = c.linha, cursorColor = c.primario, focusedContainerColor = c.superficie, unfocusedContainerColor = c.superficie),
                                         )
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
@@ -355,48 +358,46 @@ private fun Vazio(icone: androidx.compose.ui.graphics.vector.ImageVector, titulo
 }
 
 // ------------------------------------------------------------ mensagens na fila
-// Enquanto o agente trabalha, o que voce manda espera no computador: cada mensagem vira um cartao "Na fila"
-// acima da caixa, com editar e tirar. Elas saem sozinhas quando o turno acaba.
+// Enquanto o agente trabalha, o que voce manda espera no computador. A fila fica colada na caixa, uma linha por
+// mensagem, para sobrar tela: tocar edita, a seta manda agora (interrompe) e o X tira. Elas saem sozinhas
+// quando o turno acaba.
 @Composable
-fun CartoesNaFila(s: Sessao) {
+fun FilaDeMensagens(s: Sessao, editando: String?, aoEditar: (io.github.duckv.app.NaFila) -> Unit) {
     if (s.fila.isEmpty()) return
     val c = cores
     val aviso = LocalAviso.current
-    var editando by remember(s.id) { mutableStateOf<String?>(null) }
-    var texto by remember(s.id) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("")) }
-    LaunchedEffect(s.fila) { if (editando != null && s.fila.none { it.id == editando }) editando = null }
-    // varias na fila: a lista rola, para a conversa nao sumir
-    Column(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (item in s.fila) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.cartao).padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 12.dp)) {
-                if (editando == item.id) {
-                    val foco = remember { FocusRequester() }
-                    LaunchedEffect(Unit) { runCatching { foco.requestFocus() } }
-                    Text("Editar a mensagem na fila", style = Texto.rotulo, color = c.apoio, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp))
-                    OutlinedTextField(
-                        texto, { texto = it }, Modifier.fillMaxWidth().padding(end = 12.dp).focusRequester(foco), maxLines = 6,
-                        textStyle = Texto.corpo.copy(color = c.texto), shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.texto, unfocusedBorderColor = c.linha, cursorColor = c.primario, focusedContainerColor = c.superficie, unfocusedContainerColor = c.superficie),
-                    )
-                    Row(Modifier.fillMaxWidth().padding(top = 8.dp, end = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                        Botao("Cancelar", { editando = null }, peso = Peso.Quieto)
-                        Botao("Salvar", {
-                            val t = texto.text.trim()
-                            if (t.isEmpty()) aviso("A mensagem ficou vazia. Para desistir dela, toque em Tirar da fila.")
-                            else Hub.filaEditar(s.id, item.id, t) { e, _ -> if (e != null) aviso(e) else editando = null }
-                        }, peso = Peso.Principal)
+    val desfazer = LocalDesfazer.current
+    var aberta by rememberSaveable(s.id) { mutableStateOf(false) }
+    val teclado = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+    val cabem = if (teclado) 1 else 2
+    val vistas = if (aberta || s.fila.size <= cabem) s.fila else s.fila.take(cabem)
+    val forma = FormaCartao
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(forma).background(c.cartao)) {
+        Column(Modifier.heightIn(max = if (teclado) 144.dp else 240.dp).verticalScroll(rememberScrollState())) {
+            vistas.forEachIndexed { i, item ->
+                if (i > 0) Divisoria(Modifier.padding(start = 44.dp))
+                Row(Modifier.fillMaxWidth().background(if (editando == item.id) c.marcado else androidx.compose.ui.graphics.Color.Transparent), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "Editar a mensagem na fila") { aoEditar(item) }.heightIn(min = 48.dp).padding(start = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.HourglassTop, "Na fila", tint = c.apoio, modifier = Modifier.size(18.dp))
+                        Text(anexosDoTexto(semMarcaVoz(item.texto)).let { (t, a) -> t.ifBlank { plural(a.size, "anexo", "anexos") } }.replace('\n', ' '), style = Texto.apoio, color = c.texto, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 12.dp))
                     }
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.HourglassTop, null, tint = c.apoio, modifier = Modifier.size(16.dp))
-                        Text("Na fila", style = Texto.rotulo, color = c.apoio, modifier = Modifier.padding(start = 6.dp).weight(1f))
-                        IconButton({ editando = item.id; texto = androidx.compose.ui.text.input.TextFieldValue(item.texto, androidx.compose.ui.text.TextRange(item.texto.length)) }) { Icon(Icons.Rounded.Edit, "Editar a mensagem na fila", tint = c.apoio) }
-                        IconButton({ Hub.filaTirar(s.id, item.id) { e, _ -> aviso(e ?: "Tirada da fila") } }) { Icon(Icons.Rounded.Close, "Tirar da fila", tint = c.apoio) }
-                    }
-                    Text(item.texto, style = Texto.corpo, color = c.texto, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 12.dp))
+                    IconButton({ Hub.filaAgora(s.id, item.id) { e, _ -> aviso(e ?: "Enviando agora") } }) { Icon(Icons.Rounded.ArrowUpward, "Enviar agora", tint = c.realce) }
+                    IconButton({
+                        Hub.filaTirar(s.id, item.id) { e, _ -> if (e != null) aviso(e) else desfazer("Tirada da fila") { Hub.enviar(s.id, item.texto) { er, _ -> if (er != null) aviso(er) } } }
+                    }) { Icon(Icons.Rounded.Close, "Tirar da fila", tint = c.apoio) }
                 }
             }
         }
+        if (s.fila.size > cabem) Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button) { aberta = !aberta }.heightIn(min = 44.dp).padding(start = 44.dp, end = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(if (aberta) "Mostrar menos" else "Mais ${s.fila.size - cabem} na fila", style = Texto.rotulo, color = c.realce)
+        }
+        if (s.filaAviso != null) Text(s.filaAviso, style = Texto.pequeno, color = c.realce, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 12.dp))
     }
 }
 
@@ -416,7 +417,7 @@ fun BarraBusca(texto: String, aoMudar: (String) -> Unit, atual: Int, total: Int,
             texto, aoMudar, Modifier.weight(1f).focusRequester(foco), singleLine = true,
             placeholder = { Text("Buscar na conversa", color = c.apoio) },
             leadingIcon = { Icon(Icons.Rounded.Search, null, tint = c.apoio) },
-            textStyle = Texto.corpo.copy(color = c.texto), shape = RoundedCornerShape(12.dp),
+            textStyle = Texto.corpo.copy(color = c.texto), shape = FormaBotao,
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { aoProximo() }),
             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.texto, unfocusedBorderColor = c.linha, cursorColor = c.primario, focusedContainerColor = c.superficie, unfocusedContainerColor = c.superficie),
@@ -470,7 +471,7 @@ fun FolhaHistorico(itens: List<String>, aoEscolher: (String) -> Unit, aoFechar: 
 @Composable
 fun ListaArquivos(itens: List<String>, aoEscolher: (String) -> Unit) {
     val c = cores
-    Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.cartao)) {
+    Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().clip(FormaCartao).background(c.cartao)) {
         Text("Arquivos da pasta", style = Texto.pequeno, color = c.apoio, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 2.dp))
         LazyColumn(Modifier.heightIn(max = 264.dp)) {
             items(itens, key = { it }) { caminho ->

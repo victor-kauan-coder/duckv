@@ -149,7 +149,7 @@ ok(!all.some((m) => /interno/.test(m.text)), 'blocos internos nao aparecem');
 await client.notification({ method: 'notifications/claude/channel/permission_request', params: { request_id: 'abcde', tool_name: 'Bash', description: 'Roda os testes', input_preview: '{"command":"npm test"}' } });
 await sleep(600);
 inst = state.instances.find((i) => i.id === 'conta2-teste');
-ok(inst.status === 'waiting' && inst.perms[0]?.id === 'abcde' && inst.perms[0].toolUseId === 'toolu_1', 'pedido de permissao aparece no celular, ligado a chamada');
+ok(inst.status === 'waiting' && inst.perms[0]?.id === 'abcde' && inst.perms[0].toolUseId === 'toolu_1' && inst.perms[0].preview === 'npm test', 'pedido de permissao aparece no celular, ligado a chamada');
 phone.send(JSON.stringify({ t: 'verdict', instance: 'conta2-teste', request_id: 'abcde', behavior: 'allow', ref: 1 }));
 await sleep(600);
 const v = fromChannel.find((n) => n.method === 'notifications/claude/channel/permission');

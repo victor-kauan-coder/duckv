@@ -262,6 +262,23 @@ let espera = 800;
 let ref = 0;
 const pendentes = new Map();
 
+// Ao trocar de rede ou acordar, o celular pode achar que segue ligado sem estar: o pedido ficaria sem resposta e
+// o botao, desligado. Um "ping" sem volta derruba a ligacao, e a pagina reconecta.
+let ouviu = 0; // quando chegou a ultima mensagem do computador
+function conferirLigacao() {
+  const w = ws;
+  if (w?.readyState !== 1) return;
+  const t = Date.now();
+  w.send('{"t":"ping"}');
+  setTimeout(() => {
+    if (ws !== w || ouviu >= t) return;
+    const caiu = w.onclose;
+    w.onclose = w.onmessage = null;
+    w.close();
+    caiu();
+  }, 5000);
+}
+
 // Envia ao computador. Com `aoResponder`, chama de volta com (erro, resposta).
 function mandar(obj, aoResponder) {
   if (!ws || ws.readyState !== 1) {
@@ -271,11 +288,13 @@ function mandar(obj, aoResponder) {
   if (aoResponder) {
     obj.ref = ++ref;
     pendentes.set(obj.ref, aoResponder);
+    setTimeout(() => pendentes.has(obj.ref) && conferirLigacao(), 8000);
   }
   ws.send(JSON.stringify(obj));
 }
 
 function ligar() {
+  if (ws) return; // voltar para a pagina ja religou
   const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
   ws = new WebSocket(`${proto}${location.host}/ws`);
   ws.onopen = () => {
@@ -287,6 +306,7 @@ function ligar() {
     desenhar();
   };
   ws.onmessage = (ev) => {
+    ouviu = Date.now();
     let m;
     try {
       m = JSON.parse(ev.data);
@@ -327,7 +347,7 @@ function ligar() {
     for (const f of pendentes.values()) f('Sem conexão com o computador.');
     pendentes.clear();
     try {
-      const r = await fetch('/api/state', { credentials: 'same-origin' });
+      const r = await fetch('/api/state', { credentials: 'same-origin', signal: AbortSignal.timeout?.(5000) });
       S.pareado = r.status !== 401;
     } catch {
       /* computador fora do ar: continua tentando */
@@ -342,6 +362,7 @@ function ligar() {
 document.addEventListener('visibilitychange', () => {
   const visivel = document.visibilityState === 'visible';
   mandar({ t: 'vis', visible: visivel });
+  if (visivel && ws) conferirLigacao();
   if (visivel && !ws && S.pareado) ligar();
 });
 
@@ -465,7 +486,7 @@ function cartaoPedido(conta, sessao, perm) {
   });
   return el(
     'section',
-    { class: 'pedido', 'data-id': perm.id, 'aria-label': 'Pedido de permissão' },
+    { class: 'pedido', 'aria-label': 'Pedido de permissão' },
     el('h2', { text: `${conta.nome} pede permissão em ${nomeDaSessao(sessao)}` }),
     el('p', { class: 'oque' }, el('b', { text: perm.tool }), perm.desc ? ` ${perm.desc}` : ''),
     perm.preview ? el('pre', { text: perm.preview, tabIndex: 0 }) : null,
@@ -477,11 +498,26 @@ function cartaoPedido(conta, sessao, perm) {
 
 // Pergunta que o Claude Code mostra no terminal de uma sessao aberta pelo
 // celular (por exemplo, se voce confia na pasta): vira botoes.
-function cartaoPergunta(conta, sessao, id) {
-  const tecla = (k, ok) => mandar({ t: 'key', instance: sessao.id, key: k }, (erro) => erro && avisar(erro));
-  return el(
+function cartaoPergunta(conta, sessao) {
+  // Um segundo toque iria para a tela seguinte. Se a pergunta continuar aberta, os botoes voltam.
+  const responder = (pedido) => {
+    const botoes = cartao.querySelectorAll('.respostas button');
+    for (const b of botoes) b.disabled = true;
+    mandar({ instance: sessao.id, ...pedido }, (erro) => {
+      if (erro) avisar(erro);
+      setTimeout(() => botoes.forEach((b) => (b.disabled = false)), erro ? 0 : 3000);
+    });
+  };
+  const tecla = (k) => responder({ t: 'key', key: k });
+  // "Type something": a resposta escrita vai junto com a opcao
+  const escrita = (o) => {
+    const texto = el('textarea', { rows: 2, 'aria-label': 'Sua resposta', placeholder: 'Escreva a resposta' });
+    const caixa = el('div', { class: 'recado', hidden: true }, texto, el('button', { class: 'botao principal', type: 'button', text: 'Responder', onclick: () => (texto.value.trim() ? responder({ t: 'responder', tecla: o.tecla, texto: texto.value.trim() }) : texto.focus()) }));
+    return [el('button', { class: 'botao', type: 'button', onclick: () => ((caixa.hidden = !caixa.hidden), caixa.hidden || texto.focus()) }, el('span', { class: 'numero', text: o.tecla }), el('span', { text: 'Escrever a resposta' })), caixa];
+  };
+  const cartao = el(
     'section',
-    { class: 'pedido', 'data-id': id, 'aria-label': 'Pergunta do Claude Code' },
+    { class: 'pedido', 'aria-label': 'Pergunta do Claude Code' },
     el('h2', { text: `O Claude Code pergunta em ${nomeDaSessao(sessao)}` }),
     // A tela inteira acima das opcoes: se for um pedido de permissao, o comando aparece completo.
     sessao.pergunta.contexto
@@ -490,7 +526,8 @@ function cartaoPergunta(conta, sessao, id) {
     el(
       'div',
       { class: 'respostas' },
-      sessao.pergunta.opcoes.map((o) => {
+      sessao.pergunta.opcoes.flatMap((o) => {
+        if (o.livre) return escrita(o);
         const b = el('button', { class: 'botao', type: 'button', onclick: o.confirmar ? null : () => tecla(o.tecla) }, el('span', { class: 'numero', text: o.tecla }), el('span', { text: o.rotulo }));
         // Permissao que vale para sempre pede um segundo toque.
         return o.confirmar ? duasVezes(b, o.rotulo, () => tecla(o.tecla)) : b;
@@ -503,23 +540,25 @@ function cartaoPergunta(conta, sessao, id) {
       el('button', { class: 'botao', type: 'button', onclick: () => (location.hash = `#/s/${encodeURIComponent(sessao.id)}/terminal`) }, 'Ver a tela'),
     ),
   );
+  return cartao;
 }
 
 function cartaoLocal(conta, sessao) {
   return el(
     'section',
-    { class: 'pedido local', 'data-id': `local-${sessao.id}` },
+    { class: 'pedido local' },
     el('h2', { text: `${nomeDaSessao(sessao)} espera você ${sessao.hosted ? 'na tela da sessão' : sessao.origem === 'nuvem' || sessao.origem === 'cowork' ? 'na nuvem' : 'no computador'}` }),
     el('p', {
       class: 'oque',
       text: sessao.hosted
-        ? 'O pedido está na tela do terminal desta sessão. Abra Controles e toque em Ver a tela do terminal.'
+        ? 'O pedido está no terminal desta sessão.'
         : sessao.origem === 'nuvem' || sessao.origem === 'cowork'
           ? sessao.activity || 'Responda no site ou no app do Claude.'
         : sessao.localAsk?.tool
           ? `${sessao.localAsk.tool} ${sessao.localAsk.text || ''}`.trim()
           : 'Esse pedido não chegou ao celular. Responda na janela da sessão.',
     }),
+    sessao.hosted && el('button', { class: 'botao principal', type: 'button', onclick: () => (location.hash = `#/s/${encodeURIComponent(sessao.id)}/terminal`) }, 'Responder no terminal'),
   );
 }
 
@@ -528,7 +567,12 @@ function sincronizarPedidos(caixa, itens) {
   const querem = new Map(itens.map((i) => [i.id, i]));
   for (const no of [...caixa.children]) if (!querem.has(no.dataset.id)) no.remove();
   const tem = new Set([...caixa.children].map((n) => n.dataset.id));
-  for (const [id, i] of querem) if (!tem.has(id)) caixa.append(i.criar());
+  for (const [id, i] of querem) {
+    if (tem.has(id)) continue;
+    const no = i.criar();
+    no.dataset.id = id;
+    caixa.append(no);
+  }
 }
 
 function pedidosDe(sessoes) {
@@ -539,9 +583,9 @@ function pedidosDe(sessoes) {
     const conta = contaDe(s);
     for (const p of s.perms) itens.push({ id: p.id, criar: () => cartaoPedido(conta, s, p) });
     if (s.hosted && s.pergunta && !s.perms.length) {
-      const id = `q:${s.id}:${s.pergunta.titulo}:${s.pergunta.opcoes.map((o) => o.rotulo).join('|')}`.slice(0, 300);
-      itens.push({ id, criar: () => cartaoPergunta(conta, s, id) });
-    } else if (!s.perms.length && s.status === 'waiting') noComputador.push({ id: `local-${s.id}`, criar: () => cartaoLocal(conta, s) });
+      const id = `q:${s.id}:${JSON.stringify(s.pergunta)}`; // com o contexto: a mesma pergunta pode ser de outro comando
+      itens.push({ id, criar: () => cartaoPergunta(conta, s) });
+    } else if (!s.perms.length && s.status === 'waiting') noComputador.push({ id: `local-${s.id}:${s.localAsk?.at || ''}`, criar: () => cartaoLocal(conta, s) });
   }
   return [...itens, ...noComputador];
 }
@@ -580,6 +624,7 @@ function blocoEquipe() {
         sessao = s;
         const c = contaDe(s);
         pintar(botao, c.cor);
+        vestirPato(p, c.pato);
         p.definir(estadoDoPato(s));
         nome.textContent = c.nome;
         faz.textContent = fazNaEquipe(s);
@@ -594,7 +639,7 @@ function blocoEquipe() {
     atualizar(g) {
       // Isolada, cada sessao abre na copia dela: a pasta que a tela mostra e sempre a do projeto.
       const onde = pasta(g.sessoes[0]?.equipe?.principal || g.sessoes[0]?.cwd);
-      tarefa.textContent = [plural(g.sessoes.length, 'pato', 'patos'), onde, g.sessoes[0] ? nomeDaSessao(g.sessoes[0]) : ''].filter(Boolean).join(' · ');
+      tarefa.textContent = [plural(g.sessoes.length, 'pato', 'patos'), onde, g.sessoes[0] ? nomeDaSessao(g.sessoes[0]) : ''].filter(Boolean).join(', ');
       tarefa.hidden = !tarefa.textContent;
       const r = resumoDaEquipe(g.sessoes);
       selo.lastChild.textContent = r.texto;
@@ -808,6 +853,7 @@ function criarConta(conta) {
     pintar(raiz, c.cor);
     nome.textContent = c.nome;
     const e = estadoDaConta(c);
+    vestirPato(pista, c.pato);
     pista.definir(e.bicho);
     faixa.dataset.vida = e.vida;
     estado.textContent = e.texto;
@@ -831,7 +877,7 @@ function criarConta(conta) {
 
 // ------------------------------------------------------------ uma sessao numa linha
 // A mesma linha no Inicio e em Conversas: o nome, ha quanto tempo, o que faz agora (ou a ultima resposta)
-// e, embaixo, a conta, a pasta, o modelo, as tarefas e as linhas mudadas.
+// e, embaixo, a conta e a pasta.
 const ORDEM_ESTADO = { waiting: 0, working: 1, error: 2, idle: 3 };
 const abertasEmOrdem = () =>
   S.sessoes.filter((s) => s.status !== 'ended').sort((a, b) => (precisa(a) ? 0 : ORDEM_ESTADO[a.status] ?? 4) - (precisa(b) ? 0 : ORDEM_ESTADO[b.status] ?? 4) || (b.updatedAt || 0) - (a.updatedAt || 0));
@@ -842,13 +888,8 @@ function linhaSessao(s) {
   const a = trabalha ? atividadeDe(s) : null;
   const t = trabalha ? turnoDe(s) : null;
   const agoraFaz = trabalha ? [a.titulo, a.detalhe].filter(Boolean).join(': ') : oQueFaz(s);
-  const feitas = s.tasks.filter((x) => x.status === 'completed').length;
-  const extra = [
-    nomeModelo(s.model),
-    s.tasks.length ? `${feitas} de ${s.tasks.length} tarefas` : '',
-    s.lines && (s.lines.add || s.lines.rem) ? `+${s.lines.add} −${s.lines.rem}` : '',
-    s.ctx?.pct != null ? `${Math.round(s.ctx.pct)}% do contexto` : '',
-  ].filter(Boolean);
+  // so o que ajuda a escolher a conversa: o resto esta dentro dela
+  const onde = pasta(s.cwd);
   const b = el(
     'button',
     { class: 'linha-sessao', type: 'button', 'data-como': pede ? 'pede' : s.status, onclick: () => (location.hash = `#/s/${encodeURIComponent(s.id)}`) },
@@ -856,8 +897,7 @@ function linhaSessao(s) {
     el('span', { class: 'ls-nome', text: nomeDaSessao(s) }),
     el('span', { class: 'ls-quando', text: t ? falta(agora() - t.em) : haQuanto(s.updatedAt || s.startedAt) }),
     el('span', { class: 'ls-faz', text: agoraFaz }),
-    el('span', { class: 'ls-onde' }, el('b', { text: conta.nome }), pasta(s.cwd) ? ` em ${pasta(s.cwd)}` : ''),
-    extra.length ? el('span', { class: 'ls-extra' }, extra.map((x) => el('span', { text: x }))) : null,
+    el('span', { class: 'ls-onde' }, el('b', { text: conta.nome }), onde && onde !== nomeDaSessao(s) ? ` em ${onde}` : '', (s.ctx?.pct ?? 0) >= 80 ? `, contexto em ${Math.round(s.ctx.pct)}%` : ''),
   );
   pintar(b, conta.cor);
   return el('li', null, b);
@@ -1159,13 +1199,34 @@ function folhaDeDetalhes(id) {
   };
 }
 
+// A janela que segura a conta: a de 5 horas, ou a da semana quando e ela que acabou.
+const apertado = (c) => (c.usage?.seven_day?.pct >= 100 ? c.usage.seven_day : c.usage?.five_hour);
+function ateQuando(u, t) {
+  if (u?.pct == null || !(u.resetsAt > t)) return u?.fresh ? 'reiniciou' : 'limite de 5 h';
+  if (u.resetsAt - t > 20 * 3600000) return `volta ${fDia.format(u.resetsAt).replace('-feira', '')}`;
+  return `${u.pct >= 100 ? 'volta às' : 'até'} ${fHora.format(u.resetsAt)}`;
+}
+// O que esta acontecendo, em poucas palavras, escrito no ceu da lagoa.
+function manchete() {
+  if (S.ligado === false) return 'Sem conexão';
+  if (!S.pronto || !S.ligado) return 'Conectando';
+  const contas = (f) => S.contas.filter((c) => vivas(c.id).some(f));
+  const pedem = contas(precisa);
+  const trabalham = contas((s) => s.status === 'working');
+  if (pedem.length) return pedem.length === 1 ? `${pedem[0].nome} espera você` : `${pedem.length} contas esperam você`;
+  if (trabalham.length) return trabalham.length === 1 ? `${trabalham[0].nome} está trabalhando` : `${trabalham.length} contas trabalhando`;
+  return S.contas.some((c) => vivas(c.id).length) ? 'Tudo pronto' : 'Lagoa calma';
+}
+
 function criarInicio() {
-  const ligacao = el('span', { class: 'ligacao' }, el('i'), el('span'));
   // A caixa do topo leva para a tela de abrir sessao, onde se escolhe a conta e a pasta.
-  const saudacao = el('h2');
+  const saudacao = el('h2', { 'aria-live': 'polite' });
   const abrir = el('button', { class: 'comecar', type: 'button', 'aria-label': 'Abrir uma sessão nova', onclick: () => (location.hash = '#/nova/_') }, el('span', { text: 'O que vamos fazer?' }), el('i', null, icone('arrow-up', 20)));
-  const resumo = el('p', { class: 'resumo-dia' });
-  const inicio = el('section', { class: 'boas-vindas', hidden: true }, el('div', null, saudacao, resumo), abrir);
+  // A lagoa: uma comporta por conta, com o nivel da agua no que resta do limite; embaixo, os numeros (o toque abre o uso).
+  const comportas = () => (S.contas.length ? S.contas.map((c) => ({ uso: apertado(c)?.pct || 0, estado: S.ligado ? estadoDaConta(c).bicho : 'dorme', pato: c.pato })) : [{ uso: 0, estado: 'dorme' }]);
+  const agua = telaDePixels('lagoa', (g, w, h, t) => pintarLagoa(g, w, h, ceuDeAgora(), comportas(), t, 92, LOCAL.pato !== 'nenhum'), () => LOCAL.pato !== 'parado' && !semMovimento.matches);
+  const placas = el('div', { class: 'placas' });
+  const inicio = el('section', { class: 'boas-vindas', hidden: true }, abrir);
   const semLigacao = el(
     'div',
     { class: 'faixa-aviso', role: 'alert', hidden: true },
@@ -1201,28 +1262,20 @@ function criarInicio() {
   const todas = el('button', { class: 'ligacao-texto', type: 'button', onclick: () => (location.hash = '#/conversas') });
   const vazio = el('p', { class: 'vazio' });
   const andamentoBloco = el('section', { class: 'bloco-inicio' }, el('div', { class: 'bloco-cab' }, el('h2', { text: 'Conversas abertas' }), todas), lista.raiz, vazio);
-  const limites = el('ul', { class: 'limites' });
-  const blocoLimites = el('section', { class: 'bloco-inicio' }, el('div', { class: 'bloco-cab' }, el('h2', { text: 'Limites' }), el('button', { class: 'ligacao-texto', type: 'button', text: 'Ver o uso', onclick: () => (location.hash = '#/uso') })), limites);
-  let marcaLimites = '';
-  function desenharLimites() {
+  let marcaPlacas = '';
+  function desenharPlacas() {
     const t = agora();
-    const parte = (u, rotulo) => {
-      const pct = typeof u?.pct === 'number' ? Math.round(u.pct) : null;
-      const i = el('i');
-      i.style.setProperty('--parte', String(Math.min(1, (pct || 0) / 100)));
-      return el('span', { class: 'limite', 'data-aperta': pct >= 85 ? 'sim' : 'nao' }, el('span', { class: 'limite-rotulo' }, rotulo, el('b', { text: pct == null ? 'sem leitura' : `${pct}%` })), el('span', { class: 'limite-barra', 'aria-hidden': 'true' }, i));
-    };
-    const m = JSON.stringify(S.contas.map((c) => [c.id, c.nome, c.cor, c.usage, Math.floor(t / 60000)]));
-    if (m === marcaLimites) return;
-    marcaLimites = m;
-    limites.replaceChildren(
+    const m = JSON.stringify([S.contas.map((c) => [c.id, c.nome, c.usage, estadoDaConta(c).texto]), Math.floor(t / 60000)]);
+    if (m === marcaPlacas) return;
+    marcaPlacas = m;
+    placas.parentElement.style.setProperty('--contas', String(Math.max(1, S.contas.length)));
+    placas.replaceChildren(
       ...S.contas.map((c) => {
-        const cinco = c.usage?.five_hour;
-        const b = el('button', { type: 'button', onclick: () => (location.hash = '#/uso') }, el('span', { class: 'ls-nome', text: c.nome }), el('span', { class: 'ls-quando', text: cinco?.resetsAt > t ? `reinicia em ${falta(cinco.resetsAt - t)}` : '' }), parte(cinco, '5 horas'), parte(c.usage?.seven_day, 'Semana'));
-        pintar(b, c.cor);
-        return el('li', null, b);
+        const u = apertado(c);
+        return el('button', { type: 'button', 'aria-description': estadoDaConta(c).texto, onclick: () => (location.hash = '#/uso') }, el('b', { text: c.nome }), el('span', { 'data-cheio': u?.pct >= 100 ? 'sim' : 'nao', text: u?.pct == null ? 'sem leitura' : `${Math.floor(u.pct)}% usado` }), el('small', { text: c.usage?.erro === 'login' ? 'saiu do login' : ateQuando(u, t) }));
       }),
     );
+    agua.quadro();
   }
   const esqueleto = el('div', { 'aria-hidden': 'true' }, ...[0, 1].map(() => el('div', { class: 'esqueleto' }, el('i'), el('i'), el('i'))));
   const botaoAvisos = el('button', { class: 'botao quieto', type: 'button', onclick: ativarAvisos }, icone('bell', 18), 'Ativar avisos neste celular');
@@ -1231,7 +1284,9 @@ function criarInicio() {
   const rodape = el('footer', { class: 'rodape' }, botaoAvisos, notaAvisos, semTerminal);
   const opcoes = el('button', { class: 'so-icone', type: 'button', 'aria-label': 'Opções', onclick: () => (location.hash = '#/opcoes') }, icone('gear-six', 24));
   const faixa = criarFaixaTela(() => (location.hash = '#/computador'));
-  const raiz = el('div', null, el('header', { class: 'barra' }, el('h1', { 'aria-label': 'duckV' }, 'duck', el('b', { text: 'V' })), el('div', { class: 'barra-acoes' }, ligacao, opcoes)), faixa.raiz, inicio, semLigacao, retomar, pedidos, equipes, esqueleto, andamentoBloco, blocoLimites, demo, rodape);
+  const raiz = el('div', null, el('header', { class: 'topo-lagoa' }, el('div', { class: 'lagoa-rola' }, el('div', null, agua.no, placas)), el('div', { class: 'topo-barra' }, el('h1', { text: 'duckV' }), opcoes), saudacao), faixa.raiz, semLigacao, pedidos, inicio, retomar, equipes, esqueleto, andamentoBloco, demo, rodape);
+  // titulo em duas linhas: o ceu cresce com ele em vez de cobrir os patos
+  new ResizeObserver(() => raiz.style.setProperty('--titulo', `${saudacao.offsetHeight}px`)).observe(saudacao);
 
   function avisos() {
     const pode = 'serviceWorker' in navigator && 'PushManager' in window && window.isSecureContext;
@@ -1245,7 +1300,7 @@ function criarInicio() {
       notaAvisos.textContent = 'Avisos com o app fechado só funcionam pelo endereço https do Tailscale.';
     } else if (Notification.permission === 'granted' && localStorage.getItem('avisos') === 'sim') {
       botaoAvisos.hidden = true;
-      notaAvisos.textContent = 'Avisos ativados: pedido de permissão, fim de tarefa e reinício de limite.';
+      notaAvisos.textContent = '';
     } else if (Notification.permission === 'denied') {
       botaoAvisos.hidden = true;
       notaAvisos.textContent = 'Os avisos estão bloqueados. Libere as notificações deste site nas configurações do navegador.';
@@ -1256,8 +1311,6 @@ function criarInicio() {
   }
 
   function atualizar() {
-    ligacao.lastChild.textContent = S.ligado ? 'Ligado' : S.ligado === false ? 'Sem conexão' : 'Conectando';
-    ligacao.dataset.ok = S.ligado ? 'sim' : S.ligado === false ? 'nao' : '';
     semLigacao.hidden = S.ligado !== false;
     faixa.atualizar();
     demo.hidden = !S.demo;
@@ -1269,8 +1322,9 @@ function criarInicio() {
     }
     esqueleto.hidden = S.pronto;
     inicio.hidden = !S.pronto || !S.host.available;
-    const h = new Date().getHours();
-    saudacao.textContent = h < 5 || h >= 18 ? 'Boa noite' : h < 12 ? 'Bom dia' : 'Boa tarde';
+    raiz.style.setProperty('--no-ceu', ceuDeAgora().texto);
+    const dito = manchete();
+    if (saudacao.textContent !== dito) saudacao.textContent = dito;
     rodape.hidden = !S.pronto;
     sincronizarPedidos(pedidos, pedidosDe(S.sessoes));
     // As equipes vem acima das contas, porque as sessoes delas chegam juntas e se leem juntas.
@@ -1280,17 +1334,15 @@ function criarInicio() {
       blocosEquipe.get(equipeFoco).raiz.scrollIntoView({ block: 'nearest', behavior: semMovimento.matches ? 'auto' : 'smooth' });
       equipeFoco = null;
     }
-    const ss = abertasEmOrdem();
-    const pedem = ss.filter(precisa).length;
-    const trabalham = ss.filter((s) => !precisa(s) && s.status === 'working').length;
-    resumo.textContent =
-      [pedem ? `${pedem === 1 ? 'Uma conversa espera' : `${pedem} conversas esperam`} você` : '', trabalham ? `${pedem ? '' : 'Agora, '}${plural(trabalham, 'trabalhando', 'trabalhando')}` : ''].filter(Boolean).join(', ') || (ss.length ? 'Tudo parado, esperando sua mensagem' : 'Nenhuma conversa aberta agora');
-    andamentoBloco.hidden = blocoLimites.hidden = !S.pronto;
+    const abertas = abertasEmOrdem();
+    // quem ja tem um cartao la em cima nao se repete aqui
+    const ss = abertas.filter((s) => !pedidosDe([s]).length);
+    andamentoBloco.hidden = !S.pronto;
     lista.atualizar(ss.slice(0, 6));
-    todas.textContent = ss.length > 6 ? `Ver todas (${ss.length})` : 'Ver todas';
-    vazio.hidden = !!ss.length;
+    todas.textContent = abertas.length > 6 ? `Ver todas (${abertas.length})` : 'Ver todas';
+    vazio.hidden = !!abertas.length;
     vazio.textContent = S.host.available ? 'Escreva acima o que precisa: o computador abre a sessão e o agente começa.' : 'Abra o atalho de uma conta no computador e a sessão aparece aqui.';
-    desenharLimites();
+    desenharPlacas();
     avisos();
     semTerminal.hidden = !S.pronto || S.host.available;
     semTerminal.textContent = 'Abrir sessões pelo celular está desligado: o computador não conseguiu carregar o terminal virtual. Rode a instalação de novo.';
@@ -1328,9 +1380,9 @@ function criarComputador() {
       fechado.hidden = pode || !S.computador;
       if (!pode && S.computador) {
         fechado.children[1].textContent = S.computador.ok ? 'A tela está fechada para celulares' : 'Tela indisponível';
-        fechado.children[2].textContent = S.computador.ok ? 'Para abrir, vá até o computador, clique em Computador na lateral do duckV e escolha "Só ver" ou "Ver e controlar". Por segurança, só dá para mudar de lá.' : S.computador.motivo || 'Este computador não permite ver a tela.';
+        fechado.children[2].textContent = S.computador.ok ? 'Para abrir, vá até o computador, clique em Computador na lateral do duckV e, na linha deste celular, escolha "Só ver" ou "Ver e controlar". Por segurança, só dá para mudar de lá.' : S.computador.motivo || 'Este computador não permite ver a tela.';
       }
-      dica.textContent = podeMexerNaTela() ? 'Toque para clicar, segure para o botão direito, deslize para rolar e use dois dedos para ampliar.' : 'Só ver está liberado. Use dois dedos para ampliar.';
+      dica.textContent = podeMexerNaTela() ? 'Na imagem: toque para clicar, segure para o botão direito, deslize para rolar e use dois dedos para ampliar.' : 'Só ver está liberado. Use dois dedos para ampliar.';
       if (pode !== ligado) (ligado = pode) ? visor.ligar() : visor.desligar();
     },
     fechar: () => visor.desligar(),
@@ -1700,71 +1752,14 @@ function buscaNaConversa(conversa) {
   return obj;
 }
 
-// ------------------------------------------------------------ mensagens na fila
-// Enquanto o agente trabalha, o que voce manda espera no computador: cada mensagem vira um cartao
-// "Na fila" acima da caixa, com editar e tirar. Elas saem sozinhas quando o turno acaba.
-function cartoesDaFila(id) {
-  const raiz = el('div', { class: 'fila-msgs', role: 'list', 'aria-label': 'Mensagens na fila', hidden: true });
-  let editando = null;
-  let marca = '';
-  const redesenhar = () => ((marca = ''), desenhar(S.sessoes.find((x) => x.id === id)));
-  function cartao(item) {
-    if (editando === item.id) {
-      const campoId = `fila-${item.id}`;
-      const campo = el('textarea', { id: campoId, rows: 3, value: item.texto });
-      const salvar = () => {
-        const texto = campo.value.trim();
-        if (!texto) return avisar('A mensagem ficou vazia. Para desistir dela, toque em Tirar da fila.');
-        mandar({ t: 'filaEditar', instance: id, id: item.id, text: texto }, (erro) => {
-          if (erro) return avisar(erro);
-          editando = null;
-          redesenhar();
-        });
-      };
-      requestAnimationFrame(() => campo.focus());
-      return el(
-        'div',
-        { class: 'na-fila editando', role: 'listitem' },
-        el('label', { for: campoId, text: 'Editar a mensagem na fila' }),
-        campo,
-        el('div', { class: 'na-fila-acoes' }, el('button', { class: 'botao quieto', type: 'button', text: 'Cancelar', onclick: () => ((editando = null), redesenhar()) }), el('button', { class: 'botao principal', type: 'button', text: 'Salvar', onclick: salvar })),
-      );
-    }
-    return el(
-      'div',
-      { class: 'na-fila', role: 'listitem' },
-      el('span', { class: 'na-fila-rotulo' }, icone('hourglass-medium', 16), 'Na fila'),
-      el('p', { text: item.texto }),
-      el(
-        'div',
-        { class: 'na-fila-acoes' },
-        el('button', { class: 'so-icone', type: 'button', 'aria-label': 'Editar a mensagem na fila', onclick: () => ((editando = item.id), redesenhar()) }, icone('pencil-simple', 20)),
-        el('button', { class: 'so-icone', type: 'button', 'aria-label': 'Tirar da fila', onclick: () => mandar({ t: 'filaTirar', instance: id, id: item.id }, (erro) => avisar(erro || 'Tirada da fila')) }, icone('x', 20)),
-      ),
-    );
-  }
-  function desenhar(s) {
-    const itens = s?.fila || [];
-    if (editando && !itens.some((x) => x.id === editando)) editando = null;
-    const m = JSON.stringify([itens, editando]);
-    if (m === marca) return;
-    marca = m;
-    raiz.hidden = !itens.length;
-    raiz.replaceChildren(...itens.map(cartao));
-  }
-  return { raiz, desenhar };
-}
-
 // O que ainda nao foi enviado em cada conversa: ir ate a tela do computador e voltar nao perde nada.
 const naoEnviado = new Map(); // sessao -> { texto, anexos, tela }
 
 function criarSessao(id, abaInicial) {
   const guardado = naoEnviado.get(id);
   let aba = abaInicial || 'conversa'; // conversa | mudancas | controles | terminal (a tela do terminal fica dentro de Controles)
-  const pista = bicho();
-  const ficha = el('div', { class: 'ficha' }, pista);
   const titulo = el('h1');
-  const onde = el('p', { class: 'onde' });
+  const onde = el('button', { class: 'onde', type: 'button', onclick: () => detalhes.abrir() }, el('span'), icone('caret-down', 14));
 
   // --- abas
   const botoesAba = {};
@@ -1782,11 +1777,14 @@ function criarSessao(id, abaInicial) {
   const detalhes = folhaDeDetalhes(id);
   const conversa = el('div', { class: 'conversa', role: 'log', 'aria-label': 'Conversa', tabIndex: 0 });
   const mandarDeNovo = (texto) => {
-    const desistir = fim.mandou(texto, criarMensagem({ role: 'user', text: texto }));
-    mandar({ t: 'send', instance: id, text: texto }, (erro) => erro && (desistir?.(), avisar(erro)));
+    const respondeu = fim.mandou(texto);
+    mandar({ t: 'send', instance: id, text: texto }, (erro) => {
+      respondeu(erro);
+      if (erro) (devolver(texto), avisar(erro));
+    });
   };
   // "Mandar de novo", depois de um erro, repete a sua ultima mensagem
-  const fim = fimDaConversa(conversa, { reenviar: () => mandarDeNovo((S.conversa || []).filter((m) => m.role === 'user').at(-1)?.text || 'Continue de onde parou.') });
+  const fim = fimDaConversa(conversa, { curto: true, reenviar: () => mandarDeNovo((S.conversa || []).filter((m) => m.role === 'user').at(-1)?.text || 'Continue de onde parou.') });
   const acoesDaSua = (m) =>
     sessao()?.canSend
       ? [
@@ -1822,7 +1820,16 @@ function criarSessao(id, abaInicial) {
       el('button', { class: 'botao', type: 'button', 'aria-label': rotulo || texto, onclick: () => mandar({ t: 'key', instance: id, key: tecla }, (erro) => erro && avisar(erro)) }, ic ? icone(ic, 18) : texto),
     ),
   );
-  const painelTerminal = el('div', { class: 'painel' }, teclas, caixaTerminal);
+  // o corretor trocaria comandos e codigos; o Enter do teclado manda, como num terminal
+  const digitado = el('input', { type: 'text', class: 'campo-terminal', placeholder: 'Comando, código ou resposta', 'aria-label': 'Digitar no terminal', autocomplete: 'off', autocapitalize: 'off', enterKeyHint: 'send' });
+  digitado.setAttribute('autocorrect', 'off');
+  digitado.setAttribute('spellcheck', 'false');
+  const digitar = (ev) => {
+    ev.preventDefault();
+    const text = digitado.value.trim();
+    if (text) mandar({ t: 'digitar', instance: id, text }, (erro) => (erro ? avisar(erro) : (digitado.value = '')));
+  };
+  const painelTerminal = el('div', { class: 'painel' }, teclas, caixaTerminal, el('form', { class: 'digitar-terminal', onsubmit: digitar }, digitado, el('button', { class: 'botao principal', type: 'submit', 'aria-label': 'Digitar e apertar Enter' }, icone('arrow-up', 20))));
 
   // --- controles
   const painelControles = el('div', { class: 'painel rola' });
@@ -1831,7 +1838,7 @@ function criarSessao(id, abaInicial) {
   const pedidos = el('div', { class: 'pedidos' });
   const campo = el('textarea', { rows: 1, 'aria-label': 'Mensagem para o Claude' });
   campo.value = guardado?.texto || '';
-  const enviar = el('button', { class: 'botao principal enviar', type: 'submit', 'aria-label': 'Enviar', onclick: () => enviar.dataset.modo === 'parar' && tecla('esc', 'Interrompido') }, icone('arrow-up', 20));
+  const enviar = el('button', { class: 'botao principal enviar', type: 'submit', 'aria-label': 'Enviar', onpointerdown: (ev) => ev.preventDefault(), onclick: () => enviar.dataset.modo === 'parar' && tecla('esc', 'Interrompido') }, icone('arrow-up', 20));
   const nota = el('p', { class: 'nota' });
   // O + junta o que nao precisa ficar a vista: anexar, comandos e mensagens prontas. O seletor abre Fotos, Camera ou Arquivos (no iPhone e no Android); colar uma imagem tambem anexa.
   const anexar = el('button', { class: 'botao anexar', type: 'button', 'aria-label': 'Anexar, comandos e mensagens prontas', onclick: () => folhaMais() }, icone('plus', 22));
@@ -1840,12 +1847,16 @@ function criarSessao(id, abaInicial) {
   const sugestoes = el('ul', { class: 'sugestoes', role: 'listbox', 'aria-label': 'Arquivos da pasta', hidden: true });
   const trocarModelo = el('button', { class: 'chip-modelo', type: 'button', onclick: () => folhaDoModelo(sessao()) }, el('span'), icone('caret-down', 14));
   const form = el('form', { class: 'escrever' }, sugestoes, prontos, campo, el('div', { class: 'escrever-barra' }, anexar, trocarModelo, enviar), escolherArquivo);
-  const filaMsgs = cartoesDaFila(id);
-  const baixo = el('div', { class: 's-baixo' }, pedidos, nota, filaMsgs.raiz, form);
+  const filaMsgs = filaDeMensagens(id, { aoTirar: fim.tirouDaFila, verTerminal: () => trocarAba('terminal') });
+  // a agua encosta na caixa; o pato da conta nada nela enquanto a sessao trabalha
+  const nado = { estado: 'parado' };
+  const agua = telaDePixels('margem', (g, w, h, t) => pintarMargem(g, w, h, ceuDeAgora(), Object.assign(nado, { comPato: LOCAL.pato !== 'nenhum' && h > 15 }), t), () => LOCAL.pato !== 'parado' && !semMovimento.matches);
+  agua.no.addEventListener('click', () => (nado.salto = agua.agora()));
+  const baixo = el('div', { class: 's-baixo' }, pedidos, nota, filaMsgs.raiz, agua.no, form);
   const raiz = el(
     'div',
     { class: 's-tela' },
-    el('header', { class: 's-topo' }, el('button', { class: 'so-icone', type: 'button', 'aria-label': 'Voltar para as contas', onclick: () => (location.hash = '') }, icone('arrow-left', 24)), el('div', null, titulo, onde), tela.botao, botaoBusca, ficha),
+    el('header', { class: 's-topo' }, el('button', { class: 'so-icone', type: 'button', 'aria-label': 'Voltar para as contas', onclick: () => (location.hash = '') }, icone('arrow-left', 24)), el('div', null, titulo, onde), tela.botao, botaoBusca),
     abas,
     corpo,
     baixo,
@@ -1907,8 +1918,9 @@ function criarSessao(id, abaInicial) {
   const tecla = (k, ok) => mandar({ t: 'key', instance: id, key: k }, (erro) => (erro ? avisar(erro) : ok && avisar(ok)));
 
   const ajustarAltura = () => {
+    const alto = vista?.height || window.innerHeight; // com o teclado aberto, menos linhas: sobra lugar para o pedido
     campo.style.height = 'auto';
-    campo.style.height = `${Math.min(campo.scrollHeight + 4, window.innerHeight * 0.34)}px`;
+    campo.style.height = `${Math.min(campo.scrollHeight + 4, alto * (alto < 560 ? 0.24 : 0.34))}px`;
     pintarEnviar();
   };
   // "@" cita um arquivo da pasta da sessao: a lista aparece acima da caixa enquanto se digita.
@@ -1936,13 +1948,14 @@ function criarSessao(id, abaInicial) {
     const q = /^\/(\S*)$/.exec(campo.value)?.[1];
     if (q == null) return false;
     if (!comandos) {
-      comandos = [];
+      comandos = []; // ja pediu
       mandar({ t: 'comandos', instance: id }, (erro, r) => {
-        comandos = erro ? [] : (r.itens || []).filter((c) => !c.bloqueado);
+        if (erro) return void (comandos = null); // tenta de novo na proxima letra
+        comandos = (r.itens || []).filter((c) => !c.bloqueado);
         sugerirComandos();
       });
     }
-    const itens = comandos.filter((c) => semAcento(c.nome).includes(semAcento(q))).sort((a, b) => b.nome.startsWith(`/${q}`) - a.nome.startsWith(`/${q}`)).slice(0, 30);
+    const itens = (comandos || []).filter((c) => semAcento(c.nome).includes(semAcento(q))).sort((a, b) => b.nome.startsWith(`/${q}`) - a.nome.startsWith(`/${q}`)).slice(0, 30);
     sugestoes.hidden = !itens.length;
     sugestoes.replaceChildren(
       ...itens.map((c) =>
@@ -2028,6 +2041,16 @@ function criarSessao(id, abaInicial) {
       ajustarAltura();
     }
   });
+  // O computador recusou: o texto volta para a caixa, junto do que ja foi escrito depois. Com a tela fechada, fica guardado.
+  function devolver(texto, vao = []) {
+    const junto = (depois) => [texto, depois].filter(Boolean).join('\n\n');
+    const g = naoEnviado.get(id);
+    if (!raiz.isConnected && g) return naoEnviado.set(id, { ...g, texto: junto(g.texto), anexos: [...vao, ...g.anexos] });
+    campo.value = junto(campo.value);
+    anexos = [...vao, ...anexos];
+    desenharAnexos();
+    ajustarAltura();
+  }
   form.addEventListener('submit', (ev) => {
     ev.preventDefault();
     if (anexos.some((a) => a.estado === 'enviando')) return avisar('Espere os anexos terminarem de subir.');
@@ -2037,7 +2060,7 @@ function criarSessao(id, abaInicial) {
     if (!texto) return;
     // A mensagem aparece na conversa na hora. Se o computador recusar, ela volta para a caixa.
     const escrito = campo.value;
-    const desistir = fim.mandou(texto, criarMensagem({ role: 'user', text: texto }));
+    const respondeu = fim.mandou(texto);
     campo.value = '';
     passoHistorico = -1;
     sugestoes.hidden = true;
@@ -2045,13 +2068,8 @@ function criarSessao(id, abaInicial) {
     desenharAnexos();
     ajustarAltura();
     mandar({ t: 'send', instance: id, text: texto }, (erro) => {
-      if (!erro) return;
-      desistir?.();
-      if (!campo.value) campo.value = escrito;
-      anexos = [...vao, ...anexos];
-      desenharAnexos();
-      ajustarAltura();
-      avisar(erro);
+      respondeu(erro);
+      if (erro) (devolver(escrito, vao), avisar(erro));
     });
   });
 
@@ -2279,12 +2297,10 @@ function criarSessao(id, abaInicial) {
     }
     if (!s) {
       titulo.textContent = S.pronto ? 'Sessão encerrada' : 'Carregando';
-      onde.textContent = '';
+      onde.hidden = true;
       abas.hidden = true;
       corpo.replaceChildren(el('div', { class: 'conversa' }, el('p', { class: 'vazio', text: S.pronto ? 'Essa sessão não está mais aberta no computador.' : 'Buscando a sessão no computador.' })));
       baixo.hidden = true;
-      pista.definir('dorme');
-      ficha.dataset.vida = 'apagada';
       tela.atualizar(false, false);
       return;
     }
@@ -2292,23 +2308,25 @@ function criarSessao(id, abaInicial) {
     abas.hidden = false;
     pintar(raiz, conta.cor);
     titulo.textContent = nomeDaSessao(s);
-    onde.textContent = [conta.nome, pasta(s.cwd)].filter(Boolean).join(', ');
+    onde.hidden = false;
+    onde.firstChild.textContent = [conta.nome, pasta(s.cwd)].filter((x) => x && x !== nomeDaSessao(s)).join(', ');
+    onde.setAttribute('aria-label', `${onde.textContent}. Ver os detalhes da sessão`);
     const viva = s.status !== 'ended';
-    pista.definir(!viva ? 'dorme' : precisa(s) ? 'pede' : s.status === 'working' ? 'trabalha' : 'parado');
-    ficha.dataset.vida = viva ? 'ativa' : 'apagada';
+    nado.estado = !viva ? 'dorme' : precisa(s) ? 'pede' : s.status === 'working' ? 'trabalha' : 'parado';
+    nado.pato = conta.pato;
+    agua.no.classList.toggle('fina', nado.estado !== 'pede' && nado.estado !== 'trabalha');
     if (aba === 'terminal' && !s.hosted) return trocarAba('controles');
 
     fim.atualizar(s);
     detalhes.atualizar(s);
-    const gastos = s.tokens.in + s.tokens.cw + s.tokens.out;
+    // so o que pede atencao: tarefas em andamento e contexto perto do fim. O resto abre no nome da sessao.
     const feitas = s.tasks.filter((t) => t.status === 'completed').length;
     const partes = [
-      s.ctx?.size ? ['gauge', `${Math.round(s.ctx.pct ?? 0)}% do contexto`, (s.ctx.pct ?? 0) >= 80] : null,
-      s.tasks.length ? ['list-checks', `${feitas} de ${s.tasks.length} tarefas`] : null,
-      s.lines && (s.lines.add || s.lines.rem) ? ['git-diff', `+${s.lines.add} −${s.lines.rem}`] : null,
-      gastos ? ['coins', `${compacto.format(gastos)} tokens`] : null,
+      (s.ctx?.pct ?? 0) >= 80 ? ['gauge', `${Math.round(s.ctx.pct)}% do contexto`, true] : null,
+      feitas < s.tasks.length ? ['list-checks', `${feitas} de ${s.tasks.length} tarefas`] : null,
     ].filter(Boolean);
-    fichas.replaceChildren(...(partes.length ? partes : [[null, 'Detalhes da sessão']]).map(([ic, texto, aperta]) => el('span', { 'data-aperta': aperta ? 'sim' : 'nao' }, ic && icone(ic, 16), texto)));
+    info.hidden = !partes.length;
+    fichas.replaceChildren(...partes.map(([ic, texto, aperta]) => el('span', { 'data-aperta': aperta ? 'sim' : 'nao' }, icone(ic, 16), texto)));
     trocarModelo.firstChild.textContent = [nomeModelo(s.model) || 'Modelo', ESFORCOS[s.effort], s.hosted && (s.permMode || 'default') !== 'default' && agenteDaConta(conta).modos.find((m) => m.id === s.permMode)?.rotulo].filter(Boolean).join(', ');
     trocarModelo.setAttribute('aria-label', `Modelo, esforço e permissões: ${trocarModelo.textContent}`);
 
@@ -3238,6 +3256,17 @@ function desenhar() {
   navegacao.atualizar(r.tipo);
   telaAtual.atualizar();
 }
+
+// O teclado do celular cobre a pagina sem mudar o tamanho dela: a tela encolhe para o que sobrou, e a caixa de
+// mensagem e o botao de enviar ficam logo acima dele.
+const vista = window.visualViewport;
+vista?.addEventListener('resize', () => {
+  if (vista.scale > 1.01) return; // zoom com os dedos nao e teclado
+  const coberto = window.innerHeight - vista.height > 100;
+  if (coberto) document.documentElement.style.setProperty('--alto', `${vista.height}px`);
+  else document.documentElement.style.removeProperty('--alto');
+  if (coberto && S.aberta) window.scrollTo(0, 0);
+});
 
 window.addEventListener('hashchange', desenhar);
 setInterval(desenhar, 20000); // mantem as contagens regressivas em dia

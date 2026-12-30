@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -41,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -105,15 +105,30 @@ fun nomeDoModo(m: String?) = MODOS[if (m == "default") "manual" else m]?.first ?
 @Composable
 private fun CartaoInvertido(conteudo: @Composable () -> Unit) {
     val c = cores
-    val forma = RoundedCornerShape(16.dp)
+    val forma = FormaCartao
     Column(
         Modifier.fillMaxWidth().clip(forma).background(c.invFundo).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) { conteudo() }
 }
 
+/** A conta e a conversa de um pedido. Fora da conversa ([aoAbrir]), um toque leva ate ela. */
 @Composable
-fun CartaoPedido(conta: Conta, s: Sessao, p: Perm) {
+private fun DeQuem(conta: Conta, s: Sessao, aoAbrir: ((String) -> Unit)?) {
+    val c = cores
+    Row(
+        if (aoAbrir == null) Modifier else Modifier.fillMaxWidth().clip(FormaBotao).clickable(role = Role.Button, onClickLabel = "Abrir a conversa") { aoAbrir(s.id) }.heightIn(min = 44.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Marca(Color(conta.cor), tamanho = 8.dp)
+        EspacoLargo(8.dp)
+        Text("${conta.nome}, ${s.titulo}", style = Texto.pequeno, color = c.invApoio, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (aoAbrir != null) Text("Ver a conversa", style = Texto.pequeno.copy(fontWeight = FontWeight.SemiBold), color = c.invTexto, modifier = Modifier.padding(start = 10.dp))
+    }
+}
+
+@Composable
+fun CartaoPedido(conta: Conta, s: Sessao, p: Perm, aoAbrir: ((String) -> Unit)?) {
     val c = cores
     val aviso = LocalAviso.current
     var ocupado by remember(p.id) { mutableStateOf(false) }
@@ -129,29 +144,25 @@ fun CartaoPedido(conta: Conta, s: Sessao, p: Perm) {
         }
     }
     CartaoInvertido {
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Marca(Color(conta.cor))
-            EspacoLargo(8.dp)
-            Text("${conta.nome} · ${s.titulo}", style = Texto.pequeno, color = c.invApoio)
-        }
+        DeQuem(conta, s, aoAbrir)
         Text(
             buildString { append(p.tool); if (p.desc.isNotBlank()) append(": ").append(p.desc) },
             style = Texto.rotulo.copy(fontSize = Texto.titulo.fontSize, fontWeight = FontWeight.SemiBold), color = c.invTexto,
         )
         if (p.preview.isNotBlank()) {
-            val forma = RoundedCornerShape(10.dp)
             SelectionContainer {
                 Text(
                     p.preview, style = Texto.codigo, color = c.invTexto,
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).clip(forma)
-                        .border(1.dp, c.invLinha, forma).verticalScroll(rememberScrollState())
-                        .horizontalScroll(rememberScrollState()).padding(12.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp)
+                        .drawBehind { drawRect(Laranja, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)) }
+                        .padding(start = 3.dp).verticalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Botao("Recusar", { responder(false) }, Modifier.weight(1f), Icons.Rounded.Close, Peso.Invertido, !ocupado)
-            Botao("Aceitar", { responder(true) }, Modifier.weight(1f), Icons.Rounded.Check, Peso.Principal, !ocupado)
+            Botao("Recusar", { responder(false) }, Modifier.weight(1f), Icons.Rounded.Close, Peso.Invertido, !ocupado, altura = 52.dp)
+            Botao("Aceitar", { responder(true) }, Modifier.weight(1f), Icons.Rounded.Check, Peso.Principal, !ocupado, altura = 52.dp)
         }
         // botao de texto do Material (no lugar de um link sublinhado)
         androidx.compose.material3.TextButton(
@@ -173,7 +184,7 @@ fun CartaoPedido(conta: Conta, s: Sessao, p: Perm) {
                         focusedBorderColor = Laranja, unfocusedBorderColor = c.invLinha, cursorColor = Laranja,
                         focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                     ),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = FormaBotao,
                 )
                 Botao("Recusar com este recado", { if (recado.isNotBlank()) responder(false, recado.trim()) }, Modifier.fillMaxWidth(), peso = Peso.Invertido, habilitado = !ocupado && recado.isNotBlank())
             }
@@ -186,7 +197,7 @@ fun CartaoPedido(conta: Conta, s: Sessao, p: Perm) {
  * que caiu no terminal). Cada opcao e uma linha tocavel; "Type something." vira um campo de texto.
  */
 @Composable
-fun CartaoPergunta(conta: Conta, s: Sessao, aoVerTela: () -> Unit) {
+fun CartaoPergunta(conta: Conta, s: Sessao, aoAbrir: ((String) -> Unit)?, aoVerTela: () -> Unit) {
     val c = cores
     val aviso = LocalAviso.current
     val p = s.pergunta ?: return
@@ -207,11 +218,7 @@ fun CartaoPergunta(conta: Conta, s: Sessao, aoVerTela: () -> Unit) {
             EspacoLargo(10.dp)
             Column(Modifier.weight(1f)) {
                 Text(if (s.agente == "claude") "O Claude pergunta" else "O agente pergunta", style = Texto.rotulo.copy(fontWeight = FontWeight.SemiBold), color = c.invTexto)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Marca(Color(conta.cor), tamanho = 8.dp)
-                    EspacoLargo(6.dp)
-                    Text("${conta.nome} · ${s.titulo}", style = Texto.pequeno, color = c.invApoio, maxLines = 1)
-                }
+                DeQuem(conta, s, aoAbrir)
             }
         }
         if (p.titulo.isNotBlank()) Text(p.titulo.replace("☐", "").trim(), style = Texto.corpo.copy(fontWeight = FontWeight.SemiBold), color = c.invTexto)
@@ -222,7 +229,7 @@ fun CartaoPergunta(conta: Conta, s: Sessao, aoVerTela: () -> Unit) {
                 modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { verTela = !verTela }.padding(vertical = 4.dp),
             )
             AnimatedVisibility(verTela) {
-                val forma = RoundedCornerShape(10.dp)
+                val forma = FormaBotao
                 Text(
                     p.contexto, style = Texto.codigo, color = c.invTexto,
                     modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).clip(forma)
@@ -230,7 +237,7 @@ fun CartaoPergunta(conta: Conta, s: Sessao, aoVerTela: () -> Unit) {
                 )
             }
         }
-        val forma = RoundedCornerShape(12.dp)
+        val forma = FormaBotao
         Column(Modifier.fillMaxWidth().clip(forma).border(1.dp, c.invLinha, forma)) {
             p.opcoes.forEachIndexed { i, o ->
                 if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(c.invLinha))
@@ -252,7 +259,7 @@ private fun OpcaoDaPergunta(o: io.github.duckv.app.Opcao, ocupado: Boolean, aoEs
     LaunchedEffect(armado) { if (armado) { kotlinx.coroutines.delay(3500); armado = false } }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp)
-            .background(if (armado) Laranja.copy(alpha = 0.18f) else Color.Transparent)
+            .background(if (armado) Laranja.copy(alpha = 0.35f) else Color.Transparent)
             .clickable(enabled = !ocupado, role = Role.Button) {
                 // Opcao que vale para sempre pede um segundo toque.
                 if (o.confirmar && !armado) armado = true else aoEscolher()
@@ -265,7 +272,7 @@ private fun OpcaoDaPergunta(o: io.github.duckv.app.Opcao, ocupado: Boolean, aoEs
         }
         EspacoLargo(12.dp)
         Column(Modifier.weight(1f)) {
-            Text(if (armado) "Toque de novo para confirmar" else o.rotulo, style = Texto.rotulo.copy(fontWeight = FontWeight.SemiBold), color = if (armado) Laranja else c.invTexto)
+            Text(if (armado) "Toque de novo para confirmar" else o.rotulo, style = Texto.rotulo.copy(fontWeight = FontWeight.SemiBold), color = c.invTexto)
             if (o.detalhe != null) Text(o.detalhe, style = Texto.apoio, color = c.invApoio)
         }
     }
@@ -287,12 +294,12 @@ private fun RespostaLivre(s: Sessao, o: io.github.duckv.app.Opcao, ocupado: Bool
                     focusedBorderColor = Laranja, unfocusedBorderColor = c.invLinha, cursorColor = Laranja,
                     focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                 ),
-                shape = RoundedCornerShape(12.dp),
+                shape = FormaBotao,
             )
             EspacoLargo(8.dp)
             val pode = texto.isNotBlank() && !ocupado
             Box(
-                Modifier.padding(bottom = 4.dp).size(48.dp).clip(RoundedCornerShape(14.dp)).background(if (pode) Laranja else c.invLinha)
+                Modifier.padding(bottom = 4.dp).size(48.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (pode) Laranja else c.invLinha)
                     .clickable(enabled = pode, role = Role.Button, onClickLabel = "Enviar resposta") {
                         aoEnviar()
                         Hub.mandar(org.json.JSONObject().put("t", "responder").put("instance", s.id).put("tecla", o.tecla).put("texto", texto.trim())) { erro, _ ->
@@ -306,9 +313,9 @@ private fun RespostaLivre(s: Sessao, o: io.github.duckv.app.Opcao, ocupado: Bool
 }
 
 @Composable
-fun CartaoLocal(conta: Conta, s: Sessao) {
+fun CartaoLocal(conta: Conta, s: Sessao, aoAbrir: ((String) -> Unit)?, aoVerTela: () -> Unit) {
     val c = cores
-    val forma = RoundedCornerShape(16.dp)
+    val forma = FormaCartao
     // Na nuvem ou no Cowork, a resposta e la: o cartao diz o que ela pede e leva ate onde responder.
     if (s.remota) {
         val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -331,32 +338,36 @@ fun CartaoLocal(conta: Conta, s: Sessao) {
         return
     }
     Column(
-        Modifier.fillMaxWidth().clip(forma).border(2.dp, c.texto, forma).padding(16.dp),
+        Modifier.fillMaxWidth().clip(forma).background(c.cartao)
+            .then(if (aoAbrir == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "Abrir a conversa") { aoAbrir(s.id) }).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        if (aoAbrir != null) Text(s.titulo, style = Texto.pequeno, color = c.apoio, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         Text("${conta.nome} espera uma resposta ${if (s.hospedada) "na tela da sessão" else "no computador"}", style = Texto.rotulo.copy(fontWeight = FontWeight.SemiBold), color = c.texto)
         Text(
             when {
-                s.hospedada -> "O pedido está na tela do terminal desta sessão. Abra Controles e toque em Ver a tela do terminal."
+                s.hospedada -> "O pedido está no terminal desta sessão."
                 s.pedidoLocal?.tool != null -> "${s.pedidoLocal.tool} ${s.pedidoLocal.texto}".trim()
                 else -> "Esse pedido não chegou ao celular. Responda na janela da sessão."
             },
             style = Texto.apoio, color = c.apoio,
         )
+        if (s.hospedada) Botao("Responder no terminal", aoVerTela, Modifier.padding(top = 6.dp), peso = Peso.Principal, altura = 48.dp)
     }
 }
 
 /** Todos os pedidos abertos destas sessoes, do mais importante para o menos. */
 @Composable
-fun Pedidos(e: Estado, sessoes: List<Sessao>, aoVerTela: (Sessao) -> Unit) {
+fun Pedidos(e: Estado, sessoes: List<Sessao>, aoAbrir: ((String) -> Unit)?, aoVerTela: (Sessao) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        for (s in sessoes) {
+        // o que da para responder aqui vem antes do que so se resolve no terminal ou na nuvem
+        for (s in sessoes.sortedBy { it.perms.isEmpty() && it.pergunta == null }) {
             if (!s.viva) continue
             val conta = e.conta(s.conta)
-            for (p in s.perms) androidx.compose.runtime.key(p.id) { CartaoPedido(conta, s, p) }
+            for (p in s.perms) androidx.compose.runtime.key(p.id) { CartaoPedido(conta, s, p, aoAbrir) }
             if (s.hospedada && s.pergunta != null && s.perms.isEmpty()) {
-                androidx.compose.runtime.key("q" + s.id + s.pergunta.titulo) { CartaoPergunta(conta, s) { aoVerTela(s) } }
-            } else if (s.perms.isEmpty() && s.status == "waiting") CartaoLocal(conta, s)
+                androidx.compose.runtime.key("q" + s.id + s.pergunta.titulo) { CartaoPergunta(conta, s, aoAbrir) { aoVerTela(s) } }
+            } else if (s.perms.isEmpty() && s.status == "waiting") CartaoLocal(conta, s, aoAbrir) { aoVerTela(s) }
         }
     }
 }

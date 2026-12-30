@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Folder
@@ -79,7 +80,7 @@ sealed interface Destino {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FolhaRapida(aoFechar: () -> Unit, aoIr: (Destino) -> Unit) {
+fun FolhaRapida(aoFechar: () -> Unit, contaInicial: String? = null, noApp: Boolean = false, aoIr: (Destino) -> Unit) {
     val c = cores
     val estado = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val escopo = rememberCoroutineScope()
@@ -94,24 +95,27 @@ fun FolhaRapida(aoFechar: () -> Unit, aoIr: (Destino) -> Unit) {
     ModalBottomSheet({ aoFechar() }, sheetState = estado, containerColor = c.fundo, contentColor = c.texto) {
         val est = e
         Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding()) {
-            when {
+            // dentro do app, o computador e o que ja esta na tela
+            if (!noApp) ChipsDeComputador(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
+            val ativo by Hub.ativo.collectAsState()
+            androidx.compose.runtime.key(ativo) { when {
                 !pareado -> NaoPareado { ir(Destino.Inicio) }
                 ligado == false -> Desligado()
                 est == null -> Conectando()
-                else -> Escolhas(est, opcoes.pato, ir)
-            }
+                else -> Escolhas(est, contaInicial, noApp, ir)
+            } }
         }
     }
 }
 
 @Composable
-private fun Escolhas(e: Estado, pato: String, ir: (Destino?) -> Unit) {
+private fun Escolhas(e: Estado, contaInicial: String?, noApp: Boolean, ir: (Destino?) -> Unit) {
     val c = cores
     val agora = relogio(e)
     val equipe = contasDaEquipe(e)
     // a escolha da ultima vez, se ainda existir
     var escolha by rememberSaveable {
-        val guardada = Hub.contaRapida
+        val guardada = contaInicial ?: Hub.contaRapida
         mutableStateOf(
             when {
                 guardada == TODAS && equipe.size >= 2 -> TODAS
@@ -196,28 +200,29 @@ private fun Escolhas(e: Estado, pato: String, ir: (Destino?) -> Unit) {
         }
     }
 
+    Column {
     Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+        Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         // 1. a tarefa: vira a primeira mensagem da sessao
         Column {
             Text(
-                if (todas) "O que a equipe deve fazer?" else "O que a sessão deve fazer?",
+                if (todas) "O que a equipe deve fazer?" else "O que vamos fazer?",
                 style = Texto.rotulo.copy(fontWeight = FontWeight.SemiBold), color = c.texto, modifier = Modifier.padding(bottom = 8.dp),
             )
             OutlinedTextField(
                 texto, { texto = it.take(8000); erroTexto = null }, Modifier.fillMaxWidth().focusRequester(foco),
-                placeholder = { Text(if (todas) "Ex.: revise o app inteiro e corrija o que estiver quebrado" else "Opcional. Ex.: rode os testes e corrija o que falhar", color = c.apoio) },
+                placeholder = { Text(if (todas) "Ex.: revise o app inteiro e corrija o que estiver quebrado" else "Ex.: rode os testes e corrija o que falhar", color = c.apoio) },
                 minLines = 2, maxLines = 6, isError = erroTexto != null,
                 supportingText = {
                     Text(
-                        erroTexto ?: if (todas) "Obrigatório. As contas dividem a tarefa entre si." else "Vira a primeira mensagem. Em branco, a sessão abre esperando você.",
+                        erroTexto ?: if (todas) "Obrigatório. As contas dividem a tarefa entre si." else "Em branco, a conversa abre esperando você.",
                         color = if (erroTexto != null) c.perigo else c.apoio,
                     )
                 },
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                shape = RoundedCornerShape(12.dp), colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
+                shape = FormaBotao, colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
             )
         }
 
@@ -260,40 +265,43 @@ private fun Escolhas(e: Estado, pato: String, ir: (Destino?) -> Unit) {
             }
         }
 
-        // 4. a acao principal
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val aviso = if (!e.host.disponivel) "O computador não conseguiu carregar o terminal virtual, então não dá para abrir sessões por aqui. Rode a instalação de novo." else erro
-            aviso?.let { Text(it, style = Texto.apoio, color = c.perigo) }
-            Botao(
-                when {
-                    abrindo -> if (todas) "Abrindo as contas" else "Abrindo"
-                    todas -> "Abrir com ${equipe.size} contas"
-                    else -> "Abrir sessão"
-                },
-                ::abrir, Modifier.fillMaxWidth(), Icons.Rounded.Add, Peso.Principal, altura = 48.dp,
-                habilitado = e.host.disponivel && !abrindo && cwd.isNotEmpty() && (todas || conta != null),
-            )
-        }
-
-        // 5. as sessoes vivas da conta escolhida (ou de todas)
+        // 4. as sessoes vivas da conta escolhida (ou de todas)
         val vivas = (if (todas) e.sessoes.filter { it.viva && !it.remota } else e.vivas(conta?.id.orEmpty()))
             .sortedWith(compareByDescending<Sessao> { it.precisa }.thenByDescending { it.status == "working" }.thenByDescending { it.inicio })
-        Column {
+        if (!noApp) Column {
             TituloSecao(if (todas) "Sessões das contas" else "Sessões de ${conta?.nome ?: "nenhuma conta"}")
             if (vivas.isEmpty()) Text(
                 if (todas) "Nenhuma sessão aberta agora." else "Nenhuma sessão aberta em ${conta?.nome ?: "nenhuma conta"}.",
                 style = Texto.apoio, color = c.apoio,
             )
-            else Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.cartao).padding(vertical = 4.dp)) {
+            else Column(Modifier.fillMaxWidth().clip(FormaCartao).background(c.cartao).padding(vertical = 4.dp)) {
                 for (s in vivas.take(5)) LinhaRapida(s, e.conta(s.conta), todas) { ir(Destino.Sessao(s.id)) }
                 if (vivas.size > 5) Text("E mais ${vivas.size - 5} no app.", style = Texto.pequeno, color = c.apoio, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             }
         }
 
-        // 6. a tela completa de nova sessao, com o que ja foi escolhido e escrito
-        TextButton({ ir(Destino.Nova(escolha.takeIf { it != AUTO } ?: conta?.id, cwd, texto)) }, Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp)) {
-            Icon(Icons.Rounded.Tune, null, tint = c.realce, modifier = Modifier.size(18.dp))
-            Text("Mais opções", style = Texto.rotulo, color = c.realce, modifier = Modifier.padding(start = 8.dp))
+    }
+        // a acao principal fica presa embaixo: com o teclado aberto, enviar continua a um toque
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val aviso = if (!e.host.disponivel) "O computador não conseguiu carregar o terminal virtual, então não dá para abrir sessões por aqui. Rode a instalação de novo." else erro
+            aviso?.let { Text(it, style = Texto.apoio, color = c.perigo) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // a tela completa de nova sessao, com o que ja foi escolhido e escrito
+                TextButton({ ir(Destino.Nova(escolha.takeIf { it != AUTO } ?: conta?.id, cwd, texto)) }, Modifier.heightIn(min = 48.dp)) {
+                    Icon(Icons.Rounded.Tune, null, tint = c.realce, modifier = Modifier.size(18.dp))
+                    Text("Mais opções", style = Texto.rotulo, color = c.realce, modifier = Modifier.padding(start = 8.dp))
+                }
+                Botao(
+                    when {
+                        abrindo -> if (todas) "Abrindo as contas" else "Abrindo"
+                        todas -> "Abrir com ${equipe.size}"
+                        texto.isBlank() -> "Abrir sessão"
+                        else -> "Começar"
+                    },
+                    ::abrir, Modifier.weight(1f).padding(start = 8.dp), if (abrindo || texto.isBlank()) Icons.Rounded.Add else Icons.AutoMirrored.Rounded.Send, Peso.Principal, altura = 48.dp,
+                    habilitado = e.host.disponivel && !abrindo && cwd.isNotEmpty() && (todas || conta != null),
+                )
+            }
         }
     }
 }
@@ -321,7 +329,7 @@ private fun ChipConta(
         Modifier.heightIn(min = 40.dp).semantics { if (descricao != null) contentDescription = descricao },
         enabled = habilitado,
         leadingIcon = icone,
-        shape = RoundedCornerShape(8.dp),
+        shape = FormaBotao,
         colors = FilterChipDefaults.filterChipColors(
             selectedContainerColor = c.invFundo, selectedLabelColor = c.invTexto, selectedLeadingIconColor = c.invTexto,
             labelColor = c.texto, iconColor = c.apoio, containerColor = Color.Transparent,
@@ -337,7 +345,7 @@ private fun LinhaRapida(s: Sessao, conta: Conta, comConta: Boolean, aoTocar: () 
     val pede = s.precisa
     val cor = Color(conta.cor)
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp).clip(RoundedCornerShape(12.dp))
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp).clip(FormaBotao)
             .background(if (pede) c.invFundo else Color.Transparent)
             .clickable(role = Role.Button, onClickLabel = "Abrir a conversa", onClick = aoTocar)
             .heightIn(min = 56.dp).padding(horizontal = 10.dp, vertical = 8.dp),
@@ -352,7 +360,7 @@ private fun LinhaRapida(s: Sessao, conta: Conta, comConta: Boolean, aoTocar: () 
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(s.titulo, style = Texto.corpo.copy(fontWeight = FontWeight.Medium), color = if (pede) c.invTexto else c.texto, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                (if (comConta) "${conta.nome} · " else "") + oQueFaz(s), style = Texto.apoio,
+                (if (comConta) "${conta.nome}: " else "") + oQueFaz(s), style = Texto.apoio,
                 color = if (pede) c.invApoio else c.apoio, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
@@ -394,7 +402,7 @@ private fun Desligado() {
     val c = cores
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.erroCont).padding(16.dp),
+            Modifier.fillMaxWidth().clip(FormaCartao).background(c.erroCont).padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Icon(Icons.Rounded.WifiOff, null, tint = c.noErroCont, modifier = Modifier.size(20.dp))

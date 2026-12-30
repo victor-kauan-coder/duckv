@@ -128,7 +128,7 @@ private fun LinhaAutomacao(e: Estado, a: Automacao, aoTocar: () -> Unit) {
     val proxima = if (!a.ativa) "Pausada" else if (a.proxima != null) "Próxima: ${quandoRelativo(a.proxima)}" else "Sem próxima hora possível"
     val ultima = a.ultima?.let { textoDaExecucao(e, it) } ?: "Ainda não rodou"
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.cartao)
+        Modifier.fillMaxWidth().clip(FormaCartao).background(c.cartao)
             .clickable(role = Role.Button, onClickLabel = "Abrir ${a.nome}") { aoTocar() }
             .heightIn(min = 72.dp).padding(16.dp),
         verticalAlignment = Alignment.Top,
@@ -204,7 +204,7 @@ fun TelaAutomacao(e: Estado?, id: String?, aoVoltar: () -> Unit, aoAbriuSessao: 
                     placeholder = { Text("Ex.: Testes da manhã", color = c.apoio) },
                     isError = erroDoCampo("nome") != null,
                     supportingText = erroDoCampo("nome")?.let { { Text(it, color = c.perigo) } },
-                    singleLine = true, shape = RoundedCornerShape(10.dp), colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
+                    singleLine = true, shape = FormaBotao, colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
                 )
                 Column {
                     CabecalhoAjuste("Quando", null)
@@ -214,7 +214,7 @@ fun TelaAutomacao(e: Estado?, id: String?, aoVoltar: () -> Unit, aoAbriuSessao: 
                     erroDoCampo("quando")?.let { Text(it, style = Texto.apoio, color = c.perigo, modifier = Modifier.padding(top = 8.dp)) }
                 }
                 if (tipo != "cron") Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.superficie)
+                    Modifier.fillMaxWidth().clip(FormaBotao).background(c.superficie)
                         .clickable(role = Role.Button, onClickLabel = "Escolher a hora") { escolhendoHora = true }
                         .heightIn(min = 56.dp).padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -233,7 +233,7 @@ fun TelaAutomacao(e: Estado?, id: String?, aoVoltar: () -> Unit, aoAbriuSessao: 
                     cron, { cron = it.take(60) }, Modifier.fillMaxWidth(), label = { Text("Expressão cron") },
                     placeholder = { Text("30 8 * * 1-5", color = c.apoio) },
                     supportingText = { Text("Minuto, hora, dia do mês, mês e dia da semana. Ex.: 30 8 * * 1-5 (8:30 de segunda a sexta).", color = c.apoio) },
-                    singleLine = true, shape = RoundedCornerShape(10.dp), colors = campoCores(), textStyle = Texto.codigo.copy(color = c.texto),
+                    singleLine = true, shape = FormaBotao, colors = campoCores(), textStyle = Texto.codigo.copy(color = c.texto),
                 )
                 Column {
                     CabecalhoAjuste("Conta", null)
@@ -253,14 +253,14 @@ fun TelaAutomacao(e: Estado?, id: String?, aoVoltar: () -> Unit, aoAbriuSessao: 
                         placeholder = { Text(e.host.home, color = c.apoio) },
                         isError = erroDoCampo("pasta") != null,
                         supportingText = erroDoCampo("pasta")?.let { { Text(it, color = c.perigo) } },
-                        singleLine = true, shape = RoundedCornerShape(10.dp), colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
+                        singleLine = true, shape = FormaBotao, colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
                     )
                     if (e.host.pastas.isNotEmpty()) {
                         if (verRecentes) Column(Modifier.padding(top = 4.dp)) {
                             Text("Usadas há pouco", style = Texto.pequeno, color = c.apoio, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
                             for (f in e.host.pastas.take(6)) Text(
                                 f, style = Texto.apoio, color = c.texto, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                modifier = Modifier.fillMaxWidth().clip(FormaBotao)
                                     .clickable(role = Role.Button) { pasta = f; verRecentes = false }
                                     .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 14.dp),
                             )
@@ -276,7 +276,7 @@ fun TelaAutomacao(e: Estado?, id: String?, aoVoltar: () -> Unit, aoAbriuSessao: 
                     isError = erroDoCampo("texto") != null,
                     supportingText = erroDoCampo("texto")?.let { { Text(it, color = c.perigo) } },
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
-                    minLines = 3, maxLines = 8, shape = RoundedCornerShape(10.dp), colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
+                    minLines = 3, maxLines = 8, shape = FormaBotao, colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
                 )
                 Botao(
                     if (salvando) "Salvando…" else if (atual == null) "Criar automação" else "Salvar",

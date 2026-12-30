@@ -88,7 +88,7 @@ fun iconeFerramenta(nome: String?): ImageVector {
     }
 }
 
-fun nomeFerramenta(nome: String?): String = nome.orEmpty().let { if (it.startsWith("mcp__")) it.split("__").drop(1).joinToString(" · ") else it }
+fun nomeFerramenta(nome: String?): String = nome.orEmpty().let { if (it.startsWith("mcp__")) it.split("__").drop(1).joinToString(": ") else it }
 
 /** Abre um link do claude.ai no navegador (ou no app Claude, se ele cuidar desses links). */
 fun abrirLink(ctx: android.content.Context, url: String) {
@@ -106,7 +106,7 @@ fun CartaoGithub(g: io.github.duckv.app.GithubEstado, compacto: Boolean = false)
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val aviso = LocalAviso.current
     val mandar = { t: String -> io.github.duckv.app.Hub.mandar(org.json.JSONObject().put("t", t)) { er, _ -> if (er != null) aviso(er) } }
-    val forma = RoundedCornerShape(16.dp)
+    val forma = FormaCartao
     Column(
         Modifier.fillMaxWidth().clip(forma).background(c.cartao).padding(16.dp).animateContentSize(),
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
@@ -121,7 +121,7 @@ fun CartaoGithub(g: io.github.duckv.app.GithubEstado, compacto: Boolean = false)
                 Text("No GitHub, digite este código para liberar o duckV:", style = Texto.apoio, color = c.apoio)
                 val area = androidx.compose.ui.platform.LocalClipboardManager.current
                 Row(
-                    Modifier.clip(RoundedCornerShape(14.dp)).background(c.invFundo)
+                    Modifier.clip(FormaBotao).background(c.invFundo)
                         .clickable(onClickLabel = "Copiar o código") { area.setText(androidx.compose.ui.text.AnnotatedString(codigo)); aviso("Código copiado") }
                         .padding(start = 18.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -155,7 +155,7 @@ fun CartaoGithub(g: io.github.duckv.app.GithubEstado, compacto: Boolean = false)
 private fun LinhaGithub(icone: ImageVector, titulo: String, apoio: String?, cor: androidx.compose.ui.graphics.Color? = null) {
     val c = cores
     Row(verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.foundation.layout.Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(c.elevada), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.layout.Box(Modifier.size(36.dp).clip(FormaBotao).background(c.elevada), contentAlignment = Alignment.Center) {
             Icon(icone, null, Modifier.size(20.dp), tint = cor ?: c.apoio)
         }
         Column(Modifier.padding(start = 12.dp)) {

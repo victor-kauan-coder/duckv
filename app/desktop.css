@@ -544,7 +544,11 @@ a { color: var(--laranja-texto); text-underline-offset: 3px; }
 
 /* ------------------------------------------------------------ pedidos (pessego: precisa de voce) */
 .pedidos { display: grid; gap: 10px; }
-.p-baixo { padding: 10px 14px 14px; display: grid; gap: 10px; background: var(--surface); }
+.p-baixo { min-height: 0; padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 10px; background: var(--surface); }
+.p-baixo > * { flex: none; }
+/* num painel baixo os pedidos e a fila rolam dentro deles; a caixa de mensagem fica sempre inteira */
+.p-baixo > .pedidos { flex-shrink: 1; min-height: 108px; overflow-y: auto; border-radius: 16px; }
+.p-baixo > .fila-msgs { flex-shrink: 1; min-height: 40px; }
 .p-baixo .pedidos:empty { display: none; }
 .pedido { background: var(--pessego); color: var(--no-pessego); box-shadow: inset 0 0 0 1px var(--pessego-linha); border-radius: 16px; padding: 16px 18px; display: grid; gap: 10px; }
 .pedido h3 { font: 500 14px/20px var(--ui); display: flex; gap: 8px; align-items: center; }
@@ -1386,17 +1390,10 @@ body.corpo-aviso { background: transparent; overflow: hidden; padding: 0; user-s
 ::highlight(busca) { background-color: color-mix(in srgb, var(--laranja) 32%, transparent); color: inherit; }
 ::highlight(busca-atual) { background-color: var(--laranja); color: var(--no-laranja); }
 
-/* ------------------------------------------------------------ mensagens na fila */
-.fila-msgs { display: grid; gap: 6px; }
-.na-fila { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'rotulo acoes' 'texto texto'; align-items: center; gap: 0 8px; padding: 6px 6px 10px 14px; border-radius: 16px; background: var(--c); }
-.na-fila-rotulo { grid-area: rotulo; display: inline-flex; align-items: center; gap: 6px; font: 500 12px/16px var(--ui); color: var(--tinta-v); }
-.na-fila p { grid-area: texto; font-size: 13.5px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; padding-right: 8px; }
-.na-fila-acoes { grid-area: acoes; display: flex; justify-content: flex-end; align-items: center; gap: 2px; }
-.na-fila .botao.pequeno { min-height: 30px; padding: 0 10px; gap: 6px; }
-.na-fila.editando { grid-template-areas: 'rotulo rotulo' 'texto texto' 'acoes acoes'; gap: 6px; padding: 10px 10px 8px 14px; }
-.na-fila.editando label { grid-area: rotulo; font: 500 12px/16px var(--ui); color: var(--tinta-v); }
-.na-fila.editando textarea, .mud-comentar textarea { grid-area: texto; width: 100%; min-height: 56px; resize: vertical; padding: 8px 12px; border: 0; border-radius: 12px; background: var(--c-low); box-shadow: inset 0 0 0 1px var(--contorno-v); outline: none; caret-color: var(--laranja); font: 400 13.5px/20px var(--ui); }
-.na-fila.editando textarea:focus, .mud-comentar textarea:focus { box-shadow: inset 0 0 0 1.5px var(--tinta); }
+/* a fila (chat.css) com alvos de mouse */
+.fila-msgs { --alvo: 34px; }
+.mud-comentar textarea { grid-area: texto; width: 100%; min-height: 56px; resize: vertical; padding: 8px 12px; border: 0; border-radius: 12px; background: var(--c-low); box-shadow: inset 0 0 0 1px var(--contorno-v); outline: none; caret-color: var(--laranja); font: 400 13.5px/20px var(--ui); }
+.mud-comentar textarea:focus { box-shadow: inset 0 0 0 1.5px var(--tinta); }
 
 /* ------------------------------------------------------------ mudancas (diff da pasta)
    Somadas e tiradas usam os papeis Ok e Erro do tema bem diluidos, sempre com + e - escritos ao lado. */

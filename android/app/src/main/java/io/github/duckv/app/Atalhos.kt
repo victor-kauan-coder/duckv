@@ -43,6 +43,9 @@ object Atalhos {
     /** Sessoes que pedem voce agora (pedido de permissao ou pergunta). */
     fun pedidos(e: Estado?) = e?.sessoes?.count { it.viva && it.precisa } ?: 0
 
+    /** Os de todos os computadores ligados agora. */
+    fun pedidosDeTodos() = Hub.situacoes.value.values.sumOf { if (it.ligado == true) pedidos(it.estado) else 0 }
+
     fun subtitulo(n: Int) = when (n) {
         0 -> "Nova sessão"
         1 -> "1 pede você"
@@ -50,8 +53,8 @@ object Atalhos {
     }
 
     /** O bloco e o widget so mudam quando muda a contagem de pedidos. */
-    fun estadoMudou(ctx: Context, e: Estado) {
-        val n = pedidos(e)
+    fun estadoMudou(ctx: Context) {
+        val n = pedidosDeTodos()
         if (n == pedidosVistos) return
         pedidosVistos = n
         runCatching { TileService.requestListeningState(ctx, ComponentName(ctx, BlocoRapido::class.java)) }
@@ -77,6 +80,7 @@ class RapidoActivity : ComponentActivity() {
     private fun ir(d: Destino) {
         val i = Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        i.putExtra("pc", Hub.ativo.value)
         when (d) {
             is Destino.Sessao -> i.putExtra("sessao", d.id)
             is Destino.Equipe -> i.putExtra("equipe", d.id).putExtra("falhas", d.falhas.toTypedArray())
@@ -101,7 +105,7 @@ class BlocoRapido : TileService() {
     override fun onStartListening() {
         super.onStartListening()
         val t = qsTile ?: return
-        val n = Atalhos.pedidos(Hub.estado.value)
+        val n = Atalhos.pedidosDeTodos()
         t.label = "duckV"
         if (Build.VERSION.SDK_INT >= 29) t.subtitle = Atalhos.subtitulo(n)
         t.contentDescription = "duckV, ${Atalhos.subtitulo(n)}"
@@ -121,7 +125,7 @@ class BlocoRapido : TileService() {
 /** Widget da tela inicial: o pato e "Nova sessao"; tocar abre a folha. */
 class WidgetRapido : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, gerenciador: AppWidgetManager, ids: IntArray) {
-        gerenciador.updateAppWidget(ids, vista(ctx, Atalhos.pedidos(Hub.estado.value)))
+        gerenciador.updateAppWidget(ids, vista(ctx, Atalhos.pedidosDeTodos()))
     }
 
     companion object {

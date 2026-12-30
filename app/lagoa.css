@@ -1,0 +1,71 @@
+/* A lagoa no topo do inicio, a agua na caixa de mensagem e as formas (so no celular). */
+.lagoa, .margem { display: block; width: 100%; image-rendering: pixelated; }
+.lagoa { height: calc(214px + var(--titulo, 29px) + env(safe-area-inset-top)); }
+.topo-lagoa { position: relative; margin-bottom: 8px; }
+/* com muitas contas a lagoa fica mais larga que a tela e rola de lado */
+.lagoa-rola { overflow-x: auto; scrollbar-width: none; }
+.lagoa-rola::-webkit-scrollbar { display: none; }
+.lagoa-rola > div { min-width: calc(var(--contas, 1) * 104px); }
+.topo-barra { position: absolute; inset: env(safe-area-inset-top) 0 auto; display: flex; align-items: center; justify-content: space-between; height: 56px; padding: 0 4px 0 20px; color: var(--no-ceu); }
+.topo-barra h1 { font: 500 24px/28px var(--pixel); }
+.topo-barra .so-icone { color: inherit; }
+.topo-lagoa > h2 { position: absolute; top: calc(56px + env(safe-area-inset-top)); left: 20px; right: 90px; font: 700 25px/29px var(--ui); letter-spacing: -0.3px; color: var(--no-ceu); text-wrap: balance; pointer-events: none; }
+.placas { display: grid; grid-template-columns: repeat(var(--contas, 1), minmax(0, 1fr)); }
+.placas button { display: grid; justify-items: center; min-width: 0; margin-top: -96px; padding: 104px 4px 10px; border: 0; background: none; }
+.placas button > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.placas b { font: 600 15px/20px var(--ui); }
+.placas span { font-size: 15px; line-height: 20px; }
+.placas span[data-cheio='sim'] { color: var(--perigo); }
+.placas small { font-size: 13px; line-height: 17px; color: var(--apoio); }
+.placas button:focus-visible { outline-offset: -3px; }
+.boas-vindas { padding: 0 12px 20px; }
+
+/* a margem encosta na caixa, de borda a borda */
+.margem { height: 57px; }
+/* o pato so aparece quando tem algo a dizer; no resto do tempo fica a linha da agua */
+.margem.fina, :root[data-pato='nenhum'] .margem { height: 21px; }
+.s-baixo { padding: 6px 0 0; gap: 0; }
+.s-baixo > .pedidos, .s-baixo > .fila-msgs, .s-baixo > .nota { margin: 0 12px 8px; }
+.s-baixo > .margem:has(+ form[hidden]) { display: none; }
+.s-baixo > .nota:last-of-type { padding-bottom: env(safe-area-inset-bottom); }
+.escrever { padding: 6px 10px calc(10px + env(safe-area-inset-bottom)); border: 0; border-radius: 0; box-shadow: none; }
+/* com pouco espaco (teclado aberto), a agua fica so na linha */
+@container sessao (max-height: 420px) { .margem { height: 21px; } }
+
+/* so a lagoa e os patos sao em pixel: o que se toca e se le tem canto redondo */
+:root { --r-campo: 14px; --r-cartao: 20px; --r-balao: 20px; --r-folha: 28px; }
+.botao, .comecar, .busca-campo { border-radius: 999px; }
+.fila-msgs, .m.atividade { border-radius: var(--r-cartao); }
+.botao { border: 0; background: var(--marcado); font-weight: 600; }
+.botao:hover { background: color-mix(in srgb, var(--texto) 10%, var(--marcado)); }
+.botao.principal { background: var(--laranja); }
+.botao.perigo { background: color-mix(in srgb, var(--perigo) 16%, var(--fundo)); }
+.escrever .anexar { background: none; }
+.escrever .enviar[data-modo='parar'] { background: var(--laranja); color: var(--no-laranja); }
+.comecar { min-height: 60px; align-items: center; padding: 7px 7px 7px 18px; border: 0; background: var(--superficie); box-shadow: none; }
+.comecar span { align-self: center; padding: 0; }
+.comecar i { width: 46px; height: 46px; }
+.fila-msgs, .faixa-aviso.neutra, .m.atividade { border: 0; box-shadow: none; background: var(--cartao); }
+.busca-campo, .dobra { border: 0; background: var(--cartao); }
+
+/* o pedido inverte o tema: nada mais na tela tem essa cor */
+.pedido:not(.local) { border: 0; background: var(--inv-fundo); color: var(--inv-texto); }
+.pedido.local { border: 0; background: var(--cartao); }
+.pedido:not(.local) :is(.oque b, .numero, .ligacao-texto) { color: inherit; }
+.pedido:not(.local) :is(.oque, .recado textarea::placeholder) { color: var(--inv-apoio); }
+.pedido:not(.local) .numero { background: var(--inv-linha); }
+.pedido pre { padding: 6px 12px; border-left: 3px solid var(--laranja); border-radius: 0; background: none; }
+.pedido:not(.local) .botao:not(.principal) { background: var(--inv-linha); color: var(--inv-texto); }
+.pedido:not(.local) .recado textarea { background: transparent; border-color: var(--inv-linha); }
+.pedido .botoes .botao { min-height: 52px; }
+.s-baixo > .pedidos .pedido:not(.local) .botoes { background: var(--inv-fundo); }
+
+/* o escolhido inverte: a diferenca nao pode ser so o peso da letra (depois de .botao, que tem a mesma forca) */
+.botao.botao:is([aria-pressed='true'], [aria-checked='true']) { background: var(--texto); color: var(--fundo); }
+.botao[aria-checked='true'] .n { color: inherit; }
+.abas .icone, .chip-tela span { display: none; }
+/* o nome da sessao abre os detalhes */
+.s-topo .onde { display: flex; align-items: center; gap: 4px; max-width: 100%; padding: 0; border: 0; background: none; text-align: left; }
+.s-topo .onde span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.s-topo > div { position: relative; }
+.s-topo .onde::after { content: ''; position: absolute; inset: -4px 0; }

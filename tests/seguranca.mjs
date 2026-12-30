@@ -173,8 +173,11 @@ hub.proc.kill();
 const P2 = 18772;
 const h2 = novoHub(P2);
 await esperarNoAr(h2);
-await sleep(300);
-const codigo = [...h2.saida.matchAll(/parear\?k=([\w-]+)/g)].at(-1)?.[1];
+let codigo; // o link sai depois de procurar o Tailscale, e isso demora num computador ocupado
+for (let i = 0; i < 80 && !codigo; i++) {
+  await sleep(150);
+  codigo = [...h2.saida.matchAll(/parear\?k=([\w-]+)/g)].at(-1)?.[1];
+}
 ok(codigo && codigo.length >= 32, `codigo do QR com pelo menos 192 bits (${codigo?.length} caracteres)`);
 const pedir = () => fetch(`${h2.base}/api/parear`, { method: 'POST', body: JSON.stringify({ k: codigo, nome: 'Intruso' }) });
 const pedidos = [];

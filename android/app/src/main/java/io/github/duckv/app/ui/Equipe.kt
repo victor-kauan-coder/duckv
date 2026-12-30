@@ -151,12 +151,12 @@ fun CartaoEquipe(e: Estado, sessoes: List<Sessao>, pato: String, modifier: Modif
     val primeira = sessoes.firstOrNull()
     val pastaDela = io.github.duckv.app.pasta(primeira?.equipe?.principal ?: primeira?.cwd)
     val total = sessoes.maxOfOrNull { it.equipe?.total ?: 0 }?.coerceAtLeast(sessoes.size) ?: sessoes.size
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.cartao).padding(top = 14.dp, bottom = 12.dp)) {
+    Column(modifier.fillMaxWidth().clip(FormaCartao).background(c.cartao).padding(top = 14.dp, bottom = 12.dp)) {
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Equipe", style = Texto.conta, color = c.texto)
                 Text(
-                    listOfNotNull(pastaDela.ifEmpty { null }, plural(total, "conta", "contas")).joinToString(" · "),
+                    listOfNotNull(pastaDela.ifEmpty { null }, plural(total, "conta", "contas")).joinToString(", "),
                     style = Texto.pequeno, color = c.apoio, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -179,7 +179,7 @@ fun CartaoEquipe(e: Estado, sessoes: List<Sessao>, pato: String, modifier: Modif
                     val cor = Color(ct.cor)
                     val faz = fazAgora(s)
                     Column(
-                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                        Modifier.weight(1f).clip(FormaBotao)
                             .clickable(role = Role.Button, onClickLabel = "Abrir a sessão de ${ct.nome}") { aoAbrir(s.id) }
                             .semantics(mergeDescendants = true) { contentDescription = "${ct.nome}: $faz" }
                             .heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 2.dp),
@@ -352,6 +352,20 @@ private fun ResultadoDaEquipe(e: Estado, eq: io.github.duckv.app.Equipe?, marcaD
                     }
                 }, Modifier.fillMaxWidth().padding(bottom = 10.dp), Peso.Perigo)
             }
+        }
+    }
+}
+
+/** O chao de pixels onde o pato pisa: tijolinhos na cor da conta, sumindo nas pontas. */
+@Composable
+private fun Chao(cor: Color, modifier: Modifier) {
+    androidx.compose.foundation.Canvas(modifier.height(6.dp)) {
+        val lado = 3.dp.toPx()
+        val n = (size.width / lado).toInt()
+        for (i in 0 until n) {
+            val meio = 1f - kotlin.math.abs(i - n / 2f) / (n / 2f)
+            drawRect(cor.copy(alpha = 0.15f + 0.55f * meio), androidx.compose.ui.geometry.Offset(i * lado, 0f), androidx.compose.ui.geometry.Size(lado - 0.5f, lado))
+            if (i % 2 == 0) drawRect(cor.copy(alpha = 0.08f + 0.25f * meio), androidx.compose.ui.geometry.Offset(i * lado, lado), androidx.compose.ui.geometry.Size(lado - 0.5f, lado))
         }
     }
 }

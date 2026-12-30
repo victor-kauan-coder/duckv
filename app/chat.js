@@ -1,8 +1,9 @@
 // O fim da conversa, igual na pagina do celular e na janela do computador: a mensagem que ainda esta a
 // caminho, a espera da resposta (o que o agente faz agora, ha quanto tempo e quanto ja andou), o balanco
-// de quando ele termina, o botao que volta para o fim e as acoes do agente juntas num bloco so.
-// el, icone, S, agora e avisar sao da pagina que carrega este arquivo; o resto vem de comum.js.
-/* global el, icone, S, agora, avisar, compacto, plural, fHora, precisa, semMovimento */
+// de quando ele termina, o botao que volta para o fim, as acoes do agente juntas num bloco so e a fila de
+// mensagens em cima da caixa.
+// el, icone, S, agora, avisar, mandar e criarMensagem sao da pagina que carrega este arquivo; o resto vem de comum.js.
+/* global el, icone, S, agora, avisar, mandar, criarMensagem, compacto, plural, fHora, precisa, semMovimento, anexosDoTexto, sessaoPorId */
 'use strict';
 
 const fData = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short' });
@@ -15,7 +16,7 @@ const ICONE_FERRAMENTA = (nome = '') =>
             : /^(WebFetch|WebSearch)$/.test(nome) || nome.startsWith('mcp__') ? 'globe'
               : /^(Task|Agent|Skill|Workflow)$/.test(nome) ? 'sparkle'
                 : 'wrench';
-const nomeFerramenta = (nome = '') => (nome.startsWith('mcp__') ? nome.split('__').slice(1).join(' · ') : nome);
+const nomeFerramenta = (nome = '') => (nome.startsWith('mcp__') ? nome.split('__').slice(1).join(': ') : nome);
 
 // "12 s", "3 min 4 s", "1 h 20 min": o tempo de um turno, do jeito que se le em voz alta.
 function duracao(ms) {
@@ -58,15 +59,24 @@ function atividadeDe(s) {
   if (/^[A-Z][A-Za-z]+$/.test(nome) && detalhe) return { titulo: `Usando ${nome}`, detalhe };
   return { titulo: a || 'Trabalhando', detalhe: '' };
 }
-// "3 ações · 1,2 mil tokens": o quanto o turno ja andou.
+// "3 ações, 1,2 mil tokens": o quanto o turno ja andou.
 const andamento = (t) => [t.acoes ? plural(t.acoes, 'ação', 'ações') : '', t.tokens >= 100 ? `${compacto.format(t.tokens)} tokens` : ''].filter(Boolean);
 // O tempo so vale para as sessoes que o computador acompanha desde o comeco do turno.
 const turnoDe = (s) => (s.turno && s.origem !== 'nuvem' && s.origem !== 'cowork' ? s.turno : null);
 
 // ------------------------------------------------------------ fim da conversa
+// O historico muda a mensagem: tabulacao vira espaco, o caminho de uma imagem vira "[Image #1]".
+const semForma = (t) => anexosDoTexto(t).texto.replace(/\[Image #\d+\]/g, ' ').replace(/\s+/g, ' ').trim();
+const ESPERA_ECO = 20_000; // fora da fila e sem aparecer na conversa por este tempo: o "Enviando" sai
+
 // Uso: const fim = fimDaConversa(conversa, { reenviar }); fim.por(no) no lugar de conversa.append(no).
-function fimDaConversa(conversa, { reenviar }) {
-  const pendentes = []; // o que voce mandou e a conversa ainda nao mostra: { texto, em, no }
+// curto (celular): so o tempo, sem acoes nem tokens; e o pedido, que tem cartao logo abaixo, nao se repete aqui.
+function fimDaConversa(conversa, { reenviar, curto = false }) {
+  const conta = (t) => (curto ? [] : andamento(t));
+  // O que voce mandou e a conversa ainda nao mostra: { texto, em, aceita, fila (id na fila), saiu, no }.
+  // Na fila ela aparece na lista da fila; aqui so depois de sair de la ("saiu") e ate a conversa mostrar.
+  const pendentes = [];
+  const aCaminho = () => pendentes.find((p) => !p.no.hidden);
   const titulo = el('span', { class: 'espera-titulo' });
   const relogio = el('span', { class: 'espera-tempo' });
   const detalhe = el('span', { class: 'espera-detalhe' });
@@ -109,11 +119,12 @@ function fimDaConversa(conversa, { reenviar }) {
   }
   function bater() {
     const t = sessao && turnoDe(sessao);
-    const rodando = sessao?.status === 'working' || pendentes.length;
+    const p = aCaminho();
+    const rodando = sessao?.status === 'working' || p;
     if (!caixa.isConnected || !rodando) return pararRelogio();
-    const desde = t && !t.fim ? t.em : pendentes[0]?.em;
+    const desde = t && !t.fim ? t.em : p?.saiu || p?.em;
     const passou = desde ? agora() - desde : 0;
-    relogio.textContent = desde && passou >= 1000 ? [duracao(passou), ...(t && !t.fim ? andamento(t) : [])].join(' · ') : '';
+    relogio.textContent = desde && passou >= 1000 ? [duracao(passou), ...(t && !t.fim ? conta(t) : [])].join(', ') : '';
     if (!detalhe.dataset.fixo) {
       const longo = passou > 40_000 && sessao?.status === 'working';
       detalhe.textContent = longo ? 'Esta está demorando mais. Pode fazer outra coisa enquanto isso.' : '';
@@ -128,21 +139,23 @@ function fimDaConversa(conversa, { reenviar }) {
   function estado() {
     const s = sessao;
     if (!s || s.status === 'ended') return null;
+    // sem a ligacao nada disto e de agora: "trabalhando" ficaria contando sozinho
+    if (S.ligado === false) return { como: 'erro', titulo: 'Sem conexão com o computador', detalhe: 'Reconectando. O que você escrever fica guardado.' };
     if (precisa(s)) return { como: 'pede', titulo: 'Esperando você responder', detalhe: s.canSend || s.perms.length ? 'O pedido está logo abaixo.' : 'Responda na janela da sessão, no computador.' };
     if (s.status === 'error') return { como: 'erro', titulo: 'A resposta parou no meio', detalhe: s.activity || 'O agente terminou com erro.', tentar: s.canSend };
     if (s.status === 'working') {
       const a = s.activity === 'Recebendo sua mensagem' ? { titulo: 'Mensagem entregue', detalhe: '' } : atividadeDe(s);
       return { como: 'trabalha', ...a };
     }
-    if (pendentes.length) return { como: 'trabalha', titulo: 'Enviando', detalhe: '' };
+    if (aCaminho()) return { como: 'trabalha', titulo: 'Enviando', detalhe: '' };
     const t = turnoDe(s);
-    if (t?.fim && (t.acoes || t.tokens >= 100)) return { como: 'fim', titulo: `Trabalhou por ${[duracao(t.fim - t.em), ...andamento(t)].join(' · ')}`, detalhe: '' };
+    if (t?.fim && (t.acoes || t.tokens >= 100)) return { como: 'fim', titulo: `Trabalhou por ${[duracao(t.fim - t.em), ...conta(t)].join(', ')}`, detalhe: '' };
     return null;
   }
   function desenhar() {
     const e = estado();
-    espera.hidden = !e;
-    caixa.classList.toggle('vazia', !e && !pendentes.length);
+    espera.hidden = !e || (curto && e.como === 'pede' && !!(sessao.canSend || sessao.perms.length));
+    caixa.classList.toggle('vazia', !e && !aCaminho());
     if (!e) return pararRelogio();
     espera.dataset.como = e.como;
     desenharMarca(e.como);
@@ -167,9 +180,30 @@ function fimDaConversa(conversa, { reenviar }) {
     }
   }
   function tirar(p) {
+    if (!pendentes.includes(p)) return;
     pendentes.splice(pendentes.indexOf(p), 1);
+    clearTimeout(p.relogio);
     p.no.remove();
-    caminho.hidden = !pendentes.length;
+    caminho.hidden = !aCaminho();
+  }
+
+  // Uma mensagem de verdade chegou: e a que estava a caminho? So vale a que veio depois do envio, para um
+  // texto igual, mandado antes, nao passar por ela.
+  function conferir(m) {
+    if (m.role === 'user') {
+      const t = semForma(m.text);
+      const veioDepois = pendentes.filter((p) => (!p.fila || p.saiu) && !(m.ts < p.em - 1500));
+      const igual = veioDepois.find((p) => p.texto === t);
+      // o Claude Code junta numa so as que chegam coladas
+      const juntas = igual ? [igual] : veioDepois.filter((p) => p.texto && ` ${t} `.includes(` ${p.texto} `));
+      if (!juntas.length) return tirar(pendentes.find((p) => p.saiu && m.ts > p.saiu));
+      // as mandadas antes destas ja passaram
+      for (const p of pendentes.slice(0, pendentes.indexOf(juntas[0]))) if (p.saiu) tirar(p);
+      juntas.forEach(tirar);
+    } else if (m.role === 'assistant' || m.role === 'tool') {
+      // o agente ja responde: ela foi lida, mesmo que a conversa nao a mostre
+      for (const p of [...pendentes]) if (p.saiu && m.ts > p.saiu) tirar(p);
+    }
   }
 
   return {
@@ -178,24 +212,28 @@ function fimDaConversa(conversa, { reenviar }) {
     limpar: () => conversa.replaceChildren(caixa, flutua),
     rolar,
     // Aparece na hora em que voce envia, antes de o computador confirmar. Um /comando nao vira mensagem.
-    mandou(texto, no) {
-      if (texto.startsWith('/')) return null;
-      const p = { texto: texto.trim(), em: agora(), no: el('div', { class: 'caminho-item' }, no) };
+    // Devolve a funcao que recebe a resposta do computador: (erro) => ...
+    mandou(texto) {
+      if (texto.startsWith('/')) return () => {};
+      const p = { bruto: texto, texto: semForma(texto), em: agora(), aceita: false, fila: null, saiu: 0, no: el('div', { class: 'caminho-item' }, criarMensagem({ role: 'user', text: texto })) };
       pendentes.push(p);
       caminho.append(p.no);
       caminho.hidden = false;
       desenhar();
       noFim = true;
       rolar(true);
-      return () => pendentes.includes(p) && (tirar(p), desenhar());
+      return (erro) => {
+        p.aceita = true;
+        if (erro) (tirar(p), desenhar());
+      };
+    },
+    // Voce tirou da fila: nao foi enviada, nao volta como "Enviando".
+    tirouDaFila(idFila) {
+      tirar(pendentes.find((p) => p.fila === idFila));
     },
     // Chegaram mensagens de verdade: a que estava a caminho sai do rodape e entra na conversa.
     chegou(itens, tudo) {
-      for (const m of itens) {
-        if (m.role !== 'user' || (tudo && !pendentes.length)) continue;
-        const p = pendentes.find((x) => x.texto === String(m.text || '').trim()) || (tudo ? null : pendentes[0]);
-        if (p) tirar(p);
-      }
+      for (const m of itens) if (pendentes.length) conferir(m);
       if (!tudo && !noFim) {
         chegaram += itens.filter((m) => m.role === 'assistant').length;
         novas.hidden = !chegaram;
@@ -207,15 +245,28 @@ function fimDaConversa(conversa, { reenviar }) {
     },
     atualizar(s) {
       sessao = s;
-      const naFila = new Set((s?.fila || []).map((x) => x.texto.trim()));
-      for (const p of [...pendentes]) {
-        // foi para a fila, ou o agente ja respondeu sem que ela aparecesse: nao fica pendurada
-        if (naFila.has(p.texto) || (s?.status === 'idle' && agora() - p.em > 15_000)) tirar(p);
+      const livres = [...(s?.fila || [])];
+      for (const p of pendentes) {
+        if (!p.aceita) continue;
+        const i = livres.findIndex((x) => (p.fila ? x.id === p.fila : semForma(x.texto) === p.texto));
+        if (i >= 0) {
+          const [x] = livres.splice(i, 1);
+          if (x.texto !== p.bruto) p.no.replaceChildren(criarMensagem({ role: 'user', text: x.texto })); // editada na fila
+          Object.assign(p, { fila: x.id, bruto: x.texto, texto: semForma(x.texto), saiu: 0 });
+          clearTimeout(p.relogio);
+          p.no.hidden = true;
+        } else if (!p.saiu) {
+          p.saiu = agora();
+          p.no.hidden = false;
+          p.relogio = setTimeout(() => (tirar(p), desenhar()), ESPERA_ECO);
+        }
       }
+      caminho.hidden = !aCaminho();
       desenhar();
     },
     fechar() {
       pararRelogio();
+      for (const p of pendentes) clearTimeout(p.relogio);
       tamanho.disconnect();
     },
   };
@@ -232,6 +283,92 @@ function modoDoEnviar(botao, parar) {
   botao.type = parar ? 'button' : 'submit'; // Enter com a caixa vazia nunca interrompe
   botao.setAttribute('aria-label', parar ? 'Interromper o agente' : 'Enviar');
   botao.replaceChildren(icone(parar ? 'stop' : 'arrow-up', 20));
+}
+
+// ------------------------------------------------------------ mensagens na fila
+// Enquanto o agente trabalha, o que voce manda espera no computador: uma linha por mensagem acima da caixa,
+// com mandar agora, editar e tirar. Elas saem sozinhas quando o turno acaba. Com mais de duas, ou com um
+// pedido aberto, o resto fica atras de "Mais N na fila": a caixa de mensagem nunca sai da tela.
+function filaDeMensagens(id, { aoTirar, verTerminal, enterSalva }) {
+  const titulo = el('p', { class: 'fila-titulo' });
+  const aviso = el('button', { class: 'fila-aviso', type: 'button', onclick: verTerminal }, icone('warning-circle', 18), el('span'));
+  const lista = el('div', { class: 'fila-lista', role: 'list', 'aria-label': 'Mensagens na fila' });
+  const mais = el('button', { class: 'fila-mais', type: 'button', onclick: () => ((aberta = !aberta), redesenhar()) }, el('span'), icone('caret-down', 16));
+  const raiz = el('div', { class: 'fila-msgs', hidden: true }, titulo, aviso, lista, mais);
+  const nos = new Map(); // chave -> no: a linha que nao mudou fica onde esta, e quem edita nao perde o texto
+  let editando = null;
+  let aberta = false;
+  const redesenhar = () => desenhar(sessaoPorId(id));
+  const editar = (qual) => {
+    editando = qual;
+    redesenhar();
+    lista.querySelector('textarea')?.focus(); // ja, dentro do toque: senao o iPhone nao abre o teclado
+  };
+  const pedir = (t, item, pronto) => mandar({ t, instance: id, id: item.id }, pronto);
+
+  function formulario(item) {
+    const campoId = `fila-${id}-${item.id}`;
+    const campo = el('textarea', { id: campoId, rows: 2, value: item.texto });
+    const salvar = () => {
+      const text = campo.value.trim();
+      if (!text) return avisar('A mensagem ficou vazia. Para desistir dela, use Tirar da fila.');
+      mandar({ t: 'filaEditar', instance: id, id: item.id, text }, (erro) => (erro ? avisar(erro) : editar(null)));
+    };
+    campo.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') return ev.preventDefault(), editar(null);
+      if (enterSalva && ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) return ev.preventDefault(), salvar();
+    });
+    return el(
+      'div',
+      { class: 'na-fila editando', role: 'listitem' },
+      el('label', { for: campoId, text: 'Editar a mensagem na fila' }),
+      campo,
+      el('div', { class: 'na-fila-acoes' }, el('button', { class: 'fila-bt', type: 'button', text: 'Cancelar', onclick: () => editar(null) }), el('button', { class: 'fila-bt salvar', type: 'button', text: 'Salvar', onclick: salvar })),
+    );
+  }
+  function linha(item) {
+    const { texto, itens } = anexosDoTexto(item.texto);
+    const ja = el('button', { class: 'fila-bt', type: 'button', title: 'Interrompe o agente e manda esta mensagem', 'aria-label': 'Enviar agora' }, icone('arrow-up', 16), 'Agora');
+    ja.addEventListener('click', () => {
+      ja.disabled = true;
+      pedir('filaAgora', item, (erro) => ((ja.disabled = false), avisar(erro || 'Enviando agora')));
+    });
+    return el(
+      'div',
+      { class: 'na-fila', role: 'listitem' },
+      el('p', { text: [texto, ...itens.map((a) => a.nome)].filter(Boolean).join(' ') }),
+      ja,
+      el('button', { class: 'fila-bt', type: 'button', title: 'Editar', 'aria-label': 'Editar a mensagem na fila', onclick: () => editar(item.id) }, icone('pencil-simple', 18)),
+      el('button', { class: 'fila-bt', type: 'button', title: 'Tirar da fila', 'aria-label': 'Tirar da fila', onclick: () => pedir('filaTirar', item, (erro) => (erro || aoTirar(item.id), avisar(erro || 'Tirada da fila'))) }, icone('x', 18)),
+    );
+  }
+  function desenhar(s) {
+    const itens = s?.fila || [];
+    if (editando && !itens.some((x) => x.id === editando)) {
+      editando = null;
+      avisar('Essa mensagem já saiu da fila.');
+    }
+    raiz.hidden = !itens.length;
+    if (!itens.length) aberta = false;
+    const pede = !!s && precisa(s);
+    const cabem = aberta ? itens.length : pede && itens.length > 1 ? 0 : itens.length > 2 ? 2 : itens.length;
+    const mostra = itens.filter((x, i) => i < cabem || x.id === editando);
+    titulo.textContent = s?.status === 'working' ? 'Na fila, vai quando o agente terminar' : 'Na fila';
+    titulo.hidden = pede || !!s?.filaAviso;
+    aviso.hidden = !s?.filaAviso;
+    aviso.lastChild.textContent = s?.filaAviso || '';
+    const escondidas = itens.length - mostra.length;
+    mais.hidden = !escondidas && !(aberta && itens.length > 2);
+    mais.firstChild.textContent = !escondidas ? 'Mostrar menos' : mostra.length ? `Mais ${escondidas} na fila` : `${plural(escondidas, 'mensagem', 'mensagens')} na fila`;
+    mais.setAttribute('aria-expanded', String(aberta));
+    const querem = mostra.map((x) => [x.id === editando ? `${x.id}:editando` : `${x.id}:${x.texto}`, x]);
+    for (const [k, no] of nos) if (!querem.some(([q]) => q === k)) (no.remove(), nos.delete(k));
+    querem.forEach(([k, x], i) => {
+      if (!nos.has(k)) nos.set(k, x.id === editando ? formulario(x) : linha(x));
+      if (lista.children[i] !== nos.get(k)) lista.insertBefore(nos.get(k), lista.children[i] || null);
+    });
+  }
+  return { raiz, desenhar };
 }
 
 // ------------------------------------------------------------ mensagens

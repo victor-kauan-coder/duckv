@@ -1,7 +1,7 @@
 /* A conversa (chat.js), na pagina do celular e na janela do computador: a mensagem a caminho, a espera da
    resposta, o botao que volta para o fim e as acoes juntas num bloco. As duas folhas dao nomes diferentes
    as mesmas cores: aqui cada uma ganha um apelido. */
-.conversa {
+.conversa, .fila-msgs {
   --cv-tinta: var(--texto, var(--tinta));
   --cv-apoio: var(--apoio, var(--tinta-v));
   --cv-linha: var(--linha, var(--contorno-v));
@@ -94,6 +94,35 @@
 .conversa-esqueleto .eu.curta { width: 40%; }
 .conversa-esqueleto .ele.curta { width: 58%; }
 @keyframes conversa-apaga { to { opacity: 0.45; } }
+
+/* ------------------------------------------------------------ mensagens na fila: uma linha por mensagem */
+.fila-msgs { display: flex; flex-direction: column; min-width: 0; border-radius: 16px; background: var(--cv-sup); box-shadow: inset 0 0 0 1px var(--cv-linha); color: var(--cv-tinta); overflow: hidden; }
+.fila-msgs > * { flex: none; }
+.fila-msgs button { border: 0; background: none; color: inherit; }
+@media (hover: hover) { .fila-msgs button:hover { background: color-mix(in srgb, var(--cv-tinta) 7%, transparent); } }
+.fila-msgs button:focus-visible { outline-offset: -2px; }
+.fila-titulo { margin: 0; padding: 8px 14px 0; font: 400 13px/18px var(--ui); color: var(--cv-apoio); }
+.fila-aviso { display: flex; gap: 8px; min-height: var(--alvo, 44px); padding: 10px 14px; text-align: left; font: 400 13px/18px var(--ui); }
+.fila-aviso .icone { color: var(--cv-perigo); }
+.fila-aviso span { min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.fila-lista { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.na-fila { display: flex; align-items: center; padding: 0 2px 0 14px; }
+.na-fila + .na-fila { box-shadow: inset 0 1px 0 var(--cv-linha); }
+.na-fila p { flex: 1; min-width: 0; margin: 0; font: 400 15px/20px var(--ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fila-bt { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: var(--alvo, 44px); min-height: var(--alvo, 44px); padding: 0 8px; border-radius: 12px; font: 500 14px/20px var(--ui); }
+.na-fila .fila-bt + .fila-bt { color: var(--cv-apoio); }
+.fila-bt:disabled { opacity: 0.5; }
+.fila-mais { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: var(--alvo, 44px); padding: 0 16px 0 14px; font: 500 14px/20px var(--ui); }
+.fila-lista:not(:empty) + .fila-mais { box-shadow: inset 0 1px 0 var(--cv-linha); }
+.fila-mais .icone { color: var(--cv-apoio); transform: rotate(180deg); }
+.fila-mais[aria-expanded='true'] .icone { transform: none; }
+.na-fila.editando { display: grid; gap: 8px; padding: 10px 12px; }
+.na-fila.editando label { font: 400 13px/18px var(--ui); color: var(--cv-apoio); }
+.na-fila.editando textarea { width: 100%; resize: none; padding: 10px 12px; border: 0; border-radius: 12px; background: transparent; box-shadow: inset 0 0 0 1px var(--cv-linha); outline: none; color: inherit; font: 400 16px/22px var(--ui); }
+.na-fila.editando textarea:focus { box-shadow: inset 0 0 0 1.5px var(--cv-tinta); }
+.na-fila-acoes { display: flex; justify-content: flex-end; gap: 4px; }
+.na-fila-acoes .fila-bt { padding: 0 14px; }
+.fila-msgs .fila-bt.salvar { background: var(--laranja); color: var(--no-laranja); }
 
 @media (prefers-reduced-motion: reduce) {
   .espera, .caminho-item, .entra-msg, .espera .espera-marca .icone, .conversa-esqueleto i { animation: none !important; }

@@ -362,6 +362,9 @@ export function startHosted(opts) {
   const write = (data) => {
     if (alive) proc.write(data);
   };
+  // No Windows o terminal (ConPTY) segura um Esc sozinho esperando o resto de uma sequencia;
+  // mandado como tecla do Windows (win32-input-mode: aperta e solta), ele chega na hora.
+  const apertarEsc = () => write(process.platform === 'win32' && !opts.command ? '\x1b[27;1;27;1;0;1_\x1b[27;1;27;0;0;1_' : KEYS.esc);
 
   // Mensagens do celular esperam a caixa de mensagem do Claude Code aparecer na tela:
   // uma linha que comeca com o marcador de entrada e nao e opcao numerada de menu.
@@ -375,14 +378,40 @@ export function startHosted(opts) {
   let esperaDesde = 0;
   let avisouEspera = false;
   const CAIXA = opts.caixa || /^\s*[❯>][\s ](?!\d[.)]\s)/;
+  // Os paineis dos comandos (/cost, /effort, /tasks...) ocupam o lugar da caixa, embaixo de uma linha de ▔. As falas
+  // antigas acima deles, e a opcao marcada dentro deles, tambem comecam com o marcador: abaixo dessa linha so vale
+  // a que tem a regua da caixa logo acima. Sem isto o texto seria digitado dentro do painel.
+  const PAINEL = /^\s*▔{10,}/;
+  // A caixa e a ultima linha com o marcador; as de cima sao mensagens ja enviadas. -1 quando ela nao esta na tela.
+  const linhaDaCaixa = (ls) => {
+    const i = ls.findLastIndex((l) => CAIXA.test(l));
+    const p = ls.findLastIndex((l) => PAINEL.test(l));
+    return p < 0 || (i > p && /─{10,}/.test(ls[i - 1])) ? i : -1;
+  };
   // Com um menu aberto (confiar na pasta, permissao...) nao e caixa de mensagem: o Enter escolheria uma opcao.
   const pronto = () => {
     const ls = snapshot().lines;
-    return ls.some((l) => CAIXA.test(l)) && !readPrompt(ls);
+    return linhaDaCaixa(ls) >= 0 && !readPrompt(ls);
+  };
+  // O ultimo comando de barra digitado daqui, enquanto o painel dele puder estar aberto. Quem manda outra coisa ja
+  // terminou de ver: o duckV fecha com Esc. Menos o /login, que espera um codigo, e as perguntas com opcoes.
+  let comando = null;
+  let escs = 0;
+  const painelParaFechar = () => {
+    const ls = snapshot().lines;
+    return comando && !/^\/login\b/i.test(comando) && escs < 3 && ls.some((l) => PAINEL.test(l)) && !readPrompt(ls);
   };
   let esperando = null;
+  // Depois de uma mensagem, a proxima espera o aviso de que o turno comecou (o gancho leva um instante):
+  // sem esta folga, a fila inteira seria digitada de uma vez.
+  let folgaAte = 0;
   function esvaziar() {
     if (digitando || !fila.length || !alive) return;
+    if (Date.now() < folgaAte) {
+      clearTimeout(esperando);
+      esperando = setTimeout(esvaziar, folgaAte - Date.now() + 20);
+      return;
+    }
     if (opts.ocupado?.()) {
       // O turno acabar chama soltar(); a volta de tempo e so por garantia.
       esperaDesde = 0;
@@ -391,6 +420,11 @@ export function startHosted(opts) {
       return;
     }
     if (!pronto()) {
+      if (painelParaFechar()) {
+        escs++;
+        apertarEsc();
+        return void setTimeout(esvaziar, 400);
+      }
       esperaDesde ||= Date.now();
       if (!avisouEspera && Date.now() - esperaDesde > 12000) {
         avisouEspera = true;
@@ -401,12 +435,18 @@ export function startHosted(opts) {
     }
     esperaDesde = 0;
     avisouEspera = false;
-    digitando = true;
     const t = fila.shift().texto;
     filaMudou();
-    // Limpa a caixa antes: depois de Interromper, o Claude Code devolve a ultima mensagem para ela.
-    // Limite: Ctrl+U apaga so a linha atual; sobra de varias linhas ainda grudaria.
-    write('\x15');
+    digitarNaCaixa(t);
+  }
+  // Com a caixa na tela: limpa, escreve, aperta Enter e confere se saiu.
+  function digitarNaCaixa(t) {
+    digitando = true;
+    comando = t.startsWith('/') ? t : null;
+    escs = 0;
+    // Limpa a caixa antes: depois de Interromper, o Claude Code devolve a ultima mensagem para ela. Cada Ctrl+U
+    // apaga uma linha; na caixa vazia, os que sobram nao fazem nada.
+    write('\x15'.repeat(40));
     if (!t.includes('\n') && t.length <= 400) write(t);
     else if (term.modes.bracketedPasteMode) write(`\x1b[200~${t}\x1b[201~`);
     else write(t.replace(/\n/g, ' '));
@@ -416,10 +456,9 @@ export function startHosted(opts) {
     // A mensagem ainda esta na caixa de entrada (e nao so na conversa, acima dela)?
     const naCaixa = () => {
       const ls = snapshot().lines;
-      // A caixa e a ultima linha com o marcador; as de cima sao mensagens ja enviadas.
-      // Com um menu aberto, um Enter a mais escolheria uma opcao: nao repete.
+      // Com um menu ou painel aberto, um Enter a mais escolheria uma opcao: nao repete.
       if (readPrompt(ls)) return false;
-      const i = ls.findLastIndex((l) => CAIXA.test(l));
+      const i = linhaDaCaixa(ls);
       return i >= 0 && ls.slice(i, i + 6).join(' ').replace(/\s+/g, ' ').includes(inicio);
     };
     let tentativas = 0;
@@ -430,8 +469,9 @@ export function startHosted(opts) {
       write('\r');
       // Texto longo chega como "colado" e o Claude Code as vezes ignora o Enter logo depois: confere e repete.
       setTimeout(() => {
-        if (alive && ++tentativas < 4 && naCaixa()) return enter();
+        if (alive && ++tentativas < 6 && naCaixa()) return enter();
         digitando = false;
+        folgaAte = Date.now() + (comando ? 800 : 2000); // o painel de um comando tambem leva um instante para abrir
         esvaziar();
       }, 700);
     };
@@ -453,9 +493,7 @@ export function startHosted(opts) {
     },
     key(name) {
       if (ARROWS[name]) return write(`\x1b${term.modes.applicationCursorKeysMode ? 'O' : '['}${ARROWS[name]}`), true;
-      // No Windows o terminal (ConPTY) segura um Esc sozinho esperando o resto de uma sequencia;
-      // mandado como tecla do Windows (win32-input-mode: aperta e solta), ele chega na hora.
-      if (name === 'esc' && process.platform === 'win32' && !opts.command) return write('\x1b[27;1;27;1;0;1_\x1b[27;1;27;0;0;1_'), true;
+      if (name === 'esc') return apertarEsc(), true;
       if (name === 'shift-tab') return write(TROCA_MODO), true;
       if (KEYS[name]) return write(KEYS[name]), true;
       // Pergunta de sim ou nao: a letra e o Enter.
@@ -527,10 +565,19 @@ export function startHosted(opts) {
       setTimeout(() => write('\r'), 300 + 250 + Math.min(1500, t.length * 2));
       return true;
     },
-    // Digita um texto qualquer onde o cursor estiver e aperta Enter (codigo de login, por exemplo).
+    // Campo da tela do terminal. Com a caixa de mensagem na tela, entra nela, conferido como as mensagens da conversa;
+    // fora dela (codigo de login, busca de um painel), digita onde o cursor estiver e aperta Enter.
     digitar(texto) {
       const t = cleanText(texto).replace(/\n/g, ' ').trim().slice(0, 4000);
       if (!t) return false;
+      if (pronto() && !digitando) return digitarNaCaixa(t), true;
+      // um comando nunca e resposta de painel: espera a caixa voltar, na frente da fila
+      if (digitando || t.startsWith('/')) {
+        fila.unshift({ id: `f${++seqFila}`, texto: t });
+        filaMudou();
+        esvaziar();
+        return true;
+      }
       write(t);
       setTimeout(() => write('\r'), 200 + Math.min(1500, t.length * 2));
       return true;
@@ -556,6 +603,19 @@ export function startHosted(opts) {
       filaMudou();
       return true;
     },
+    // Passa uma mensagem para a frente da fila. Falso se ela ja foi digitada.
+    adiantar(id) {
+      const i = fila.findIndex((x) => x.id === id);
+      if (i < 0) return false;
+      fila.unshift(...fila.splice(i, 1));
+      folgaAte = 0;
+      filaMudou();
+      return true;
+    },
+    // A caixa de mensagem esta na tela, sem pergunta aberta (o agente pode estar trabalhando).
+    caixaAberta: () => alive && pronto(),
+    // A caixa esta na tela e o agente nao esta no meio de nada.
+    livre: () => alive && pronto() && !snapshot().lines.some((l) => /\besc\b.{0,4}(to )?(interrupt|cancel|stop)/i.test(l)),
     tirarDaFila(id) {
       const i = fila.findIndex((x) => x.id === id);
       if (i < 0) return false;
@@ -571,7 +631,8 @@ export function startHosted(opts) {
     // A tela de agora como texto, com a posicao do cursor: o ponto de partida de um terminal que acabou de abrir.
     tela() {
       const s = snapshot();
-      return `\x1b[0m\x1b[2J\x1b[H${s.lines.join('\r\n')}\x1b[${s.cy + 1};${s.cx + 1}H`;
+      // sem avisar que o programa aceita colagem em bloco, cada quebra de linha colada viraria um Enter
+      return `${term.modes.bracketedPasteMode ? '\x1b[?2004h' : ''}\x1b[0m\x1b[2J\x1b[H${s.lines.join('\r\n')}\x1b[${s.cy + 1};${s.cx + 1}H`;
     },
     // Faz o programa redesenhar a tela inteira (com as cores): no tamanho pedido ou com um empurrao de tamanho.
     redesenhar(c, r) {

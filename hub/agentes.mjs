@@ -118,6 +118,14 @@ const claude = {
     ['/resume', 'Retomar uma conversa anterior'],
     ['/rename', 'Dar um nome a esta sessão'],
     ['/review', 'Revisar um pull request'],
+    ['/btw', 'Perguntar algo sem entrar na conversa'],
+    ['/recap', 'Resumir o que já foi feito'],
+    ['/plan', 'Entrar no modo de planejar'],
+    ['/goal', 'Definir o objetivo da sessão'],
+    ['/diff', 'Ver as mudanças nos arquivos'],
+    ['/tasks', 'O que roda em segundo plano'],
+    ['/skills', 'Skills instaladas'],
+    ['/autocompact', 'Quando resumir a conversa sozinho'],
   ],
   args({ model, effort, mode, resume, name, settings }) {
     const a = [];

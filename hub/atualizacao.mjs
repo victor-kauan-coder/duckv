@@ -23,11 +23,12 @@ export function criarAtualizacao({ raiz, dados, aoMudar, automatico = true }) {
   let verificadaEm = 0;
   let rodando = null;
 
-  // owner/repo do remoto do git da pasta do duckV (https ou ssh)
+  // owner/repo do remoto do git da pasta do duckV (https ou ssh), que pode ser um fork. Instalado pelo zip ou pelo
+  // instalador, a pasta nao e um repositorio (ou o git nem existe): vale o do package.json.
   async function descobrirRepo() {
     if (repo) return repo;
-    const url = (await executar('git', ['config', '--get', 'remote.origin.url'], { cwd: raiz })).trim();
-    const m = /github\.com[:/]([^/]+\/[^/.]+?)(\.git)?$/.exec(url);
+    const url = await executar('git', ['config', '--get', 'remote.origin.url'], { cwd: raiz }).catch(() => '');
+    const m = /github\.com[:/]([^/]+\/[^/.]+?)(\.git)?$/.exec(url.trim()) || /^github:([^/]+\/[^/]+)$/.exec(JSON.parse(fs.readFileSync(path.join(raiz, 'package.json'), 'utf8')).repository || '');
     if (!m) throw new Error('A pasta do duckV não veio do GitHub.');
     return (repo = m[1]);
   }

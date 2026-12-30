@@ -15,7 +15,7 @@
 
 [Começar](#começar-em-3-passos) · [Telas](#telas) · [Como funciona](#como-funciona) · [Segurança](#segurança) · [Problemas comuns](#problemas-comuns)
 
-<img src="docs/imagens/vitrine.png" alt="Tela inicial, conversa e tema escuro do duckV" width="900">
+<img src="docs/imagens/vitrine.png" alt="Pedido de permissão, conversa com fila e tema escuro do duckV" width="900">
 
 </div>
 
@@ -152,6 +152,11 @@ O instalador:
 > [!TIP]
 > Pulou o login de alguma conta? Entre depois pelo próprio celular: o cartão da conta mostra **Entrar nesta conta**.
 
+### Mais de um celular, mais de um computador
+
+- **Outro celular no mesmo computador:** instale o app nele e repita os passos 2 e 3. O código do QR muda depois de cada um. Em **Celulares**, na janela do duckV, aparecem todos: quem está ligado agora, quando cada um foi visto, o nome (que dá para mudar) e **Desconectar**.
+- **Outro computador no mesmo celular:** instale o duckV nele, com o Tailscale na mesma conta. No app, toque no **nome do computador**, no alto do início, e em **Conectar outro computador**. Dali em diante, o mesmo toque troca de um para o outro. Todos ficam ligados: se um que não está na tela pedir você, o aviso chega do mesmo jeito, com o nome dele. É do app Android; no navegador, cada computador tem o próprio endereço.
+
 ## No computador: app ou terminal
 
 O duckV também tem uma janela própria para o computador (Windows e Linux), para comandar todas as contas e sessões sem a janela preta do terminal. No Mac (e em qualquer outro computador), a mesma tela abre no navegador: veja [No navegador](#no-navegador-mac-iphone-e-outros-computadores). O terminal continua funcionando do mesmo jeito: use o que preferir.
@@ -248,12 +253,12 @@ No Linux, para o duckV se publicar no Tailscale sem `sudo`, rode uma vez `sudo t
 
 <table>
 <tr>
-<td align="center" width="33%"><img src="docs/imagens/03-inicio.png" alt="Tela inicial" width="250"><br><b>Início</b><br><sub>Limite de 5 horas em destaque, semana, tokens e as sessões da conta.</sub></td>
+<td align="center" width="33%"><img src="docs/imagens/03-inicio.png" alt="Tela inicial" width="250"><br><b>Início</b><br><sub>Uma lagoa com uma comporta por conta: a água é o que resta do limite de 5 horas. Embaixo, o que precisa de você e as conversas.</sub></td>
 <td align="center" width="33%"><img src="docs/imagens/04-contas.png" alt="Seletor de contas" width="250"><br><b>Contas e agentes</b><br><sub>Cada conta com o ícone do seu agente. O ponto vermelho avisa quem precisa de você.</sub></td>
 <td align="center" width="33%"><img src="docs/imagens/07-permissao.png" alt="Pedido de permissão" width="250"><br><b>Permissões</b><br><sub>O comando inteiro, com aceitar, recusar ou recusar dizendo o que fazer.</sub></td>
 </tr>
 <tr>
-<td align="center"><img src="docs/imagens/05-conversa.png" alt="Conversa" width="250"><br><b>Conversa</b><br><sub>Contexto, tarefas, código, mensagens rápidas, anexos e o anel de contexto.</sub></td>
+<td align="center"><img src="docs/imagens/05-conversa.png" alt="Conversa" width="250"><br><b>Conversa</b><br><sub>O que o agente faz agora, a fila de mensagens e a caixa sempre livre para a próxima.</sub></td>
 <td align="center"><img src="docs/imagens/08-nova-sessao.png" alt="Abrir sessão" width="250"><br><b>Abrir sessão</b><br><sub>Conta, o agente que vai abrir, pasta do projeto e nome.</sub></td>
 <td align="center"><img src="docs/imagens/09-modelo.png" alt="Modelo e esforço" width="250"><br><b>Modelo e esforço</b><br><sub>As opções de cada agente (aqui, o Codex).</sub></td>
 </tr>
@@ -280,7 +285,7 @@ Toque em **Abrir sessão**, escolha a conta (o selo mostra qual agente vai abrir
 - **Conversa:** escreva, toque numa mensagem rápida ou anexe arquivos pelo clipe. Comandos também valem, como `/model opus` ou `/compact`.
 - **Perguntas do agente** (incluindo "você confia nesta pasta?") aparecem como botões, e dá para escrever uma resposta própria quando a pergunta permite.
 - **Controles:** interromper, compactar, limpar e encerrar. No Claude Code, também trocar modelo, esforço e permissões no meio da sessão. O mesmo painel abre na conversa, no botão ao lado de **Ver a tela** (na página web, no nome do modelo). No app, **Rápido**, **Dia a dia** e **A fundo** trocam modelo e esforço de uma vez.
-- **Tela do terminal:** a tela crua do agente, com setas, Enter, Esc, os links tocáveis e um campo para digitar. Serve para o que não virar botão.
+- **Tela do terminal:** a tela crua do agente, com setas, Enter, Esc, os links tocáveis e um campo para digitar (o Enter do teclado manda). O que você digita entra inteiro na caixa do agente, sem grudar num rascunho; se um comando deixou um painel aberto (`/cost`, `/effort`…), o próximo comando ou mensagem fecha o painel e entra. Serve para o que não virar botão.
 
 Se você já escrever a tarefa na hora de abrir, ela é mandada sozinha assim que o agente mostrar a caixa de mensagem, e dá nome à sessão.
 
@@ -371,7 +376,11 @@ Aparecem no topo da conta e como notificação, com o comando inteiro e três sa
 
 Só no Windows, por enquanto. A tela **Computador** (na barra lateral do app do computador e nas telas do celular) mostra o que está na tela da máquina, ao vivo.
 
-**Pelo celular.** Vem desligado. No app do computador, em **Computador**, escolha se os celulares pareados podem **só ver** ou **ver e controlar**: tocar clica, e há botões para rolar, digitar e apertar teclas.
+**Pelo celular.** Vem desligado. No app do computador, em **Computador**, escolha o que cada celular pode: **não vê**, **só ver** ou **ver e controlar**.
+
+- **Mousepad:** abaixo da imagem, como o de um notebook. Deslize para mover o ponteiro, toque para clicar, segure ou toque com dois dedos para o botão direito, deslize com dois dedos para rolar, e dê um toque duplo segurando para arrastar. Tocar direto na imagem também clica.
+- **Teclado:** cada letra vai para o computador na hora, e apagar no celular apaga lá. Segure Apagar, Delete ou uma seta para repetir. Ctrl, Alt, Shift e Win valem para a próxima tecla; um segundo toque deixa presa.
+- **Atalhos prontos:** copiar, colar, desfazer, selecionar tudo, trocar de janela e outros. **Colar do celular** (na web, **Colar deste aparelho**) cola no computador o que está copiado no aparelho, e troca o que estava copiado no computador.
 
 **Dentro da conversa.** No topo da conversa há o botão **Ver tela** (no celular, **Tela**): um toque abre a prévia ao vivo ali mesmo, outro fecha. **Mostrar ao agente** põe uma foto dela na mensagem, que só vai quando você enviar. No próprio computador a prévia fica no canto, um clique nela amplia, e a imagem é só para ver; a foto sai sem a janela do duckV na frente (no app do computador 1.4 ou mais novo). As mensagens prontas ficam no **+** do celular e no raio do computador.
 
@@ -444,8 +453,15 @@ O duckV comanda o seu computador, então a segurança foi pensada em camadas:
 **Pareamento verificado**
 - O QR só abre um pedido. Para liberar o aparelho, você digita na janela do computador os **4 números que aparecem só no celular**. Um código vazado (num print, por exemplo) não basta para entrar.
 - O código do QR muda a cada vez que o duckV liga e **depois de cada pareamento**. Outros pedidos feitos com o mesmo código são recusados, e três números errados derrubam todos os pedidos abertos.
-- Cada celular recebe uma chave própria. No computador fica só um resumo dela, então nem uma sessão do Claude lendo a pasta `data` consegue se passar pelo seu celular.
-- **Desparear este celular** (nas Opções) apaga a chave daquele aparelho. Para desparear todos de uma vez: `node hub/server.mjs --novo-token`.
+- Cada celular recebe uma chave própria. No computador fica só um resumo dela, então nem uma sessão do Claude lendo a pasta `data` consegue se passar pelo seu celular. No Android, a chave fica cifrada com o cofre do aparelho (Keystore) e fora de backups.
+- Dois pedidos abertos ao mesmo tempo nunca mostram os mesmos 4 números: digitar os do seu celular não libera outro.
+
+**Vários celulares e vários computadores**
+- **O computador desconecta qualquer aparelho**, em **Celulares › Aparelhos conectados**: um só ou **todos**. O corte vale na hora, mesmo com o celular aberto: a ligação cai, a tela ao vivo para e nada do que ele mandar depois é feito. **Desconectar todos** também troca o código do QR. Um celular não desconecta, não renomeia e não recebe a lista dos outros. Sem a janela do app, `node hub/server.mjs --novo-token` desconecta todos.
+- **Ver e controlar a tela é liberado por aparelho.** Um celular novo começa sem ver a tela.
+- **Um computador nunca recebe a chave de outro.** No app, cada notificação leva o computador dela, e Aceitar ou Responder só vai para ele. Trocar de computador refaz as telas do zero.
+- Se dois aparelhos respondem ao mesmo pedido, vale o primeiro, e a conversa diz de qual aparelho veio a resposta.
+- Desconectar pelo celular com o computador desligado apaga a chave no celular, mas não nele: o app avisa, e você tira o aparelho da lista do computador depois.
 
 **Rede**
 - Nada fica exposto na internet aberta: o duckV só atende o próprio computador e a sua rede privada do Tailscale.
@@ -457,7 +473,7 @@ O duckV comanda o seu computador, então a segurança foi pensada em camadas:
 - A janela roda isolada (sem Node.js, com sandbox), só navega no próprio duckV e só abre links `https` fora dele, no navegador do sistema. Ela só recebe as permissões de avisos e de área de transferência.
 
 **O que o celular pode fazer**
-- Não dá para abrir sessão em modos que pulam as permissões (veja as regras de cada agente em [Agentes](#agentes)), nem mandar comandos com `!` ou comandos de barra fora da lista do agente. No Claude Code valem `/model`, `/effort`, `/compact`, `/clear`, `/login`, `/status`, `/cost`, `/usage`, `/context`, `/help`, `/init`, `/resume`, `/rename` e `/review`, além das skills e comandos personalizados que não liberam o terminal sozinhos.
+- Não dá para abrir sessão em modos que pulam as permissões (veja as regras de cada agente em [Agentes](#agentes)), nem mandar comandos com `!` ou comandos de barra fora da lista do agente. No Claude Code valem `/model`, `/effort`, `/compact`, `/clear`, `/login`, `/status`, `/cost`, `/usage`, `/context`, `/help`, `/init`, `/resume`, `/rename`, `/review`, `/btw`, `/recap`, `/plan`, `/goal`, `/diff`, `/tasks`, `/skills` e `/autocompact`, além das skills e comandos personalizados que não liberam o terminal sozinhos.
 - O texto digitado na tela do terminal passa pelo mesmo filtro, e também o texto de uma mensagem editada na fila.
 - A aba Mudanças e a lista do `@` rodam o `git` com argumentos separados (nada montado num texto de comando) e só na pasta da própria sessão: um pedido com outra pasta é recusado.
 - Sessões só abrem dentro da sua pasta pessoal, em pastas que já tiveram sessão no computador, ou nas listadas em `pastasPermitidas` no arquivo `data/config.json`. Exemplo: `"pastasPermitidas": ["D:\\projetos"]`.
@@ -468,7 +484,7 @@ O duckV comanda o seu computador, então a segurança foi pensada em camadas:
 - Mesmo com esses filtros, um celular pareado pode aceitar os pedidos dos agentes e mandar trabalho para eles. Trate o celular pareado como uma chave do seu computador: use bloqueio de tela e desparee aparelhos que você não usa mais.
 
 **Tela do computador**
-- Ver e controlar pelo celular vem desligado e só muda no app do computador. Um agente só usa a tela depois de uma liberação sua, para uma sessão, por 30 minutos.
+- Ver e controlar pelo celular vem desligado, é liberado aparelho por aparelho e só muda no próprio computador. Um agente só usa a tela depois de uma liberação sua, para uma sessão, por 30 minutos.
 - As travas ficam no programa que move o mouse, não no agente: nada de digitar em terminais, no menu Iniciar ou no Executar, nem de usar atalhos do sistema. Janelas de administrador e a tela bloqueada do Windows recusam os comandos.
 
 **Contas**
@@ -526,7 +542,7 @@ A engrenagem no topo do app abre as Opções:
 | Avisos | Quais avisos chegam e a partir de quanto uso o reinício do limite merece aviso. |
 | Automações | A lista das automações agendadas, para criar, editar, pausar, rodar na hora e ver o histórico. |
 | Mensagens rápidas | Até 12 frases que viram botão acima da caixa de mensagem. |
-| Este celular | Desparear. |
+| Computadores | Trocar o que está na tela, conectar outro, mudar o nome ou desconectar. |
 
 A aparência fica guardada em cada celular. O resto fica no computador e vale para todos os celulares pareados.
 
@@ -627,6 +643,7 @@ Roda todas as baterias, uma depois da outra, e mostra o resumo (`node tests/roda
 | `portabilidade` | Scripts de cada sistema, atalhos e "ligar com o computador" (com caminhos com espaço, aspas e `$`), terminal embutido |
 | `servidor` | Servidor, canal MCP com um cliente real, permissões e histórico |
 | `pareamento` | Pareamento com os 4 números confirmados no computador |
+| `aparelhos` | Vários celulares num computador: permissão da tela por aparelho, desconectar um ou todos na hora, e quem respondeu a cada pedido |
 | `sessoes` | Sessões abertas pelo celular, com um terminal de mentira no lugar do agente, e argumentos que tentam injetar comandos no `cmd.exe` |
 | `equipe` | "Todas as contas": uma sessão por conta, o briefing de equipe, o mínimo de duas contas, a conta que falha sozinha e o limite de 8 sessões |
 | `worktrees` | Uma cópia por pato: os worktrees e os branches criados, o `.git/info/exclude`, o resultado de cada pato, juntar (e a recusa com mudanças pendentes) e limpar |
@@ -697,7 +714,7 @@ Rode **`desinstalar.cmd`** (Windows) ou `sh desinstalar.sh` (Linux e macOS). Ele
 
 ## Créditos
 
-Fontes Pixelify Sans e JetBrains Mono (SIL Open Font License). Ícones Material Icons (Apache 2.0) no app Android e Phosphor (MIT) na versão web. O pato foi desenhado para este app.
+Fontes Atkinson Hyperlegible Next, Pixelify Sans e JetBrains Mono (SIL Open Font License). Ícones Material Icons (Apache 2.0) no app Android e Phosphor (MIT) na versão web. O pato foi desenhado para este app.
 
 ## Licença
 

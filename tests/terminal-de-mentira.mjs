@@ -6,7 +6,7 @@ import path from 'node:path';
 const HOOK = process.env.FAKE_HOOK;
 process.stdin.setRawMode?.(true); process.stdin.resume(); process.stdin.setEncoding('utf8');
 process.stdout.write('\x1b[?2004h');
-let sel = 0, line = '', log = [], modo = 0, confia = false, ocupado = false;
+let sel = 0, line = '', log = [], modo = 0, confia = false, ocupado = false, menu = false, painel = false;
 // o rodape como o do Claude Code, que o hub le para saber o modo
 const modos = ['? for shortcuts · shift+tab to cycle', '⏵⏵ accept edits on (shift+tab to cycle)', '⏸ plan mode on (shift+tab to cycle)'];
 const args = process.argv.slice(2).join(' ');
@@ -22,6 +22,10 @@ function draw() {
     process.stdout.write(['\x1b[2J\x1b[H╭' + '─'.repeat(w - 2) + '╮', linha('Do you trust the files in this folder?'), linha(''), linha('❯ 1. Yes, proceed'), linha('  2. No, exit'), '╰' + '─'.repeat(w - 2) + '╯', '  Enter to confirm'].join('\r\n'));
     return;
   }
+  // "pergunta" abre um menu no lugar da caixa de mensagem, como um pedido de permissao no terminal
+  if (menu) return void process.stdout.write(['\x1b[2J\x1b[HDo you want to proceed?', '❯ 1. Yes', '  2. No', '', '  Esc to cancel'].join('\r\n'));
+  // "/cost" abre um painel no lugar da caixa, como no Claude Code: as falas acima e a opcao dentro dele tem o marcador
+  if (painel) return void process.stdout.write(['\x1b[2J\x1b[H❯ /cost', ...log.slice(-6), '▔'.repeat(w), '  Usage', '  ❯ Session (0)', '  esc to close'].join('\r\n'));
   const out = ['\x1b[2J\x1b[H'];
   out.push(`FAKE CLAUDE ${w}x${process.stdout.rows} args=[${args}]`);
   out.push('╭' + '─'.repeat(w - 2) + '╮');
@@ -119,6 +123,8 @@ async function fingirTrabalho(texto) {
 
 function submit(text) {
   if (text.startsWith('/model ')) { modelo = text.slice(7); log.push(`Model set to ${modelo}`); }
+  else if (text === 'pergunta') menu = true;
+  else if (text === '/cost') painel = true;
   else if (text === 'perm') {
     const c = spawn(process.execPath, [HOOK], { stdio: ['pipe', 'pipe', 'inherit'] });
     let out = ''; c.stdout.on('data', (d) => (out += d)); c.on('close', () => { log.push(`decision: ${out || '(nenhuma)'}`); draw(); });
@@ -147,6 +153,15 @@ process.stdin.on('data', (d) => {
       // (tests/retomar.mjs). O --resume, quando vem, vira o id: a conversa continua a mesma.
       if (process.env.FAKE_SESSIONSTART === '1') aviso('SessionStart', { session_id: (/--resume (\S+)/.exec(args) || [])[1] || SESSAO });
     } else if (d === '2' || d === '\x1b') process.exit(0);
+    return draw();
+  }
+  if (menu) {
+    if (d === '1' || d === '2' || d === '\x1b') { menu = false; log.push(`menu: ${d === '\x1b' ? 'esc' : d}`); }
+    return draw();
+  }
+  if (painel) {
+    if (d === '\x1b') painel = false;
+    else log.push(`caiu no painel: ${JSON.stringify(d)}`);
     return draw();
   }
   if (d === '\x1b[A') sel = (sel + 2) % 3;

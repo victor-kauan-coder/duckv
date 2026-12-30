@@ -81,6 +81,7 @@ const env = {
   PAINEL_CLAUDE_CMD: JSON.stringify([process.execPath, MENTIRA]),
   FAKE_HOOK: path.join(ROOT, 'agent', 'hook.mjs'),
   FAKE_TRABALHA: '1',
+  PAINEL_TELA: path.join(ROOT, 'tests', 'tela-de-mentira.mjs'), // a demonstracao nunca ve nem mexe na tela de verdade
   ...process.env,
   PAINEL_DEMO: '1',
   PAINEL_DATA: DEMO,   PAINEL_CONTAS: path.join(DEMO, 'contas.json'),
@@ -199,7 +200,7 @@ class Sessao {
     await this.hook('UserPromptSubmit');
     this.claude('Os testes passaram. Para publicar preciso rodar o comando de deploy.', [{ name: 'Bash', input: { command: 'npm run deploy -- --env producao', description: 'Publica a versão nova em produção' } }]);
     await this.hook('PreToolUse', { tool_name: 'Bash', tool_summary: 'Publica a versão nova em produção' });
-    this.pedir('Bash', 'Publica a versão nova em produção', '{"command":"npm run deploy -- --env producao"}');
+    this.pedir('Bash', 'Publica a versão nova em produção', 'npm run deploy -- --env producao');
   }
 }
 

@@ -119,6 +119,9 @@ await usar('s2', 'digitar', { texto: 'segredo-digitado' });
 ok(ordens().some((l) => l.startsWith('@T')) && !JSON.stringify(celular.estado).includes('segredo-digitado'), 'o texto digitado nao aparece no registro');
 
 // --- a pessoa assume e devolve
+await celular.pedir({ t: 'telaAcao', a: { acao: 'colar', texto: 'olá\nPC' } });
+ok(ordens().includes(`C ${Buffer.from('olá\nPC').toString('base64')}`), 'a pessoa cola no computador o texto do celular');
+ok((await celular.pedir({ t: 'telaAcao', a: { acao: 'colar', texto: '' } })).t === 'err', 'colar sem texto e recusado');
 await celular.pedir({ t: 'telaAcao', a: { acao: 'mover', x: 0.1, y: 0.1 } });
 ok(!!(await ate(() => celular.estado.tela.uso?.pausada)), 'a pessoa mexeu: o agente fica em pausa');
 let voltou = false;

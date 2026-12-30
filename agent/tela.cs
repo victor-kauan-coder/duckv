@@ -395,6 +395,11 @@ static class Tela
             case "T":
                 if (ag) GuardaTeclado(null);
                 Digitar(Encoding.UTF8.GetString(Convert.FromBase64String(p[1])), ag); break;
+            case "C":
+                // Texto longo ou copiado no celular: pela area de transferencia, na hora, em vez de tecla por tecla.
+                if (ag) throw new Exception("só a pessoa cola o texto do celular");
+                Clipboard.SetText(Encoding.UTF8.GetString(Convert.FromBase64String(p[1])));
+                Combo(new List<ushort> { 0x11, 0x56 }); break;
             case "K":
                 string combo = p[1].ToLowerInvariant();
                 if (ag) GuardaTeclado(combo);

@@ -5,6 +5,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.togetherWith
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +43,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -58,7 +63,6 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Close
@@ -70,6 +74,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.PowerSettingsNew
@@ -159,13 +164,13 @@ fun TelaSessao(e: Estado?, id: String, pato: String, ferramentas: Boolean, aoVol
     }
     DisposableEffect(id) {
         Hub.abrir(id)
+        Hub.ativo.value?.let { io.github.duckv.app.Avisos.cancelarPapo(it, id) }
         onDispose { Hub.fechar(id) }
     }
-    BackHandler(aba == "terminal") { aba = "controles" }
+    BackHandler(aba != "conversa") { aba = if (aba == "terminal") "controles" else "conversa" }
     val s = e?.sessoes?.find { it.id == id }
     val conta = s?.let { e.conta(it.conta) }
     // o pato da caixa de mensagem: um so por sessao, que continua no lugar quando a caixa muda de modo
-    val patoVivo = lembrarPato(id)
     val cor = conta?.let { Color(it.cor) } ?: Laranja
     LaunchedEffect(s?.hospedada, aba) { if (aba == "terminal" && s != null && !s.hospedada) aba = "controles" }
     // Entrar numa conta de outro agente acontece na tela do terminal.
@@ -175,9 +180,9 @@ fun TelaSessao(e: Estado?, id: String, pato: String, ferramentas: Boolean, aoVol
     Column(Modifier.fillMaxSize().background(c.fundo).imePadding()) {
         // topo
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 4.dp, end = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(aoVoltar, Modifier.size(52.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar", tint = c.texto) }
+            IconButton({ if (aba == "conversa") aoVoltar() else aba = if (aba == "terminal") "controles" else "conversa" }, Modifier.size(52.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar", tint = c.texto) }
             Column(Modifier.weight(1f)) {
-                Text(s?.titulo ?: if (e == null) "Carregando" else "Sessão encerrada", style = Texto.titulo, color = c.texto, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (s != null) TITULO_DA_ABA[aba] ?: s.titulo else if (e == null) "Carregando" else "Sessão encerrada", style = Texto.titulo, color = c.texto, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (s != null && conta != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         // o agente desta sessao, sempre a vista
@@ -187,26 +192,41 @@ fun TelaSessao(e: Estado?, id: String, pato: String, ferramentas: Boolean, aoVol
                             SeloOrigem(s.origem)
                             EspacoLargo(6.dp)
                         }
-                        Text(listOfNotNull(conta.nome, ag?.curto, nomeModelo(s.model).takeIf { it.isNotEmpty() }, pasta(s.cwd).takeIf { it.isNotEmpty() && it != s.titulo }).joinToString(" · "), style = Texto.pequeno, color = c.apoio, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        // o icone diz o agente e a caixa de mensagem diz o modelo
+                        Text(listOfNotNull(conta.nome, pasta(s.cwd).takeIf { it.isNotEmpty() && it != s.titulo }, Hub.pcAtivo?.nome.takeIf { Hub.pcs.value.size > 1 }).let { p -> if (aba == "conversa") p else listOf(s.titulo) + p }.joinToString(", "), style = Texto.pequeno, color = c.apoio, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
-            // ver o computador sem sair da conversa: a previa abre logo abaixo, e o mesmo botao fecha
-            if (s != null && aba != "terminal" && e?.computador?.ok == true) {
-                val vendo = telaAberta && aba == "conversa"
-                BotaoTela(vendo) { if (vendo) telaNoChat = null else abrirTela() }
-            }
-            // buscar na conversa: a barra abre em cima das mensagens
-            if (s != null && aba == "conversa") IconButton({ buscaAberta = !buscaAberta }) { Icon(Icons.Rounded.Search, if (buscaAberta) "Fechar a busca" else "Buscar na conversa", tint = c.texto) }
-            // previas, arquivos e artefatos desta sessao: o botao so aparece quando ha algo para ver
-            var verPrevias by remember { mutableStateOf(false) }
-            if (s != null && !s.previas.vazio) {
-                androidx.compose.foundation.layout.Box {
-                    IconButton({ verPrevias = true }) { Icon(Icons.Rounded.Visibility, "Visualizar prévias e arquivos", tint = c.texto) }
-                    Box(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 8.dp).size(8.dp).clip(CircleShape).background(c.primario))
+            if (s != null && aba == "conversa") {
+                // ver o computador sem sair da conversa: a previa abre logo abaixo, e o mesmo botao fecha
+                if (e?.computador?.ok == true) IconButton({ if (telaAberta) telaNoChat = null else abrirTela() }) {
+                    Icon(Icons.Rounded.DesktopWindows, if (telaAberta) "Fechar a tela do computador" else "Ver a tela do computador", tint = if (telaAberta) c.realce else c.texto)
+                }
+                IconButton({ aba = "mudancas" }) {
+                    androidx.compose.material3.BadgedBox(badge = { if (s.linhasMais + s.linhasMenos > 0) androidx.compose.material3.Badge(containerColor = c.primario) }) {
+                        Icon(Icons.Rounded.Difference, "Mudanças nos arquivos", tint = c.texto)
+                    }
+                }
+                var menu by remember { mutableStateOf(false) }
+                var verPrevias by remember { mutableStateOf(false) }
+                if (verPrevias) ListaPrevias(s) { verPrevias = false }
+                Box {
+                    IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "Mais opções da conversa", tint = c.texto) }
+                    androidx.compose.material3.DropdownMenu(menu, { menu = false }, shape = FormaCartao, containerColor = c.elevada) {
+                        val item = @Composable { rotulo: String, ic: ImageVector, fazer: () -> Unit ->
+                            androidx.compose.material3.DropdownMenuItem(
+                                { Text(rotulo, style = Texto.corpo, color = c.texto) }, { menu = false; fazer() }, Modifier.heightIn(min = 52.dp),
+                                leadingIcon = { Icon(ic, null, tint = c.apoio) },
+                            )
+                        }
+                        item("Buscar na conversa", Icons.Rounded.Search) { buscaAberta = true }
+                        if (!s.previas.vazio) item("Prévias e arquivos", Icons.Rounded.Visibility) { verPrevias = true }
+                        item("Controles da sessão", Icons.Rounded.Tune) { aba = "controles" }
+                        if (s.hospedada) item("Ver o terminal", Icons.Rounded.Terminal) { aba = "terminal" }
+                        item("Nova sessão nesta conta", Icons.Rounded.Add) { aoNova(s.conta) }
+                    }
                 }
             }
-            if (verPrevias && s != null) ListaPrevias(s) { verPrevias = false }
         }
         if (s == null) {
             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -218,51 +238,38 @@ fun TelaSessao(e: Estado?, id: String, pato: String, ferramentas: Boolean, aoVol
             // outra sessao parada esperando voce: um toque leva ate ela
             e?.sessoes?.firstOrNull { it.id != s.id && it.viva && !it.remota && it.precisa }?.let { o -> FaixaPede("${o.titulo} precisa de você", Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { aoIrPara(o.id) } }
             if (e?.computador?.uso?.sessao == s.id) FaixaTela(e, if (telaAberta && aba == "conversa") null else abrirTela, Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 2.dp))
-            Abas(aba) { aba = it }
             if (telaAberta && aba == "conversa" && !teclado) TelaNoChat(e, s.id, s.viva && s.podeEnviar, aoVerComputador, Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp))
         }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (aba) {
-                "conversa" -> Conversa(s, cor, ferramentas, buscaAberta) { buscaAberta = false }
-                "mudancas" -> Mudancas(s, cor)
-                "controles" -> Controles(e, s, cor, { aba = "terminal" }, { aoNova(s.conta) })
-                else -> Terminal(s) { aba = "controles" }
-            }
-        }
-        // parte de baixo: pedidos, mensagens rapidas e a caixa de mensagem
-        if (aba != "terminal") {
-            if (temPedidos(listOf(s))) {
-                Box(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    Pedidos(e, listOf(s)) { aba = "terminal" }
+        // A caixa de mensagem mede primeiro e nunca perde espaco: a conversa e os pedidos dividem o que sobra.
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val sobra = maxHeight
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    when (aba) {
+                        "conversa" -> Conversa(s, cor, ferramentas, buscaAberta) { buscaAberta = false }
+                        "mudancas" -> Mudancas(s, cor)
+                        "controles" -> Controles(e, s, cor, { aba = "terminal" }, { aoNova(s.conta) })
+                        else -> Terminal(s) { aba = "controles" }
+                    }
+                }
+                if (aba != "terminal" && temPedidos(listOf(s))) {
+                    Box(Modifier.fillMaxWidth().heightIn(max = minOf(420.dp, sobra * 0.8f)).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Pedidos(e, listOf(s), null) { aba = "terminal" }
+                    }
                 }
             }
+        }
+        // parte de baixo: a fila, as mensagens prontas e a caixa de mensagem
+        if (aba != "terminal") {
             // buscando, a barra de busca toma o lugar da caixa: o teclado nao esconde a conversa
-            if (aba == "conversa" && !buscaAberta) Escrever(e, s, cor, pato, conta?.pato, patoVivo, aoIrPara)
+            if (aba == "conversa" && !buscaAberta) Escrever(e, s, cor, pato, conta?.pato, aoIrPara)
             else Box(Modifier.navigationBarsPadding())
         }
     }
 }
 
-@Composable
-private fun Abas(aba: String, aoTrocar: (String) -> Unit) {
-    val c = cores
-    val abas = listOf(Triple("conversa", "Conversa", Icons.Rounded.ChatBubbleOutline), Triple("mudancas", "Mudanças", Icons.Rounded.Difference), Triple("controles", "Controles", Icons.Rounded.Tune))
-    // com letra grande em tela estreita, o nome da aba vale mais que o icone
-    val comIcone = LocalConfiguration.current.let { it.screenWidthDp / it.fontScale >= 300 }
-    Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().clip(CircleShape).background(c.cartao).selectableGroup()) {
-        for ((chave, rotulo, ic) in abas) {
-            val sim = aba == chave
-            Row(
-                Modifier.weight(1f).clip(CircleShape).selectable(sim, role = Role.Tab) { aoTrocar(chave) }.height(48.dp).padding(4.dp)
-                    .clip(CircleShape).background(if (!sim) Color.Transparent else if (c.escuro) c.cartaoAlto else c.superficie).padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (comIcone) Icon(ic, null, Modifier.padding(end = 6.dp).size(18.dp), tint = if (sim) c.realce else c.apoio)
-                Text(rotulo, style = Texto.rotulo, color = if (sim) c.texto else c.apoio, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
+// As telas que abrem por cima da conversa: o nome delas no cabecalho, e voltar leva a conversa.
+private val TITULO_DA_ABA = mapOf("mudancas" to "Mudanças", "controles" to "Controles", "terminal" to "Terminal")
 
 // ------------------------------------------------------------ conversa
 
@@ -272,10 +279,8 @@ private fun Conversa(s: Sessao, cor: Color, ferramentas: Boolean, buscaAberta: B
     val todas by Hub.conversa.collectAsState()
     val msgs = remember(todas, ferramentas) { agrupar(if (ferramentas) todas else todas.filter { it.papel != "tool" }) }
     val pend by Hub.aCaminho.collectAsState()
-    val enviadas = remember(todas) { todas.filter { it.papel == "user" }.map { it.texto.trim() }.toSet() }
-    // o que ja espera na fila do computador aparece nos cartoes "Na fila", nao aqui
-    val naFila = s.fila.map { it.texto.trim() }.toSet()
-    val acaminho = pend.filter { it.first == s.id && it.second.trim() !in enviadas && it.second.trim() !in naFila }.map { it.second }.distinct()
+    // o que ja espera na fila do computador aparece na fila, colada na caixa, nao aqui
+    val acaminho = pend.filter { m -> m.sessao == s.id && s.fila.none { io.github.duckv.app.mesmoTexto(it.texto, m.texto) } }
     // Busca: cada achado aponta para a mensagem (grupo) onde esta; o atual ganha contorno.
     var busca by rememberSaveable(s.id) { mutableStateOf("") }
     var achado by remember(s.id) { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -283,8 +288,13 @@ private fun Conversa(s: Sessao, cor: Color, ferramentas: Boolean, buscaAberta: B
     val achados = remember(msgs, q) { if (q.isEmpty()) emptyList() else msgs.flatMapIndexed { i, g -> if (g.first().papel == "user" || g.first().papel == "assistant") List(ocorrencias(g.first().texto, q)) { i } else emptyList() } }
     LaunchedEffect(q) { achado = (achados.size - 1).coerceAtLeast(0) }
     val grupoAtual = achados.getOrNull(achado)
-    // Quando a mensagem aparece de verdade, sai da lista de "a caminho".
-    LaunchedEffect(enviadas) { Hub.aCaminho.value = Hub.aCaminho.value.filterNot { it.first == s.id && it.second.trim() in enviadas } }
+    // Quando a mensagem aparece de verdade (ou passa o prazo dela), sai da lista de "a caminho".
+    LaunchedEffect(todas, s.fila, acaminho.size) {
+        do {
+            Hub.conferirACaminho(s.id)
+            kotlinx.coroutines.delay(1000)
+        } while (Hub.aCaminho.value.any { it.sessao == s.id })
+    }
     // copiar e reenviar: um toque em cada mensagem
     val area = androidx.compose.ui.platform.LocalClipboardManager.current
     val aviso = LocalAviso.current
@@ -294,16 +304,11 @@ private fun Conversa(s: Sessao, cor: Color, ferramentas: Boolean, buscaAberta: B
     }
     val podeReenviar = s.viva && s.podeEnviar && !s.desktop
     val reenviar = { t: String ->
-        Hub.enviar(s.id, t) { erro, _ ->
-            if (erro != null) aviso(erro) else Hub.aCaminho.value = Hub.aCaminho.value + (s.id to t)
-        }
+        val m = Hub.marcarACaminho(s.id, t)
+        Hub.enviar(s.id, t) { erro, _ -> if (erro != null) { Hub.esquecer(m); aviso(erro) } }
     }
     // editar: o texto volta para o campo, para mudar e mandar de novo
     val editar = { t: String -> Hub.rascunho.value = s.id to t }
-    val tirarDaFila = { t: String ->
-        Hub.aCaminho.value = Hub.aCaminho.value.filterNot { it.first == s.id && it.second == t }
-        Hub.mandar(org.json.JSONObject().put("t", "desistir").put("instance", s.id)) { erro, _ -> aviso(erro ?: "Mensagem tirada da fila") }
-    }
     val lista = rememberLazyListState()
     val noFim by remember { derivedStateOf { lista.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= lista.layoutInfo.totalItemsCount - 3 } ?: true } }
     var primeira by remember { mutableStateOf(true) }
@@ -356,7 +361,7 @@ private fun Conversa(s: Sessao, cor: Color, ferramentas: Boolean, buscaAberta: B
             val id = g.first().id
             val novo = base.value?.let { id !in it && id !in animadas } ?: false
             val marcado = i == grupoAtual
-            Chegando(novo, { animadas += id }, Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).then(if (marcado) Modifier.border(2.dp, c.realce, RoundedCornerShape(16.dp)).padding(6.dp) else Modifier)) {
+            Chegando(novo, { animadas += id }, Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).then(if (marcado) Modifier.border(2.dp, c.realce, FormaCartao).padding(6.dp) else Modifier)) {
                 // horario quando a conversa ficou parada um tempo ou mudou de dia
                 val ts = g.first().ts
                 val antes = msgs.getOrNull(i - 1)?.last()?.ts ?: 0L
@@ -366,12 +371,13 @@ private fun Conversa(s: Sessao, cor: Color, ferramentas: Boolean, buscaAberta: B
                     // a resposta ganha "Copiar" no fim de cada vez que o agente fala
                     // o ultimo texto antes da proxima mensagem sua (as ferramentas no meio nao contam)
                     val fimDaFala = msgs.drop(i + 1).firstOrNull { it.first().papel != "tool" }?.first()?.papel.let { it == null || it == "user" }
-                    Mensagem(g.first(), cor, aoCopiar = copiar, aoReenviar = if (podeReenviar) reenviar else null, aoEditar = if (podeReenviar) editar else null, fimDaFala = fimDaFala)
+                    val ultimaFala = fimDaFala && i > msgs.indexOfLast { it.first().papel == "user" }
+                    Mensagem(g.first(), cor, aoCopiar = copiar, aoReenviar = if (podeReenviar) reenviar else null, aoEditar = if (podeReenviar) editar else null, copiarAVista = ultimaFala && s.status != "working")
                 }
             }
         }
         // Mensagens aceitas pelo computador que o Claude Code ainda nao registrou: aparecem na hora, esmaecidas.
-        items(acaminho, key = { "pend:" + it }) { t -> Chegando(true, {}, Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { MensagemACaminho(t, cor, aoCopiar = copiar, aoTirar = if (s.hospedada) tirarDaFila else null) } }
+        itemsIndexed(acaminho, key = { i, m -> "pend:${m.em}:$i" }) { _, m -> Chegando(true, {}, Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { MensagemACaminho(m.texto, cor) } }
         // o que o agente faz agora, ha quanto tempo, e o balanco quando ele termina
         item(key = "espera") {
             val ultima = todas.lastOrNull { it.papel == "user" }?.texto
@@ -389,7 +395,7 @@ private fun Conversa(s: Sessao, cor: Color, ferramentas: Boolean, buscaAberta: B
         androidx.compose.material3.SmallFloatingActionButton(
             { escopo.launch { lista.animateScrollToItem(msgs.size + acaminho.size + 1) } },
             containerColor = c.elevada, contentColor = c.texto,
-            shape = RoundedCornerShape(16.dp),
+            shape = FormaCartao,
         ) {
             androidx.compose.material3.BadgedBox(badge = {
                 if (novas > 0) androidx.compose.material3.Badge(containerColor = cor, contentColor = c.noPrimario) { Text("$novas") }
@@ -410,22 +416,20 @@ private fun Conversa(s: Sessao, cor: Color, ferramentas: Boolean, buscaAberta: B
 private fun InfoSessao(s: Sessao, cor: Color) {
     val c = cores
     var abrirTarefas by rememberSaveable { mutableStateOf(false) }
+    // so o que pede atencao: tarefas em andamento e contexto perto do fim. O resto mora em Controles da sessao.
+    val contextoCheio = (s.ctx?.pct ?: 0.0) >= 80
+    val tarefasAbertas = s.tarefas.any { it.status != "completed" }
+    if (!contextoCheio && !tarefasAbertas) return
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.cartao).padding(16.dp),
+        Modifier.fillMaxWidth().clip(FormaCartao).background(c.cartao).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            PontoStatus(s.status, cor)
-            EspacoLargo(10.dp)
-            Text(if (s.status == "idle") "Esperando sua mensagem" else if (s.status == "working" && !s.precisa) atividadeDe(s).first else oQueFaz(s), style = Texto.rotulo, color = c.texto, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        ContextoDetalhado(s, cor)
-        if (s.linhasMais > 0 || s.linhasMenos > 0) Text("Linhas +${s.linhasMais} −${s.linhasMenos}", style = Texto.apoio, color = c.apoio)
-        if (s.tarefas.isNotEmpty()) {
+        if (contextoCheio) ContextoDetalhado(s, cor)
+        if (tarefasAbertas) {
             val feitas = s.tarefas.count { it.status == "completed" }
             val emCurso = s.tarefas.any { it.status == "in_progress" }
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { abrirTarefas = !abrirTarefas }.padding(vertical = 4.dp),
+                Modifier.fillMaxWidth().clip(FormaBotao).clickable { abrirTarefas = !abrirTarefas }.padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Tarefas: $feitas de ${s.tarefas.size}", style = Texto.rotulo, color = c.texto)
@@ -481,7 +485,7 @@ private fun ContextoDetalhado(s: Sessao, cor: Color, sempreAberto: Boolean = fal
         Column(Modifier.weight(1f)) {
             Text("Contexto", style = Texto.rotulo.copy(fontWeight = FontWeight.SemiBold), color = c.texto)
             Text(
-                if (tamanho > 0) "${compacto(ocupado)} de ${compacto(tamanho)} tokens · cabem mais ${compacto(maxOf(0, tamanho - ocupado))}"
+                if (tamanho > 0) "${compacto(ocupado)} de ${compacto(tamanho)} tokens, cabem mais ${compacto(maxOf(0, tamanho - ocupado))}"
                 else "${compacto(ocupado)} tokens na última resposta",
                 style = Texto.apoio, color = c.apoio,
             )
@@ -530,11 +534,11 @@ private fun ContextoDetalhado(s: Sessao, cor: Color, sempreAberto: Boolean = fal
                 Divisoria()
                 Text("Nesta sessão", style = Texto.pequeno, color = c.apoio)
                 Text(
-                    "${plural(s.respostas, "resposta", "respostas")} · ${compacto(t.novos + t.cr)} tokens processados",
+                    "${plural(s.respostas, "resposta", "respostas")}, ${compacto(t.novos + t.cr)} tokens processados",
                     style = Texto.rotulo, color = c.texto,
                 )
                 Text(
-                    "Sem cache ${compacto(t.entrada)} · gravado no cache ${compacto(t.cw)} · lido do cache ${compacto(t.cr)} · respostas ${compacto(t.saida)}",
+                    "Sem cache ${compacto(t.entrada)}, gravado no cache ${compacto(t.cw)}, lido do cache ${compacto(t.cr)}, respostas ${compacto(t.saida)}",
                     style = Texto.apoio, color = c.apoio,
                 )
             }
@@ -602,7 +606,7 @@ private fun BlocoCodigo(linguagem: String, codigo: String) {
     val c = cores
     val area = androidx.compose.ui.platform.LocalClipboardManager.current
     val aviso = LocalAviso.current
-    val forma = RoundedCornerShape(14.dp)
+    val forma = FormaBotao
     Column(Modifier.fillMaxWidth().clip(forma).background(c.cartaoAlto).border(1.dp, c.linha, forma)) {
         Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(linguagem.ifBlank { "código" }, style = Texto.pequeno, color = c.apoio, modifier = Modifier.weight(1f))
@@ -644,8 +648,11 @@ private fun Blocos(texto: String, cor: Color, estilo: TextStyle = Texto.corpo) {
 }
 
 @Composable
-private fun Mensagem(m: Msg, cor: Color, aoCopiar: (String) -> Unit = {}, aoReenviar: ((String) -> Unit)? = null, aoEditar: ((String) -> Unit)? = null, fimDaFala: Boolean = false) {
+private fun Mensagem(m: Msg, cor: Color, aoCopiar: (String) -> Unit = {}, aoReenviar: ((String) -> Unit)? = null, aoEditar: ((String) -> Unit)? = null, copiarAVista: Boolean = false) {
     val c = cores
+    // as acoes aparecem ao tocar na mensagem; na ultima resposta, Copiar ja vem a vista
+    var acoes by rememberSaveable(m.id) { mutableStateOf(false) }
+    val tocar = Modifier.clickable(interactionSource = null, indication = null, onClickLabel = if (acoes) "Esconder as ações" else "Mostrar as ações da mensagem") { acoes = !acoes }
     when (m.papel) {
         "tool" -> Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.Top) {
             Text("›", style = Texto.codigo, color = cor)
@@ -668,26 +675,25 @@ private fun Mensagem(m: Msg, cor: Color, aoCopiar: (String) -> Unit = {}, aoReen
         }
         "sys" -> Text(m.texto, style = Texto.pequeno, color = c.apoio, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp))
         "user" -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-            val forma = RoundedCornerShape(20.dp, 20.dp, 4.dp, 20.dp)
+            val forma = FormaCartao
             Column(
-                Modifier.widthIn(max = 520.dp).fillMaxWidth(0.86f).wrapIfShort().clip(forma).background(cor.copy(alpha = if (c.escuro) 0.26f else 0.18f).compositeOver(c.fundo)).padding(horizontal = 16.dp, vertical = 10.dp),
+                Modifier.widthIn(max = 520.dp).fillMaxWidth(0.86f).wrapContentWidth(Alignment.End).clip(forma).background(cor.copy(alpha = if (c.escuro) 0.26f else 0.18f).compositeOver(c.fundo)).then(tocar).padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.End,
             ) {
                 if (ehVoz(m.texto)) SeloVoz(c.apoio)
                 val (semAnexos, anexosMsg) = remember(m.texto) { anexosDoTexto(semMarcaVoz(m.texto)) }
                 if (anexosMsg.isNotEmpty()) AnexosDaMensagem(anexosMsg, cor)
                 if (semAnexos.isNotBlank()) SelectionContainer { Blocos(semAnexos, cor) }
-                if (m.doCelular) Text("Enviada do celular", style = Texto.pequeno, color = c.apoio, modifier = Modifier.padding(top = 4.dp))
             }
-            AcoesMensagem(Alignment.End) {
+            if (acoes) AcoesMensagem(Alignment.End) {
                 AcaoMensagem(Icons.Rounded.ContentCopy, "Copiar") { aoCopiar(m.texto) }
                 if (aoEditar != null) AcaoMensagem(Icons.Rounded.Edit, "Editar") { aoEditar(m.texto) }
                 if (aoReenviar != null) AcaoMensagem(Icons.Rounded.Replay, "Reenviar") { aoReenviar(m.texto) }
             }
         }
-        else -> Column {
+        else -> Column(tocar) {
             SelectionContainer { Blocos(m.texto, cor, Texto.leitura) }
-            if (fimDaFala && m.texto.isNotBlank()) AcoesMensagem(Alignment.Start) { AcaoMensagem(Icons.Rounded.ContentCopy, "Copiar") { aoCopiar(m.texto) } }
+            if ((acoes || copiarAVista) && m.texto.isNotBlank()) AcoesMensagem(Alignment.Start) { AcaoMensagem(Icons.Rounded.ContentCopy, "Copiar") { aoCopiar(m.texto) } }
         }
     }
 }
@@ -705,7 +711,7 @@ private fun ImagemDaConversa(id: String, doUsuario: Boolean) {
         falhou = value == null
     }
     var cheia by remember { mutableStateOf(false) }
-    val forma = RoundedCornerShape(12.dp)
+    val forma = FormaBotao
     Box(Modifier.fillMaxWidth(), contentAlignment = if (doUsuario) Alignment.CenterEnd else Alignment.CenterStart) {
         val b = bmp
         if (b == null) {
@@ -746,11 +752,11 @@ private fun ImagemDaConversa(id: String, doUsuario: Boolean) {
 }
 
 @Composable
-private fun MensagemACaminho(t: String, cor: Color, aoCopiar: (String) -> Unit = {}, aoTirar: ((String) -> Unit)? = null) {
+private fun MensagemACaminho(t: String, cor: Color) {
     val c = cores
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         Column(
-            Modifier.widthIn(max = 520.dp).fillMaxWidth(0.86f).wrapIfShort().clip(RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp))
+            Modifier.widthIn(max = 520.dp).fillMaxWidth(0.86f).wrapContentWidth(Alignment.End).clip(FormaCartao)
                 .background(cor.copy(alpha = if (c.escuro) 0.26f else 0.18f).compositeOver(c.fundo))
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.End,
@@ -760,10 +766,6 @@ private fun MensagemACaminho(t: String, cor: Color, aoCopiar: (String) -> Unit =
             if (anexosMsg.isNotEmpty()) AnexosDaMensagem(anexosMsg, cor)
             if (semAnexos.isNotBlank()) Text(semAnexos, style = Texto.corpo, color = c.texto.copy(alpha = 0.75f))
             Text("Enviando", style = Texto.pequeno, color = c.apoio, modifier = Modifier.padding(top = 4.dp))
-        }
-        AcoesMensagem(Alignment.End) {
-            AcaoMensagem(Icons.Rounded.ContentCopy, "Copiar") { aoCopiar(t) }
-            if (aoTirar != null) AcaoMensagem(Icons.Rounded.Close, "Tirar da fila") { aoTirar(t) }
         }
     }
 }
@@ -779,7 +781,7 @@ private fun AcoesMensagem(lado: Alignment.Horizontal, conteudo: @Composable () -
 private fun AcaoMensagem(icone: androidx.compose.ui.graphics.vector.ImageVector, rotulo: String, aoTocar: () -> Unit) {
     val c = cores
     Row(
-        Modifier.clip(RoundedCornerShape(20.dp)).clickable(role = Role.Button, onClick = aoTocar).heightIn(min = 40.dp).padding(horizontal = 10.dp),
+        Modifier.clip(FormaCartao).clickable(role = Role.Button, onClick = aoTocar).heightIn(min = 40.dp).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icone, null, tint = c.apoio, modifier = Modifier.size(16.dp))
@@ -805,7 +807,7 @@ private fun agrupar(msgs: List<Msg>): List<List<Msg>> {
 private fun GrupoFerramentas(grupo: List<Msg>, cor: Color, ativo: Boolean = false) {
     val c = cores
     var aberto by rememberSaveable(grupo.first().id) { mutableStateOf(false) }
-    val forma = RoundedCornerShape(14.dp)
+    val forma = FormaBotao
     val ultima = grupo.last()
     val giro by androidx.compose.animation.core.animateFloatAsState(if (aberto) 180f else 0f, androidx.compose.animation.core.tween(260, easing = Suave), label = "seta")
     Column(Modifier.fillMaxWidth().clip(forma).border(1.dp, c.linha, forma)) {
@@ -815,7 +817,7 @@ private fun GrupoFerramentas(grupo: List<Msg>, cor: Color, ativo: Boolean = fals
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(if (ativo) cor.copy(alpha = if (c.escuro) 0.28f else 0.2f) else c.elevada),
+                Modifier.size(28.dp).clip(FormaBotao).background(if (ativo) cor.copy(alpha = if (c.escuro) 0.28f else 0.2f) else c.elevada),
                 contentAlignment = Alignment.Center,
             ) { Icon(iconeFerramenta(ultima.tool), null, Modifier.size(16.dp), tint = if (ativo) c.texto else c.apoio) }
             EspacoLargo(10.dp)
@@ -903,22 +905,15 @@ private fun MarcaDeTempo(ts: Long) {
  * respira parado no canto esperando e cochila quando a sessao acaba. Um toque nele faz ele reagir.
  */
 @Composable
-private fun Doca(s: Sessao, cor: Color, pato: String, tipo: String?, vivo: PatoVivo, conteudo: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+private fun Doca(s: Sessao, pato: String, tipo: String?, conteudo: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     val c = cores
-    val estado = bichoDaSessao(s)
-    val forma = RoundedCornerShape(26.dp)
-    val borda by androidx.compose.animation.animateColorAsState(if (estado == "pede") c.realce else c.linha, androidx.compose.animation.core.tween(240), label = "bordaDoca")
-    // sem pato (Opcoes), a caixa sobe para perto da conversa
-    Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = if (pato == "nenhum") 8.dp else 30.dp, bottom = 8.dp)) {
+    // a agua encosta na caixa; o pato da conta nada nela enquanto a sessao trabalha
+    Column(Modifier.fillMaxWidth()) {
+        Margem(paisagem(System.currentTimeMillis(), c.escuro), bichoDaSessao(s), tipo, pato, fina = WindowInsets.ime.getBottom(LocalDensity.current) > 0)
         Column(
-            Modifier.fillMaxWidth().clip(forma).background(if (c.escuro) c.cartao else c.superficie).border(1.dp, borda, forma)
+            Modifier.fillMaxWidth().background(c.superficie).navigationBarsPadding().padding(horizontal = 4.dp)
                 .animateContentSize(androidx.compose.animation.core.tween(220, easing = Suave)),
             content = conteudo,
-        )
-        Pato(
-            estado, pato, cor,
-            Modifier.align(Alignment.TopStart).offset(y = (-33).dp).padding(horizontal = 16.dp).fillMaxWidth().height(36.dp),
-            andar = true, tipo = tipo, repouso = 0f, vivo = vivo,
         )
     }
 }
@@ -982,16 +977,14 @@ private fun LeituraDaSessao(s: Sessao, aoIrPara: (String) -> Unit) {
 
 
 // Cada agente tem o seu comando para resumir a conversa e liberar contexto.
-private fun comandoCompactar(agente: String) = if (agente == "gemini") "/compress" else "/compact"
+internal fun comandoCompactar(agente: String) = if (agente == "gemini") "/compress" else "/compact"
 
-// A bolha do usuario encolhe para o tamanho do texto.
-private fun Modifier.wrapIfShort() = this.then(Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max))
 
 // ------------------------------------------------------------ escrever
 
 @Composable
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: String?, vivo: PatoVivo, aoIrPara: (String) -> Unit) {
+private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: String?, aoIrPara: (String) -> Unit) {
     val c = cores
     val aviso = LocalAviso.current
     // TextFieldValue para escolher um comando da lista e deixar o cursor no fim
@@ -999,7 +992,6 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: Strin
     val texto = campo.text
     LaunchedEffect(s.id, texto) { textoGuardado[s.id] = texto }
     val mudarTexto = { t: String -> campo = androidx.compose.ui.text.input.TextFieldValue(t, androidx.compose.ui.text.TextRange(t.length)) }
-    var enviando by remember { mutableStateOf(false) }
     val anexos = remember(s.id) { anexosGuardados.getOrPut(s.id) { androidx.compose.runtime.mutableStateListOf() } }
     // foto tirada na tela do computador e mandada para esta sessao
     val daTela = Hub.fotosDaTela[s.id]
@@ -1057,7 +1049,6 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: Strin
         foto = u.toString()
         runCatching { camera.launch(u) }.onFailure { foto = null; aviso("Este celular não tem app de câmera.") }
     }
-    val acaminho = { t: String -> Hub.aCaminho.value = Hub.aCaminho.value + (s.id to t) }
     // mensagem de voz: o celular transcreve enquanto voce fala
     val vibra = androidx.compose.ui.platform.LocalHapticFeedback.current
     val juntar = { t: String -> mudarTexto(listOf(campo.text.trim(), t).filter { it.isNotBlank() }.joinToString(" ")) }
@@ -1097,21 +1088,40 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: Strin
             comecar()
         } else pedirMic.launch(android.Manifest.permission.RECORD_AUDIO)
     }
+    // Mensagem da fila sendo editada: o texto vai para o campo e o que estava nele volta depois.
+    var editandoFila by remember(s.id) { mutableStateOf<String?>(null) }
+    var antesDaEdicao by remember(s.id) { mutableStateOf("") }
+    val sairDaEdicao = { editandoFila = null; mudarTexto(antesDaEdicao) }
+    LaunchedEffect(s.fila) {
+        if (editandoFila != null && s.fila.none { it.id == editandoFila }) {
+            sairDaEdicao()
+            aviso("Essa mensagem já foi enviada.")
+        }
+    }
     // O texto do campo e os anexos numa mensagem so. Le o campo na hora, porque a voz acabou de entrar nele.
     val enviarTudo = enviarTudo@{
         val agora = campo.text
-        if ((agora.isBlank() && anexos.isEmpty()) || enviando || subindo > 0) return@enviarTudo
-        enviando = true
+        if ((agora.isBlank() && anexos.isEmpty()) || subindo > 0) return@enviarTudo
         // Os caminhos vao no fim, um por linha (como no computador): o agente le os arquivos direto do
         // computador e a conversa mostra a miniatura no lugar do caminho.
         val textoFinal = if (ditou && agora.isNotBlank()) agora.trim() + MARCA_VOZ else agora.trim()
         val t = mensagemComAnexos(textoFinal, anexos.toList())
+        val naFila = editandoFila
+        if (naFila != null) {
+            Hub.filaEditar(s.id, naFila, t) { erro, _ -> if (erro != null) aviso(erro) else sairDaEdicao() }
+            return@enviarTudo
+        }
+        // O campo esvazia na hora: da para escrever a proxima sem esperar o computador. Se ele recusar, o texto volta.
+        val iam = anexos.toList()
+        val m = Hub.marcarACaminho(s.id, t)
+        mudarTexto("")
+        anexos.clear()
         Hub.enviar(s.id, t) { erro, _ ->
-            enviando = false
-            if (erro != null) aviso(erro) else {
-                mudarTexto("")
-                anexos.clear()
-                acaminho(t)
+            if (erro != null) {
+                Hub.esquecer(m)
+                mudarTexto(listOf(agora, campo.text).filter { it.isNotBlank() }.joinToString("\n"))
+                anexos.addAll(0, iam)
+                aviso(erro)
             }
         }
     }
@@ -1142,11 +1152,9 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: Strin
             }
         }
     }
-    val enviar = { t: String, ok: String? ->
-        Hub.enviar(s.id, t) { erro, _ ->
-            if (erro == null) acaminho(t)
-            aviso(erro ?: ok ?: return@enviar)
-        }
+    val enviar = { t: String ->
+        val m = Hub.marcarACaminho(s.id, t)
+        Hub.enviar(s.id, t) { erro, _ -> if (erro != null) { Hub.esquecer(m); aviso(erro) } }
     }
     var verContexto by remember { mutableStateOf(false) }
     var verAjustes by remember { mutableStateOf(false) }
@@ -1174,7 +1182,7 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: Strin
                 if (historico.isNotEmpty()) LinhaMais(Icons.Rounded.History, "Mensagens que você mandou") { verMais = false; verHistorico = true }
                 if (e.prefs.rapidas.isNotEmpty()) {
                     Text("Mensagens prontas: um toque envia", style = Texto.pequeno, color = c.apoio, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp))
-                    for (r in e.prefs.rapidas) LinhaMais(Icons.AutoMirrored.Rounded.Send, r) { verMais = false; enviar(r, "Enviada") }
+                    for (r in e.prefs.rapidas) LinhaMais(Icons.AutoMirrored.Rounded.Send, r) { verMais = false; enviar(r) }
                 }
             }
         }
@@ -1186,10 +1194,10 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: Strin
             }
         }
     }
-    Column(Modifier.fillMaxWidth().background(c.fundo).navigationBarsPadding()) {
+    Column(Modifier.fillMaxWidth().background(c.fundo)) {
         // Sessao que o celular so acompanha: no lugar da caixa, o que da para fazer com ela. O pato continua em cima.
         if (s.desktop || s.remota || !s.viva || !s.podeEnviar) {
-            Doca(s, cor, pato, tipo, vivo) { LeituraDaSessao(s, aoIrPara) }
+            Doca(s, pato, tipo) { LeituraDaSessao(s, aoIrPara) }
             return@Column
         }
         val trabalhando = s.hospedada && s.status == "working"
@@ -1214,13 +1222,32 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: Strin
             }
         }
         val comTexto = texto.isNotBlank() || anexos.isNotEmpty()
-        val interromper = { Hub.tecla(s.id, "esc") { erro, _ -> if (erro != null) aviso(erro) else if (comTexto) enviarTudo() else aviso("Interrompido") } }
-        // com algo escrito, interrompe o que o agente esta fazendo e manda na hora
-        if (trabalhando && comTexto) Botao("Interromper e enviar", { interromper() }, Modifier.padding(start = 12.dp, top = 8.dp), Icons.Rounded.PanTool, altura = 44.dp)
+        val interromper = { Hub.tecla(s.id, "esc") { erro, _ -> aviso(erro ?: "Interrompido") } }
         if (s.pergunta != null) {
             Text("Responda a pergunta acima. O que você escrever aqui espera ela fechar.", style = Texto.pequeno, color = c.apoio, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
         }
-        CartoesNaFila(s)
+        FilaDeMensagens(s, editandoFila) { item ->
+            if (editandoFila == null) antesDaEdicao = campo.text
+            editandoFila = item.id
+            mudarTexto(item.texto)
+            runCatching { foco.requestFocus() }
+        }
+        if (editandoFila != null) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Edit, null, Modifier.size(16.dp), tint = c.realce)
+            Text("Editando a mensagem da fila", style = Texto.rotulo, color = c.realce, modifier = Modifier.weight(1f).padding(start = 8.dp))
+            IconButton({ sairDaEdicao() }) { Icon(Icons.Rounded.Close, "Cancelar a edição", tint = c.apoio) }
+        }
+        // Parada esperando voce e com a caixa vazia: as mensagens prontas a um toque.
+        if (s.status == "idle" && !comTexto && s.fila.isEmpty() && s.pergunta == null && editandoFila == null && todasMsgs.isNotEmpty() && e.prefs.rapidas.isNotEmpty() && !ditado.ativo) {
+            LazyRow(Modifier.fillMaxWidth().padding(top = 4.dp), contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(e.prefs.rapidas) { r ->
+                    Box(
+                        Modifier.clip(CircleShape).background(c.cartao).clickable(role = Role.Button, onClickLabel = "Enviar") { enviar(r) }.heightIn(min = 44.dp).widthIn(max = 240.dp).padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { Text(r, style = Texto.rotulo, color = c.texto, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+            }
+        }
         if (anexos.isNotEmpty() || subindo > 0) AnexosAntesDeEnviar(anexos.toList(), subindo, cor) { anexos.remove(it) }
         if (temPrint && anexos.size < 10) {
             androidx.compose.material3.AssistChip(
@@ -1228,7 +1255,7 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: Strin
                 label = { Text("Colar imagem copiada") },
                 leadingIcon = { Icon(Icons.Rounded.ContentPaste, null, Modifier.size(18.dp)) },
                 modifier = Modifier.padding(start = 12.dp, top = 4.dp),
-                shape = RoundedCornerShape(12.dp),
+                shape = FormaBotao,
             )
         }
         // Digitou "/": abre a lista de comandos e skills, filtrando conforme digita (some no primeiro espaco).
@@ -1266,21 +1293,23 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: Strin
         val gravandoSegurando = segurando && ditado.ativo
         if (gravandoSegurando) Transcricao(ditado)
         else if (ditado.ativo) {
-            Gravando(
-                ditado,
-                aoDescartar = { ditado.cancelar() },
-                aoRevisar = { ditado.parar(paraOCampo) },
-                aoEnviar = enviarVoz,
-            )
+            Box(Modifier.navigationBarsPadding()) {
+                Gravando(
+                    ditado,
+                    aoDescartar = { ditado.cancelar() },
+                    aoRevisar = { ditado.parar(paraOCampo) },
+                    aoEnviar = enviarVoz,
+                )
+            }
             return@Column
         }
-        Doca(s, cor, pato, tipo, vivo) {
+        Doca(s, pato, tipo) {
             // o campo (ou, segurando o microfone, a faixa da gravacao) no mesmo lugar, para nada pular
             Box(Modifier.fillMaxWidth().heightIn(min = 56.dp), contentAlignment = Alignment.CenterStart) {
                 if (gravandoSegurando) FaixaSegurando(ditado, Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 6.dp))
                 else OutlinedTextField(
                     campo, { campo = it }, Modifier.fillMaxWidth().focusRequester(foco),
-                    placeholder = { Text(if (trabalhando) "Ele lê no meio da tarefa" else if (s.hospedada) "Mensagem ou /comando" else "Escreva para o ${e.agenteDa(s.conta).curto}", color = c.apoio) },
+                    placeholder = { Text(if (trabalhando) "Escreva a próxima mensagem" else if (s.hospedada) "Mensagem ou /comando" else "Escreva para o ${e.agenteDa(s.conta).curto}", color = c.apoio) },
                     textStyle = Texto.corpo.copy(color = c.texto), maxLines = 6,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = Color.Transparent, unfocusedBorderColor = Color.Transparent, cursorColor = c.primario,
@@ -1305,17 +1334,17 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: Strin
                         }
                     }
                 }
-                // A bolinha do contexto, como no Claude: enche conforme a conversa ocupa a memoria.
+                // o contexto da conversa, so quando ele esta perto do fim
                 val pctCtx = s.ctx?.pct ?: s.ultima?.let { u -> s.ctx?.tamanho?.takeIf { it > 0 }?.let { (u.entrada + u.cw + u.cr + u.saida) * 100.0 / it } }
-                if (pctCtx != null) AnelContexto(pctCtx, cor, { verContexto = true })
-                val pode = (texto.isNotBlank() || anexos.isNotEmpty()) && !enviando && subindo == 0
+                if (pctCtx != null && pctCtx >= 80) AnelContexto(pctCtx, cor, { verContexto = true })
+                val pode = (texto.isNotBlank() || anexos.isNotEmpty()) && subindo == 0
                 // campo vazio: o botao redondo grava uma mensagem de voz; com anexos, ele fica ao lado do enviar
-                val gravarVoz = texto.isBlank() && subindo == 0 && !enviando
+                val gravarVoz = texto.isBlank() && subindo == 0
                 // trabalhando e com a caixa vazia: um botao para parar, no lugar do enviar
                 if (trabalhando && !comTexto && !gravandoSegurando) Box(
-                    Modifier.padding(end = 6.dp).size(44.dp).clip(CircleShape).background(c.texto).clickable(role = Role.Button, onClick = { interromper() }),
+                    Modifier.padding(end = 6.dp).size(44.dp).clip(CircleShape).background(c.primario).clickable(role = Role.Button, onClick = { interromper() }),
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Rounded.Stop, "Parar a resposta", tint = c.fundo, modifier = Modifier.size(22.dp)) }
+                ) { Icon(Icons.Rounded.Stop, "Parar a resposta", tint = c.noPrimario, modifier = Modifier.size(22.dp)) }
                 if (gravarVoz) BotaoMicrofone(apertarMic, soltarMic, Modifier.padding(end = if (anexos.isNotEmpty()) 6.dp else 0.dp))
                 if (!gravandoSegurando && (!gravarVoz || anexos.isNotEmpty())) {
                     val escala by androidx.compose.animation.core.animateFloatAsState(if (pode) 1f else 0.9f, androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 600f), label = "enviar")
@@ -1324,7 +1353,7 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, pato: String, tipo: Strin
                         Modifier.size(44.dp).graphicsLayer { scaleX = escala; scaleY = escala }.clip(CircleShape).background(fundo)
                             .clickable(enabled = pode, role = Role.Button, onClick = enviarTudo),
                         contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.AutoMirrored.Rounded.Send, "Enviar", tint = if (pode) c.noPrimario else c.apoio, modifier = Modifier.size(20.dp)) }
+                    ) { Icon(if (editandoFila != null) Icons.Rounded.CheckCircle else Icons.AutoMirrored.Rounded.Send, if (editandoFila != null) "Salvar" else if (trabalhando) "Pôr na fila" else "Enviar", tint = if (pode) c.noPrimario else c.apoio, modifier = Modifier.size(20.dp)) }
                 }
             }
         }
@@ -1344,10 +1373,10 @@ private fun filtrarComandos(itens: List<io.github.duckv.app.Comando>, digitado: 
 private fun ListaComandos(itens: List<io.github.duckv.app.Comando>, hospedada: Boolean, agente: String, aoEscolher: (io.github.duckv.app.Comando) -> Unit) {
     val c = cores
     Column(
-        Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.cartao),
+        Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().clip(FormaCartao).background(c.cartao),
     ) {
         Text(
-            if (hospedada) "Comandos e skills" else "Skills · os comandos do $agente só valem nas sessões abertas pelo celular",
+            if (hospedada) "Comandos e skills" else "Skills, os comandos do $agente só valem nas sessões abertas pelo celular",
             style = Texto.pequeno, color = c.apoio, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 2.dp),
         )
         LazyColumn(Modifier.heightIn(max = 264.dp)) {
@@ -1414,7 +1443,7 @@ private fun Controles(e: Estado, s: Sessao, cor: Color, aoTerminal: () -> Unit, 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
         if (!s.hospedada) {
             // Sessao do computador: o celular so le os ajustes, entao eles aparecem como leitura.
-            Column(Modifier.clip(RoundedCornerShape(16.dp)).background(c.cartao)) {
+            Column(Modifier.clip(FormaCartao).background(c.cartao)) {
                 Leitura(Icons.Rounded.Memory, "Modelo", s.model ?: "Não informado", Modifier)
                 Divisoria(Modifier.padding(start = 56.dp))
                 Leitura(Icons.Rounded.Psychology, "Esforço", ESFORCOS[s.effort] ?: s.effort ?: "Padrão", Modifier)
@@ -1456,7 +1485,7 @@ private fun Controles(e: Estado, s: Sessao, cor: Color, aoTerminal: () -> Unit, 
         // Os outros agentes guardam o que foi escolhido ao abrir; para trocar, abre-se uma sessao nova.
         if (ag.id != "claude") Column {
             TituloSecao("Ajustes desta sessão")
-            Column(Modifier.clip(RoundedCornerShape(16.dp)).background(c.cartao)) {
+            Column(Modifier.clip(FormaCartao).background(c.cartao)) {
                 Leitura(Icons.Rounded.Memory, "Modelo", s.model?.let { nomeDoModelo(ag, it) } ?: "Padrão da conta", Modifier)
                 Divisoria(Modifier.padding(start = 56.dp))
                 Leitura(Icons.Rounded.Shield, "Permissões", s.modo?.let { nomeDoModo(ag, it) } ?: ag.modos.firstOrNull()?.rotulo ?: "Perguntar", Modifier)
@@ -1478,29 +1507,8 @@ private fun Controles(e: Estado, s: Sessao, cor: Color, aoTerminal: () -> Unit, 
 }
 
 /** Uma opcao do menu de anexar: circulo com o icone e o nome embaixo. */
-/** Abre e fecha a tela do computador dentro da conversa. Com letra grande em tela estreita, fica so o icone. */
 @Composable
-private fun BotaoTela(aberta: Boolean, aoTocar: () -> Unit) {
-    val c = cores
-    val frente = if (aberta) c.invTexto else c.texto
-    val comTexto = LocalConfiguration.current.let { it.screenWidthDp / it.fontScale >= 330 }
-    Box(
-        Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = aoTocar)
-            .semantics { contentDescription = if (aberta) "Fechar a tela do computador" else "Ver a tela do computador" },
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            Modifier.height(40.dp).clip(CircleShape).background(if (aberta) c.invFundo else c.cartaoAlto).padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Rounded.DesktopWindows, null, tint = frente, modifier = Modifier.size(18.dp))
-            if (comTexto) Text(if (aberta) "Fechar" else "Tela", style = Texto.pequeno.copy(fontWeight = FontWeight.SemiBold), color = frente, maxLines = 1)
-        }
-    }
-}
-
-@Composable
-private fun LinhaMais(icone: ImageVector, texto: String, aoTocar: () -> Unit) {
+internal fun LinhaMais(icone: ImageVector, texto: String, aoTocar: () -> Unit) {
     val c = cores
     Row(
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = aoTocar).heightIn(min = 52.dp).padding(horizontal = 20.dp, vertical = 8.dp),
@@ -1515,7 +1523,7 @@ private fun LinhaMais(icone: ImageVector, texto: String, aoTocar: () -> Unit) {
 private fun OpcaoAnexo(icone: ImageVector, nome: String, cor: Color, aoTocar: () -> Unit) {
     val c = cores
     Column(
-        Modifier.clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = aoTocar).padding(12.dp),
+        Modifier.clip(FormaCartao).clickable(role = Role.Button, onClick = aoTocar).padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(Modifier.size(60.dp).clip(CircleShape).background(cor.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
@@ -1558,7 +1566,7 @@ private fun AjustesDaSessao(e: Estado, s: Sessao, ag: io.github.duckv.app.Agente
             for ((nome, m, ef) in combinacoes) {
                 val sim = modelo == m && (ef == null || esforco == ef)
                 Column(
-                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(cor.copy(alpha = if (sim) 0.32f else 0.12f).compositeOver(c.fundo))
+                    Modifier.weight(1f).fillMaxHeight().clip(FormaCartao).background(cor.copy(alpha = if (sim) 0.32f else 0.12f).compositeOver(c.fundo))
                         .selectable(sim, role = Role.RadioButton) { pedir(m, ef, "$nome escolhido") }.padding(horizontal = 12.dp, vertical = 14.dp),
                 ) {
                     Text(nome, style = Texto.rotulo.copy(fontWeight = FontWeight.SemiBold), color = c.texto)
@@ -1685,7 +1693,7 @@ private fun Terminal(s: Sessao, aoSair: () -> Unit) {
             }
         }
         Box(
-            Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF141413))
+            Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp).clip(FormaBotao).background(Color(0xFF141413))
                 .onSizeChanged { tamanho = it.width to it.height },
         ) {
             val t = tela
@@ -1702,16 +1710,20 @@ private fun Terminal(s: Sessao, aoSair: () -> Unit) {
             }
         }
         // digitar no terminal: o codigo que a pagina de login mostra, ou uma resposta escrita
+        val digitar = {
+            val t = digitado.trim()
+            if (t.isNotEmpty()) Hub.mandar(JSONObject().put("t", "digitar").put("instance", s.id).put("text", t)) { erro, _ -> if (erro != null) aviso(erro) else digitado = "" }
+        }
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 digitado, { digitado = it }, Modifier.weight(1f), singleLine = true,
-                placeholder = { Text("Digitar no terminal (código, resposta…)", color = cores.apoio) },
-                textStyle = Texto.codigo.copy(color = cores.texto), shape = RoundedCornerShape(12.dp), colors = campoCores(),
+                // o corretor trocaria comandos e codigos; o Enter do teclado manda, como num terminal
+                keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { digitar() }),
+                placeholder = { Text("Comando, código ou resposta", color = cores.apoio, maxLines = 1) },
+                textStyle = Texto.codigo.copy(color = cores.texto), shape = FormaBotao, colors = campoCores(),
             )
-            IconButton({
-                val t = digitado.trim()
-                if (t.isNotEmpty()) Hub.mandar(JSONObject().put("t", "digitar").put("instance", s.id).put("text", t)) { erro, _ -> if (erro != null) aviso(erro) else digitado = "" }
-            }, enabled = digitado.isNotBlank()) { Icon(Icons.AutoMirrored.Rounded.Send, "Digitar e apertar Enter", tint = if (digitado.isNotBlank()) cores.realce else cores.apoio) }
+            IconButton(digitar, enabled = digitado.isNotBlank()) { Icon(Icons.AutoMirrored.Rounded.Send, "Digitar e apertar Enter", tint = if (digitado.isNotBlank()) cores.realce else cores.apoio) }
         }
     }
 }

@@ -56,7 +56,21 @@
 .tv-escrever { display: flex; gap: 8px; align-items: center; }
 .tv-campo.tv-campo { flex: 1; min-width: 0; width: auto; min-height: 44px; padding: 0 12px; border: 1px solid var(--tv-linha); border-radius: 10px; background: transparent; color: var(--tv-tinta); font-size: 16px; }
 .tv-campo.tv-campo:focus { outline: 2px solid var(--tv-barro); outline-offset: -1px; }
-.tv-escrever .tv-botao { min-height: 44px; }
+.tv-rotulo { flex: 1; min-width: 0; display: grid; gap: 4px; font-size: 13px; line-height: 18px; color: var(--tv-apoio); }
+.tv-escrever .tv-ic { align-self: end; }
+.tv-tecla[data-travada='sim'] { text-decoration: underline; text-underline-offset: 3px; }
+@media (pointer: coarse) { .tv-tecla { min-height: 48px; touch-action: manipulation; user-select: none; -webkit-user-select: none; } }
+/* com o teclado do celular aberto sobra pouca altura: cada grupo vira uma fileira que desliza */
+@media (pointer: coarse) { .tv-gaveta:has(.tv-campo:focus) .tv-teclas { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .tv-gaveta .tv-tecla { flex: none; } }
+/* mousepad */
+.tv-mouse { display: grid; gap: 8px; }
+.tv-mouse[hidden], .tv-seta[hidden] { display: none; }
+.tv-pad { display: grid; place-content: center; height: max(200px, calc(100dvh - 620px)); padding: 16px; border-radius: 20px; background: var(--tv-sup); box-shadow: inset 0 0 0 1px var(--tv-linha); color: var(--tv-apoio); text-align: center; font-size: 14px; line-height: 20px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.tv-pad p { margin: 0; }
+.tv-cliques { display: grid; grid-template-columns: 1.6fr 1fr; gap: 8px; }
+.tv-cliques .tv-tecla { min-height: 52px; border-radius: 26px; font-weight: 600; }
+.tv-seta { position: absolute; width: 14px; height: 19px; transform-origin: 0 0; background: #10272a; clip-path: polygon(0 0, 0 95%, 38% 74%, 100% 72%); pointer-events: none; }
+.tv-seta::after { content: ''; position: absolute; inset: 2.5px 3px 3px 1.5px; background: #ff8a3d; clip-path: inherit; }
 .tv-ic { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent; color: var(--tv-apoio); flex: none; }
 .tv-ic:hover { background: color-mix(in srgb, var(--tv-tinta) 6%, transparent); }
 .tv-ic[aria-pressed='true'] { background: var(--tv-marcado); color: var(--tv-tinta); }

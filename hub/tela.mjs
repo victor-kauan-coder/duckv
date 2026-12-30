@@ -173,7 +173,7 @@ export function criarTela({ raiz, dados, aoMudar = () => {}, ajudante = null }) 
   }
   async function ordem(linha) {
     await ligar();
-    if (fila.length > 60) throw new Error('A tela está ocupada. Tente de novo.');
+    if (fila.length > 200) throw new Error('A tela está ocupada. Tente de novo.');
     return new Promise((sim, nao) => {
       fila.push({ sim, nao });
       proc.stdin.write(`${linha}\n`);
@@ -224,7 +224,7 @@ export function criarTela({ raiz, dados, aoMudar = () => {}, ajudante = null }) 
 
   // ------------------------------------------------------------ a pessoa (celular ou outro computador)
 
-  const SO_DA_PESSOA = new Set(['bloquear']);
+  const MAX_COLAR = 100_000;
   let ultimaPessoa = { w: 0, h: 0 };
   async function quadro({ mon = 0, lado = 1280, qualidade = 60, hash = '' }) {
     const r = await ordem(`F ${mon} ${lado} 99999 ${qualidade} ${hash}`.trim());
@@ -234,7 +234,14 @@ export function criarTela({ raiz, dados, aoMudar = () => {}, ajudante = null }) 
   }
   /** Mouse e teclado da pessoa. x e y vem de 0 a 1, porque cada aparelho ve a tela num tamanho. */
   async function daPessoa(a, quem) {
-    if (SO_DA_PESSOA.has(a?.acao)) {
+    // Estas duas so a pessoa faz: nao passam pelo traduzir, que tambem atende os agentes.
+    if (a?.acao === 'colar') {
+      if (typeof a.texto !== 'string' || !a.texto) throw new Error('Falta o texto.');
+      if (a.texto.length > MAX_COLAR) throw new Error('Texto longo demais para colar (máximo de 100 mil caracteres).');
+      pausar(true);
+      return void (await ordem(`C ${Buffer.from(a.texto, 'utf8').toString('base64')}`));
+    }
+    if (a?.acao === 'bloquear') {
       await ordem('X');
       parar('O computador foi bloqueado');
       return anotar(quem, 'Bloqueou o computador');

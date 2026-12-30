@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "license": "MIT",
+  "repository": "github:victor-kauan-coder/duckv",
   "description": "Painel no celular para acompanhar e controlar sessoes do Claude Code de varias contas",
   "type": "module",
   "scripts": {

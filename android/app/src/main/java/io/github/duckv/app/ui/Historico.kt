@@ -64,13 +64,14 @@ private val GRUPOS = listOf("todas" to "Todas", "computador" to "Computador", "a
 /** Todas as conversas de uma conta, das mais novas para as mais antigas: do computador, do app Claude, da nuvem e do Cowork. */
 @Composable
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-fun TelaHistorico(e: Estado?, contaId: String, aoVoltar: () -> Unit, aoAbrir: (String) -> Unit) {
+fun TelaHistorico(e: Estado?, contaInicial: String, aoVoltar: () -> Unit, aoAbrir: (String) -> Unit) {
     val c = cores
     val aviso = LocalAviso.current
+    var contaId by rememberSaveable { mutableStateOf(contaInicial) }
     val conta = e?.contas?.find { it.id == contaId }
-    var itens by remember { mutableStateOf<List<Conversa>?>(null) }
-    var erro by remember { mutableStateOf<String?>(null) }
-    var erroNuvem by remember { mutableStateOf<String?>(null) }
+    var itens by remember(contaId) { mutableStateOf<List<Conversa>?>(null) }
+    var erro by remember(contaId) { mutableStateOf<String?>(null) }
+    var erroNuvem by remember(contaId) { mutableStateOf<String?>(null) }
     var busca by rememberSaveable { mutableStateOf("") }
     var grupo by rememberSaveable { mutableStateOf("todas") }
     var abrindo by remember { mutableStateOf<String?>(null) }
@@ -90,7 +91,10 @@ fun TelaHistorico(e: Estado?, contaId: String, aoVoltar: () -> Unit, aoAbrir: (S
         }
     }
     Column(Modifier.fillMaxSize().background(c.fundo)) {
-        Topo("Todas as conversas", conta?.let { "${it.nome}${it.email?.let { m -> " · $m" } ?: ""}" }, aoVoltar)
+        Topo("Todas as conversas", conta?.let { "${it.nome}${it.email?.let { m -> ", $m" } ?: ""}" }, aoVoltar)
+        if ((e?.contas?.size ?: 0) > 1) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(e!!.contas, key = { it.id }) { o -> Escolha(o.nome, o.id == contaId, { contaId = o.id; grupo = "todas" }, marca = androidx.compose.ui.graphics.Color(o.cor)) }
+        }
         val lista = itens
         when {
             erro != null -> Vazio(NUVEM, erro!!)
@@ -101,7 +105,7 @@ fun TelaHistorico(e: Estado?, contaId: String, aoVoltar: () -> Unit, aoAbrir: (S
                     busca, { busca = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                     placeholder = { Text("Buscar por título, pasta ou repositório", color = c.apoio) }, singleLine = true,
                     leadingIcon = { Icon(Icons.Rounded.Search, null, tint = c.apoio) },
-                    shape = RoundedCornerShape(16.dp), colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
+                    shape = FormaCartao, colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
                 )
                 val presentes = GRUPOS.filter { (id, _) -> id == "todas" || lista.any { it.grupo == id } }
                 if (presentes.size > 2) {
@@ -114,7 +118,7 @@ fun TelaHistorico(e: Estado?, contaId: String, aoVoltar: () -> Unit, aoAbrir: (S
                 }
                 if (erroNuvem != null) {
                     Row(
-                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.superficie).padding(horizontal = 12.dp, vertical = 10.dp),
+                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(FormaBotao).background(c.superficie).padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(iconeOrigem("nuvem"), null, Modifier.size(18.dp), tint = c.apoio)
@@ -161,7 +165,7 @@ private fun Esqueleto() {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp).alpha(a), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         repeat(5) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(c.elevada))
+                Box(Modifier.size(36.dp).clip(FormaBotao).background(c.elevada))
                 Column(Modifier.padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.fillMaxWidth(0.62f).height(12.dp).clip(RoundedCornerShape(6.dp)).background(c.elevada))
                     Box(Modifier.fillMaxWidth(0.36f).height(10.dp).clip(RoundedCornerShape(5.dp)).background(c.elevada))
@@ -175,18 +179,18 @@ private fun Esqueleto() {
 private fun LinhaConversa(cv: Conversa, abrindo: Boolean, aoTocar: () -> Unit) {
     val c = cores
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = aoTocar).heightIn(min = 60.dp).padding(horizontal = 8.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clip(FormaBotao).clickable(role = Role.Button, onClick = aoTocar).heightIn(min = 60.dp).padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val remota = cv.origem == "nuvem" || cv.origem == "cowork"
-        Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(if (remota) c.cartaoAlto else c.elevada), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(36.dp).clip(FormaBotao).background(if (remota) c.cartaoAlto else c.elevada), contentAlignment = Alignment.Center) {
             Icon(iconeOrigem(cv.origem), nomeOrigem(cv.origem), Modifier.size(20.dp), tint = if (remota) c.texto else c.apoio)
         }
         EspacoLargo(14.dp)
         Column(Modifier.weight(1f)) {
             Text(cv.titulo, style = Texto.rotulo.copy(fontWeight = FontWeight.SemiBold), color = c.texto, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
-                listOfNotNull(cv.repo ?: pasta(cv.cwd).ifEmpty { null }, cv.ramo, hora(cv.quando)).joinToString(" · "),
+                listOfNotNull(cv.repo ?: pasta(cv.cwd).ifEmpty { null }, cv.ramo, hora(cv.quando)).joinToString(", "),
                 style = Texto.pequeno, color = c.apoio, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }

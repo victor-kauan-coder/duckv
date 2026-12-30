@@ -116,7 +116,7 @@ fun SeloAgente(ag: Agente, modifier: Modifier = Modifier, completo: Boolean = fa
     ) {
         AgenteIcone(ag, 14.dp)
         Text(
-            if (completo) "${ag.nome} · ${ag.empresa}" else ag.nome,
+            if (completo) "${ag.nome}, ${ag.empresa}" else ag.nome,
             style = Texto.pequeno.copy(fontWeight = FontWeight.Medium), color = c.texto, maxLines = 1,
             modifier = Modifier.padding(start = 6.dp),
         )

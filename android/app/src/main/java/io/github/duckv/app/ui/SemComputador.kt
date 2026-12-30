@@ -57,7 +57,7 @@ fun PainelNuvemSemComputador(modifier: Modifier = Modifier) {
             style = Texto.apoio, color = c.apoio,
         )
         if (l != null && l.itens.isNotEmpty()) {
-            val forma = RoundedCornerShape(16.dp)
+            val forma = FormaCartao
             Column(Modifier.fillMaxWidth().clip(forma).background(c.cartao)) {
                 for ((i, s) in l.itens.withIndex()) {
                     if (i > 0) Divisoria(Modifier.padding(start = 64.dp))
@@ -70,7 +70,7 @@ fun PainelNuvemSemComputador(modifier: Modifier = Modifier) {
                             .heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(c.elevada), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(36.dp).clip(FormaBotao).background(c.elevada), contentAlignment = Alignment.Center) {
                             Icon(iconeOrigem(s.origem), null, Modifier.size(20.dp), tint = c.texto)
                         }
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -84,7 +84,7 @@ fun PainelNuvemSemComputador(modifier: Modifier = Modifier) {
                                     else -> "Parada"
                                 }
                                 Text(
-                                    listOfNotNull(s.conta, estado, s.repo).joinToString(" · "),
+                                    listOfNotNull(s.conta, estado, s.repo).joinToString(", "),
                                     style = Texto.pequeno, color = if (s.estado == "pede") c.realce else c.apoio,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp),
                                 )

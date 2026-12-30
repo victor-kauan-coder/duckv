@@ -327,7 +327,7 @@ fun Gravando(d: Ditado, aoDescartar: () -> Unit, aoRevisar: () -> Unit, aoEnviar
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(aoDescartar) { Icon(Icons.Rounded.DeleteOutline, "Descartar áudio", tint = c.perigo) }
             Row(
-                Modifier.weight(1f).height(52.dp).clip(RoundedCornerShape(28.dp)).background(c.elevada).padding(start = 16.dp, end = 16.dp),
+                Modifier.weight(1f).height(52.dp).clip(FormaCartao).background(c.elevada).padding(start = 16.dp, end = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(10.dp).alpha(if (d.gravando) brilho else 0.35f).clip(CircleShape).background(c.perigo))
@@ -416,7 +416,7 @@ fun FaixaSegurando(d: Ditado, modifier: Modifier = Modifier) {
     val pulso = rememberInfiniteTransition(label = "segurando")
     val brilho by pulso.animateFloat(1f, 0.35f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "ponto")
     Row(
-        modifier.height(52.dp).clip(RoundedCornerShape(28.dp)).background(c.elevada).padding(start = 16.dp, end = 16.dp),
+        modifier.height(52.dp).clip(FormaCartao).background(c.elevada).padding(start = 16.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(10.dp).alpha(brilho).clip(CircleShape).background(c.perigo))

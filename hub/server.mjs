@@ -25,7 +25,7 @@ import { novoIdEquipe, briefingEquipe, criarArquivoDaEquipe, arquivoDaEquipe } f
 import * as wt from './worktrees.mjs';
 import { criarAutomacoes } from './automacoes.mjs';
 import { semBlocos } from '../lib/texto.mjs';
-import { textoPerigoso as filtrarTexto } from './filtro.mjs';
+import { textoPerigoso as filtrarTexto, previaLegivel } from './filtro.mjs';
 import { terminalLinux, comandoMac } from '../lib/atalhos.mjs';
 import { lerDiff, buscarArquivos } from './diff.mjs';
 import { criarTela, MINUTOS as MINUTOS_TELA } from './tela.mjs';
@@ -134,9 +134,16 @@ const prefs = { contas: {}, avisos: { perm: true, fim: true, reset: true, limiar
 prefs.avisos = { perm: true, fim: true, reset: true, limiar: 80, ...(prefs.avisos || {}) };
 if (!prefs.contas || typeof prefs.contas !== 'object') prefs.contas = {};
 if (!Array.isArray(prefs.rapidas)) prefs.rapidas = RAPIDAS_PADRAO;
-// Tela do computador: "celular" diz o que os aparelhos pareados podem (nao, ver ou controlar) e "agentes",
-// se as sessoes podem pedir para usa-la. As duas so mudam no proprio computador.
-prefs.tela = { celular: ['ver', 'controlar'].includes(prefs.tela?.celular) ? prefs.tela.celular : 'nao', agentes: prefs.tela?.agentes !== false };
+// Tela do computador: "agentes" diz se as sessoes podem pedir para usa-la. O que cada celular pode (nao, ver ou
+// controlar) mora no proprio aparelho, em "tela". Os dois so mudam no proprio computador.
+// Ate a 2.26 a permissao era uma so para todos: quem ja estava pareado fica com ela, e aparelho novo comeca sem.
+const NIVEIS_TELA = ['nao', 'ver', 'controlar'];
+if (aparelhos.some((a) => !NIVEIS_TELA.includes(a.tela))) {
+  const antigo = NIVEIS_TELA.includes(prefs.tela?.celular) ? prefs.tela.celular : 'nao';
+  for (const a of aparelhos) if (!NIVEIS_TELA.includes(a.tela)) a.tela = antigo;
+  writeJson(APARELHOS_FILE, aparelhos);
+}
+prefs.tela = { agentes: prefs.tela?.agentes !== false };
 const savePrefs = () => writeJson(PREFS_FILE, prefs);
 // O celular so escolhe valores das listas fechadas de cada agente.
 const temOpcao = (lista, v) => lista.some(([id]) => id === v);
@@ -362,6 +369,7 @@ function getInst(id, accountId) {
       perms: [],
       localAsk: null,
       recentPre: [],
+      semPergunta: 0,
       hosted: null,
       pergunta: null,
       rodape: '',
@@ -423,7 +431,8 @@ function pubInst(i) {
     perms: i.perms.map((p) => ({ id: p.id, tool: p.tool, desc: p.desc, preview: p.preview, at: p.at, toolUseId: p.toolUseId })),
     localAsk: i.localAsk,
     hosted: !!i.hosted,
-    pergunta: i.hosted ? i.pergunta : null,
+    // a que voce acabou de responder pelo app ainda fica um instante na tela do terminal: nao volta a aparecer
+    pergunta: i.hosted && !(i.respondida && i.respondida === JSON.stringify(i.pergunta)) ? i.pergunta : null,
     rodape: i.hosted ? i.rodape : '',
     effort: i.effort,
     permMode: i.permMode,
@@ -443,6 +452,8 @@ function pubInst(i) {
     equipe: i.equipe || undefined,
     // Mensagens que esperam o turno do agente acabar ("Na fila" no app).
     fila: i.hosted ? i.fila || [] : undefined,
+    // por que a fila nao anda (a caixa de mensagem do agente nao apareceu); some quando ela anda
+    filaAviso: i.hosted && i.fila?.length ? i.filaAviso || null : null,
   };
 }
 
@@ -451,6 +462,8 @@ function snapshot() {
     t: 'state',
     now: now(),
     demo: process.env.PAINEL_DEMO === '1',
+    // o nome deste computador: o app do celular pode estar ligado a varios
+    maquina: process.env.PAINEL_DEMO === '1' ? 'Computador de demonstração' : os.hostname(),
     prefs: { avisos: prefs.avisos, rapidas: prefs.rapidas },
     arquivos: arquivos.slice(-50).reverse().map(pubArquivo),
     github: github.publico(),
@@ -535,7 +548,11 @@ const send = (c, obj) => {
 const olha = (c, id) => c.open === id || !!c.abertas?.has(id);
 // O estado vai igual para todos; o app do notebook recebe tambem o pareamento e os aparelhos.
 // "maquina" diz que esta janela esta no proprio computador: so ela mexe nas permissoes da tela.
-const estadoPara = (c, snap = snapshot()) => (naMaquina(c) ? { ...snap, tela: { ...snap.tela, maquina: true }, ...(c.desktop ? { desktop: extrasDesktop() } : {}) } : snap);
+// Cada celular recebe so a propria permissao; a lista de aparelhos nao sai do computador.
+const estadoPara = (c, snap = snapshot()) =>
+  naMaquina(c)
+    ? { ...snap, tela: { ...snap.tela, maquina: true, celular: 'controlar', aparelhos: aparelhos.map(({ id, nome, tela: nivel }) => ({ id, nome, tela: nivel })) }, ...(c.desktop ? { desktop: extrasDesktop() } : {}) }
+    : { ...snap, tela: { ...snap.tela, celular: nivelTela(c.aparelho) } };
 
 // O app do computador mostra um selo por cima de tudo enquanto um agente usa a tela.
 let seloTela = '';
@@ -559,8 +576,9 @@ function dirty() {
   }, 80);
 }
 
-// So os celulares contam: a janela do notebook aberta nao pode calar os avisos do celular.
-const anyVisiblePhone = () => [...phones].some((c) => c.visible && !c.desktop);
+// So o proprio aparelho aberto dispensa o aviso dele: com dois celulares, um na mao nao cala o outro, e a
+// janela do notebook nao cala nenhum.
+const comAppAberto = (id) => [...phones].some((c) => c.visible && c.aparelho === id);
 
 function pushMsgs(inst, items) {
   const fresh = [];
@@ -597,7 +615,9 @@ function sysMsg(inst, text) {
 // O ajudante, a liberacao e o registro moram em tela.mjs; aqui ficam quem pode e por onde chega.
 const tela = criarTela({ raiz: ROOT, dados: DATA, aoMudar: () => dirty(), ajudante: process.env.PAINEL_TELA || null });
 const naMaquina = (c) => !!(c.desktop || c.local);
-const podeTela = (quem, controlar = false) => naMaquina(quem) || prefs.tela.celular === 'controlar' || (!controlar && prefs.tela.celular === 'ver');
+// Aparelho que ja foi desconectado nao tem nivel nenhum.
+const nivelTela = (id) => aparelhos.find((a) => a.id === id)?.tela || 'nao';
+const podeTela = (quem, controlar = false) => naMaquina(quem) || nivelTela(quem.aparelho) === 'controlar' || (!controlar && nivelTela(quem.aparelho) === 'ver');
 const nomeAparelho = (id) => (id === DESKTOP.id ? DESKTOP.nome : aparelhos.find((a) => a.id === id)?.nome || 'Aparelho');
 
 // Quem esta olhando a tela agora: aparece no computador enquanto durar.
@@ -620,7 +640,9 @@ setInterval(() => {
 // Foto ao vivo. O aparelho manda o resumo da ultima que tem, e a resposta segura ate a tela mudar.
 let quadrosAbertos = 0;
 async function servirTela(req, res, url, aparelho) {
-  if (!podeTela({ desktop: aparelho.desktop, local: local(req) })) return json(res, 403, { erro: 'Ver a tela pelo celular está desligado. Ligue no computador, na tela "Computador" do duckV.' });
+  const pode = () => podeTela({ desktop: aparelho.desktop, local: local(req), aparelho: aparelho.id });
+  const negar = () => json(res, 403, { erro: 'Ver a tela por este celular está desligado. Ligue no computador, na tela "Computador" do duckV.' });
+  if (!pode()) return negar();
   if (quadrosAbertos >= 6) return json(res, 429, { erro: 'Aparelhos demais olhando a tela.' });
   const num = (k, min, max, padrao) => Math.max(min, Math.min(max, Math.trunc(Number(url.searchParams.get(k))) || padrao));
   const op = { mon: num('mon', 0, 7, 0), lado: num('lado', 320, 2560, 1280), qualidade: num('q', 30, 90, 60), hash: /^[0-9a-f]{16}$/.test(url.searchParams.get('h') || '') ? url.searchParams.get('h') : '' };
@@ -632,6 +654,7 @@ async function servirTela(req, res, url, aparelho) {
     const fim = now() + 8000;
     while (!foi) {
       const f = await tela.quadro(op);
+      if (!pode()) return negar(); // tirado, ou fechado, enquanto a resposta esperava a tela mudar
       if (f) {
         res.writeHead(200, { ...SEC_HEADERS, 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'X-Hash': f.hash, 'X-Tela': `${f.w}x${f.h}` });
         return res.end(f.jpg);
@@ -652,7 +675,11 @@ async function mensagemTela(c, m) {
   switch (m.t) {
     case 'telaPermissao': {
       if (!naMaquina(c)) throw new Error('Por segurança, isso só muda no próprio computador.');
-      if (['nao', 'ver', 'controlar'].includes(m.celular)) prefs.tela.celular = m.celular;
+      // sem "aparelho", vale para todos os que estao pareados agora
+      if (NIVEIS_TELA.includes(m.celular)) {
+        for (const a of aparelhos) if (!m.aparelho || a.id === m.aparelho) a.tela = m.celular;
+        writeJson(APARELHOS_FILE, aparelhos);
+      }
       if (typeof m.agentes === 'boolean') prefs.tela.agentes = m.agentes;
       if (!prefs.tela.agentes) tela.parar();
       savePrefs();
@@ -673,7 +700,7 @@ async function mensagemTela(c, m) {
       return {};
     }
     case 'telaAcao':
-      if (!podeTela(c, true)) throw new Error('Controlar a tela pelo celular está desligado. Ligue no computador, na tela "Computador" do duckV.');
+      if (!podeTela(c, true)) throw new Error('Controlar a tela por este celular está desligado. Ligue no computador, na tela "Computador" do duckV.');
       await tela.daPessoa(m.a, quem);
       return {};
     case 'telaJanelas':
@@ -746,7 +773,7 @@ async function telaDoAgente(b, res) {
     tela.uso.pedido = motivo;
     tela.anotar(quem, `Pediu você: ${motivo}`);
     sysMsg(inst, `Precisa de você na tela: ${motivo}`);
-    if (!anyVisiblePhone()) pushNotify({ title: `${quem} precisa de você na tela`, body: clip(motivo, 180), tag: `tela-${inst.id}`, url: '/#/computador' });
+    pushNotify({ title: `${quem} precisa de você na tela`, body: clip(motivo, 180), tag: `tela-${inst.id}`, url: '/#/computador' });
     acoes = [{ acao: 'ver' }];
     aviso = 'A pessoa devolveu o controle.';
   }
@@ -826,7 +853,7 @@ function registrarArquivo(b) {
   arquivos = [...arquivos.filter((x) => x.caminho !== caminho), a].slice(-100);
   writeJson(ARQUIVOS_FILE, arquivos);
   if (inst) pushMsgs(inst, [{ id: `arq:${a.id}`, role: 'file', arq: a.id, text: a.nota, ts: a.em }]);
-  pushNotify({ title: 'Arquivo do computador', body: `${nome} · ${tamanhoLegivel(st.size)}. Toque para baixar.`, tag: `arq-${a.id}`, url: '/' });
+  pushNotify({ title: 'Arquivo do computador', body: `${nome} · ${tamanhoLegivel(st.size)}. Toque para baixar.`, tag: `arq-${a.id}`, url: '/' }, true);
   dirty();
   return { ok: true, id: a.id, nome, tamanho: st.size };
 }
@@ -863,27 +890,21 @@ function servirArquivo(req, res, id, a = arquivos.find((x) => x.id === id)) {
   fluxo.pipe(res);
 }
 
-async function pushNotify(payload) {
-  if (!pushSubs.length) return;
+async function pushNotify(payload, sempre = false) {
+  const alvos = pushSubs.filter((s) => sempre || !comAppAberto(s.aparelho || 'antigo'));
+  if (!alvos.length) return;
   const body = JSON.stringify(payload);
-  const keep = [];
+  const mortas = new Set();
   await Promise.all(
-    pushSubs.map(async (sub) => {
-      try {
-        await webpush.sendNotification(sub, body, { TTL: 600, urgency: 'high' });
-        keep.push(sub);
-      } catch (e) {
-        if (e.statusCode !== 404 && e.statusCode !== 410) keep.push(sub);
-      }
-    }),
+    alvos.map((sub) => webpush.sendNotification(sub, body, { TTL: 600, urgency: 'high' }).catch((e) => (e.statusCode === 404 || e.statusCode === 410) && mortas.add(sub))),
   );
-  if (keep.length !== pushSubs.length) {
-    pushSubs = keep;
+  if (mortas.size) {
+    pushSubs = pushSubs.filter((s) => !mortas.has(s)); // a lista pode ter mudado durante o envio
     writeJson(PUSH_FILE, pushSubs);
   }
 }
 
-function applyVerdict(instId, requestId, behavior, recado) {
+function applyVerdict(instId, requestId, behavior, recado, aparelho) {
   const nota = behavior === 'deny' ? texto(recado, 1000) : '';
   const inst = instances.get(instId);
   if (!inst) return 'Sessão não encontrada.';
@@ -893,6 +914,14 @@ function applyVerdict(instId, requestId, behavior, recado) {
   const waiting = inst.perms[idx];
   if (!waiting.resolve && (!inst.agent || inst.agent.readyState !== 1)) return 'A sessão não está conectada ao duckV.';
   const [perm] = inst.perms.splice(idx, 1);
+  if (perm.naTela && inst.pergunta) {
+    inst.respondida = JSON.stringify(inst.pergunta);
+    // se a pergunta continuar na tela, a resposta nao valeu: ela volta para o app
+    setTimeout(() => {
+      inst.respondida = null;
+      dirty();
+    }, 4000).unref();
+  }
   if (perm.resolve) perm.resolve(behavior, nota);
   else {
     inst.agent.send(JSON.stringify({ t: 'verdict', request_id: requestId, behavior }));
@@ -900,7 +929,9 @@ function applyVerdict(instId, requestId, behavior, recado) {
     if (nota) inst.agent.send(JSON.stringify({ t: 'msg', text: `Recusei o pedido de ${perm.tool}. ${nota}` }));
   }
   if (nota) pushMsgs(inst, [{ id: `tel:${now()}:${Math.random().toString(36).slice(2, 7)}`, role: 'user', via: 'celular', text: nota, ts: now() }]);
-  sysMsg(inst, `${behavior === 'allow' ? 'Você aceitou' : 'Você recusou'}: ${perm.tool}${perm.desc ? `, ${perm.desc}` : ''}`);
+  // com mais de um aparelho, a conversa diz de qual veio a resposta
+  const de = aparelhos.length > 1 ? ` (${nomeAparelho(aparelho)})` : '';
+  sysMsg(inst, `${behavior === 'allow' ? 'Você aceitou' : 'Você recusou'}${de}: ${perm.tool}${perm.desc ? `, ${perm.desc}` : ''}`);
   if (!inst.perms.length) {
     inst.localAsk = null;
     inst.status = 'working';
@@ -912,6 +943,50 @@ function applyVerdict(instId, requestId, behavior, recado) {
 }
 
 const logins = new Map(); // conta -> login em andamento pelo celular
+
+// O turno acabou sem o aviso do Claude Code (interrompido, ou "Nao" num pedido): nada mais espera voce e a
+// fila anda. Sem isto o app ficava em "trabalhando" ou "precisa de voce" para sempre.
+function pararTurno(inst) {
+  if (inst.status !== 'working' && inst.status !== 'waiting') return;
+  clearPerm(inst);
+  inst.status = 'idle';
+  inst.activity = '';
+  inst.emTurno = false;
+  marcarTurno(inst);
+  inst.hosted?.soltar();
+  dirty();
+}
+
+// Esc ou Ctrl+C no terminal: solta a fila e, com a caixa de volta e nada rodando, encerra o turno.
+function interrompeu(inst) {
+  const quando = now();
+  inst.emTurno = false;
+  setTimeout(() => inst.hosted?.soltar(), 800);
+  setTimeout(() => {
+    if ((inst.agente || 'claude') === 'claude' && !((inst.promptEm || 0) > quando) && inst.hosted?.livre()) pararTurno(inst);
+  }, 1500).unref();
+}
+
+// Pedido respondido direto na tela do terminal (no computador): a pergunta sumiu e a caixa voltou. O fim da
+// ferramenta pode demorar minutos; o cartao do celular sai agora.
+function conferirRespondidos(inst) {
+  if (!inst.hosted || (inst.agente && inst.agente !== 'claude')) return;
+  const naTela = inst.perms.filter((p) => p.naTela);
+  const espera = inst.status === 'waiting' && (naTela.length || !inst.perms.length);
+  if (espera && inst.hosted.caixaAberta()) {
+    if (++inst.semPergunta < 2) return;
+    for (const p of naTela) p.resolve?.(null);
+    if (!inst.perms.length) {
+      inst.localAsk = null;
+      inst.status = 'working';
+      inst.activity = 'Pensando';
+    }
+    dirty();
+  }
+  inst.semPergunta = 0;
+  // Mensagem digitada que nao virou turno: nao fica em "recebendo" para sempre.
+  if (inst.status === 'working' && inst.activity === 'Recebendo sua mensagem' && !inst.fila?.length && now() - (inst.recebendoEm || 0) > 20_000 && inst.hosted.livre()) pararTurno(inst);
+}
 
 // Mensagem do celular para uma sessao, pela ligacao do app ou pela resposta da notificacao. Devolve o erro, se houver.
 function enviarMensagem(inst, text) {
@@ -946,6 +1021,7 @@ function enviarMensagem(inst, text) {
   if (inst.status === 'idle' && !text.startsWith('/')) {
     inst.status = 'working';
     inst.activity = 'Recebendo sua mensagem';
+    inst.recebendoEm = now();
   }
   inst.updatedAt = now();
   dirty();
@@ -1039,6 +1115,20 @@ async function onPhoneMessage(c, m) {
       else send(c, { t: 'ack', ref: m.ref });
       break;
     }
+    // "Enviar agora": a mensagem passa na frente e o agente para o que esta fazendo para ler.
+    case 'filaAgora': {
+      const inst = instances.get(m.instance);
+      if (!inst?.hosted?.adiantar(String(m.id || ''))) send(c, { t: 'err', ref: m.ref, msg: 'Essa mensagem já saiu da fila.' });
+      else if (inst.pergunta || inst.perms.length) send(c, { t: 'err', ref: m.ref, msg: 'Responda o pedido aberto primeiro. A mensagem é a próxima da fila.' });
+      else {
+        if (inst.emTurno) {
+          inst.hosted.key('esc');
+          interrompeu(inst);
+        } else inst.hosted.soltar();
+        send(c, { t: 'ack', ref: m.ref });
+      }
+      break;
+    }
     // Aba "Mudancas": { t: 'diff', instance } devolve o diff da pasta da propria sessao (hub/diff.mjs).
     // A pasta nunca vem do app: um "cwd" diferente do da sessao e recusado.
     case 'diff': {
@@ -1057,7 +1147,7 @@ async function onPhoneMessage(c, m) {
       break;
     }
     case 'verdict': {
-      const err = applyVerdict(m.instance, m.request_id, m.behavior, m.note);
+      const err = applyVerdict(m.instance, m.request_id, m.behavior, m.note, c.aparelho);
       if (err) send(c, { t: 'err', ref: m.ref, msg: err });
       else send(c, { t: 'ack', ref: m.ref });
       break;
@@ -1068,10 +1158,7 @@ async function onPhoneMessage(c, m) {
       else if (!inst.hosted.key(String(m.key || ''))) send(c, { t: 'err', ref: m.ref, msg: 'Tecla desconhecida.' });
       else {
         // Interromper nao avisa o fim do turno: a fila segue assim que a caixa voltar.
-        if (m.key === 'esc' || m.key === 'ctrl-c') {
-          inst.emTurno = false;
-          setTimeout(() => inst.hosted?.soltar(), 800);
-        }
+        if (m.key === 'esc' || m.key === 'ctrl-c') interrompeu(inst);
         send(c, { t: 'ack', ref: m.ref });
       }
       break;
@@ -1418,6 +1505,10 @@ function onDesktopMessage(c, m) {
         })
         .catch(() => erro('Não consegui consultar o Tailscale.'));
       return true;
+    // Tirar todos tambem troca o codigo: quem fotografou o QR nem abre um pedido.
+    case 'aparelhoTirarTodos':
+      for (const a of [...aparelhos]) esquecerAparelho(a.id);
+    // falls through
     case 'parearNovoCodigo':
       CODIGO = crypto.randomBytes(24).toString('base64url');
       for (const p of pedidosPar.values()) if (p.estado === 'pendente') p.estado = 'negado';
@@ -1428,6 +1519,19 @@ function onDesktopMessage(c, m) {
       if (!aparelhos.some((a) => a.id === m.id)) erro('Aparelho não encontrado.');
       else {
         esquecerAparelho(String(m.id));
+        dirty();
+        ok();
+      }
+      return true;
+    }
+    case 'aparelhoNome': {
+      const a = aparelhos.find((x) => x.id === m.id);
+      const nome = texto(m.nome, 40);
+      if (!a) erro('Aparelho não encontrado.');
+      else if (!nome) erro('Escreva um nome para o aparelho.');
+      else {
+        a.nome = nome;
+        writeJson(APARELHOS_FILE, aparelhos);
         dirty();
         ok();
       }
@@ -1462,8 +1566,7 @@ function onDesktopMessage(c, m) {
         inst.hosted.escrever(m.data);
         // Esc ou Ctrl+C sozinhos interrompem o agente: a fila nao espera um fim de turno que nao vem.
         if (m.data === '' || m.data === '') {
-          inst.emTurno = false;
-          setTimeout(() => inst.hosted?.soltar(), 800);
+          interrompeu(inst);
         }
       }
       return true;
@@ -1524,7 +1627,7 @@ function extrasDesktop() {
     link,
     qr: qrCache.linhas,
     pedidos: [...pedidosPar.values()].filter((p) => p.estado === 'pendente' && p.ate > now()).map((p) => ({ nome: p.nome, ate: p.ate })),
-    aparelhos: aparelhos.map(({ id, nome, criado }) => ({ id, nome, criado })),
+    aparelhos: aparelhos.map(({ id, nome, criado, visto, tela: nivel }) => ({ id, nome, criado, visto: visto || null, tela: nivel, ligado: [...phones].some((c) => c.aparelho === id) })),
     plataforma: process.platform,
     // Na demonstracao (capturas de tela) o nome do computador no Tailscale nao aparece.
     tailnet: process.env.PAINEL_DEMO === '1' ? null : tailnetHost,
@@ -1552,7 +1655,7 @@ function addPerm(inst, perm) {
   inst.activity = `${perm.tool}${perm.desc ? `: ${perm.desc}` : ''}`;
   inst.updatedAt = now();
   dirty();
-  if (prefs.avisos.perm && !anyVisiblePhone()) {
+  if (prefs.avisos.perm) {
     const acc = pubAccount(inst.account);
     pushNotify({
       title: `${acc.nome} pede permissão`,
@@ -1578,8 +1681,10 @@ function waitPermission(body, res) {
       id: permId(),
       tool: clip(ev.tool_name || 'Ferramenta', 60),
       desc: clip(ev.tool_summary || '', 400),
-      preview: clip(ev.tool_preview || '', 4000),
+      preview: clip(previaLegivel(ev.tool_preview || ''), 4000),
       at: now(),
+      gancho: true,
+      naTela: !!inst.pergunta, // o terminal ja mostra a mesma pergunta
     };
     const finish = (behavior, message) => {
       if (done) return;
@@ -1771,11 +1876,12 @@ function startSession(m) {
       ocupado: () => !!inst.emTurno && (inst.status === 'working' || inst.status === 'waiting'),
       onFila: (itens) => {
         inst.fila = itens;
+        inst.filaAviso = null;
         dirty();
       },
       onEspera: (n, tela) => {
         const pedaco = tela.filter((l) => !/^[─━═\-_|│┃\s]+$/.test(l)).slice(-3).join(' · ');
-        sysMsg(inst, `${n === 1 ? 'Sua mensagem está' : `${n} mensagens estão`} esperando: o ${ag.curto} ainda não mostrou a caixa de mensagem${pedaco ? ` (a tela diz: "${clip(pedaco, 160)}")` : ''}. Veja em Controles › Terminal. Se esta conversa estiver aberta no computador, feche-a lá.`);
+        inst.filaAviso = `O ${ag.curto} ainda não mostrou a caixa de mensagem${pedaco ? ` (a tela diz: "${clip(pedaco, 160)}")` : ''}. Veja o terminal. Se esta conversa estiver aberta no computador, feche-a lá.`;
         dirty();
       },
       onExit: () => {
@@ -1959,6 +2065,7 @@ function telaDe(inst, snap) {
   const links = snap.links || [];
   let mudou = JSON.stringify(pergunta) !== JSON.stringify(inst.pergunta) || rodape !== inst.rodape || JSON.stringify(links) !== JSON.stringify(inst.links || []);
   inst.pergunta = pergunta;
+  if (pergunta) for (const p of inst.perms) if (p.gancho) p.naTela = true;
   inst.rodape = rodape;
   inst.links = links;
   if (inst.agente && inst.agente !== 'claude') {
@@ -2078,8 +2185,8 @@ function clearPerm(inst, tool, toolUseId) {
   if (!tool && !toolUseId) {
     const open = inst.perms;
     inst.perms = [];
-    inst.localAsk = null;
     for (const p of open) p.resolve?.(null); // libera ganchos que ainda esperam resposta
+    inst.localAsk = null; // depois: soltar o gancho marca o pedido como caido no terminal
     return;
   }
   let idx = toolUseId ? inst.perms.findIndex((p) => p.toolUseId === toolUseId) : -1;
@@ -2150,6 +2257,7 @@ function onHook(body) {
       inst.status = 'working';
       inst.activity = 'Pensando';
       inst.emTurno = true;
+      inst.promptEm = now();
       break;
     case 'PreToolUse':
       if (ev.tool_use_id && tool) {
@@ -2165,9 +2273,11 @@ function onHook(body) {
     case 'PermissionRequest':
       inst.status = 'waiting';
       inst.activity = label;
-      inst.localAsk = { tool, text: ev.tool_summary || '', at: now() };
+      inst.localAsk = { tool, text: ev.tool_summary || '', at: now(), toolUseId: ev.tool_use_id || inst.recentPre.findLast((x) => x.tool === tool)?.id };
       break;
     case 'Notification':
+      // o proprio Claude Code diz que esta parado esperando mensagem
+      if (ev.notification_type === 'idle_prompt') pararTurno(inst);
       if (ev.notification_type === 'permission_prompt' && inst.status !== 'waiting') {
         inst.status = 'waiting';
         inst.activity = clip(ev.message || 'Pedindo permissão', 160);
@@ -2190,7 +2300,7 @@ function onHook(body) {
       inst.emTurno = false;
       inst.hosted?.soltar();
       if (ev.last_assistant_message) inst.lastText = clip(semMarkdown(ev.last_assistant_message), 200);
-      if (prefs.avisos.fim && !anyVisiblePhone()) {
+      if (prefs.avisos.fim) {
         pushNotify({
           title: `${pubAccount(inst.account).nome} terminou`,
           body: clip(ev.last_assistant_message || 'A sessão está esperando você.', 160),
@@ -2290,8 +2400,9 @@ function pollInst(inst) {
       if (inst.tracker.onResult(r)) changed = true;
       // "Local: http://localhost:5173" na saida de um comando
       if (previas.lerTexto(inst, r.text, PORT)) changed = true;
-      if (inst.perms.some((x) => x.toolUseId === r.id)) {
+      if (inst.perms.some((x) => x.toolUseId === r.id) || inst.localAsk?.toolUseId === r.id) {
         clearPerm(inst, null, r.id);
+        if (inst.localAsk?.toolUseId === r.id) inst.localAsk = null;
         if (!inst.perms.length && inst.status === 'waiting') {
           inst.status = 'working';
           inst.activity = 'Pensando';
@@ -2299,6 +2410,8 @@ function pollInst(inst) {
         changed = true;
       }
     }
+    // so a interrupcao do turno de agora: depois dela pode ja ter vindo outra mensagem
+    if (p.interrompido > (inst.promptEm || inst.startedAt)) pararTurno(inst);
     // Imagens ficam na memoria do computador; a conversa leva so o endereco delas.
     items.push(...p.items.map((it) => (it.role === 'image' ? { id: it.id, role: 'image', via: it.via, ts: it.ts, img: guardarImagem(it) } : it)));
   }
@@ -2322,7 +2435,10 @@ function pollInst(inst) {
 }
 
 setInterval(() => {
-  for (const inst of instances.values()) if (inst.status !== 'ended' || now() - inst.endedAt < 5000) pollInst(inst);
+  for (const inst of instances.values()) {
+    if (inst.status !== 'ended' || now() - inst.endedAt < 5000) pollInst(inst);
+    conferirRespondidos(inst);
+  }
 }, 1000).unref();
 
 // Reinicio dos limites, limpeza de sessoes encerradas e pedidos antigos.
@@ -2340,7 +2456,7 @@ function tick() {
             body: w === 'five_hour' ? 'O limite de 5 horas voltou a zero.' : 'O limite semanal voltou a zero.',
             tag: `reset-${a.id}-${w}`,
             url: '/',
-          });
+          }, true);
         }
         a.usage[w] = { pct: 0, resetsAt: null, fresh: true };
         if (w === 'five_hour') a.tokens = null;
@@ -3092,7 +3208,7 @@ function aparelhoDe(req) {
 const isPhone = (req) => !!aparelhoDe(req);
 function novoAparelho(nome) {
   const chave = crypto.randomBytes(32).toString('base64url');
-  aparelhos.push({ id: crypto.randomBytes(6).toString('hex'), nome: texto(nome, 40) || 'Celular', hash: hashDe(chave), criado: Date.now() });
+  aparelhos.push({ id: crypto.randomBytes(6).toString('hex'), nome: texto(nome, 40) || 'Celular', hash: hashDe(chave), criado: Date.now(), tela: process.env.PAINEL_DEMO === '1' ? 'controlar' : 'nao' });
   writeJson(APARELHOS_FILE, aparelhos);
   return chave;
 }
@@ -3102,7 +3218,11 @@ const pedidosPar = new Map(); // espera -> { nome, sas, ate, estado, chave }
 function pedirPareamento(nome) {
   for (const [k, p] of pedidosPar) if (p.ate < now()) pedidosPar.delete(k);
   if ([...pedidosPar.values()].filter((p) => p.estado === 'pendente').length >= 3) return null;
-  const p = { espera: crypto.randomBytes(24).toString('base64url'), nome: texto(nome, 40) || 'Celular', sas: String(crypto.randomInt(0, 10000)).padStart(4, '0'), ate: now() + 3 * 60_000, estado: 'pendente', chave: null };
+  // dois pedidos abertos nunca mostram os mesmos numeros: digitar os do seu celular nao pode liberar outro
+  let sas;
+  do sas = String(crypto.randomInt(0, 10000)).padStart(4, '0');
+  while ([...pedidosPar.values()].some((x) => x.sas === sas));
+  const p = { espera: crypto.randomBytes(24).toString('base64url'), nome: texto(nome, 40) || 'Celular', sas, ate: now() + 3 * 60_000, estado: 'pendente', chave: null };
   pedidosPar.set(p.espera, p);
   if (TESTE_PAREAMENTO) aprovarPareamento(p);
   else {
@@ -3184,12 +3304,28 @@ function nomeDoNavegador(ua = '') {
 const cookiePainel = (req, chave) =>
   `painel=${chave}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`;
 
+// "Visto por ultimo" da lista de aparelhos: ao entrar e ao sair.
+function aparelhoVisto(id) {
+  const a = aparelhos.find((x) => x.id === id);
+  if (!a) return;
+  const antes = a.visto || 0;
+  a.visto = now();
+  if (a.visto - antes > 60_000) writeJson(APARELHOS_FILE, aparelhos); // ligacao que cai e volta nao fica gravando
+  dirty();
+}
+
 function esquecerAparelho(id) {
   aparelhos = aparelhos.filter((a) => a.id !== id);
   writeJson(APARELHOS_FILE, aparelhos);
   pushSubs = pushSubs.filter((s) => (s.aparelho || 'antigo') !== id);
   writeJson(PUSH_FILE, pushSubs);
-  for (const p of phones) if (p.aparelho === id) p.ws.close(4001, 'despareado');
+  vendo.delete(id);
+  for (const p of phones) {
+    if (p.aparelho !== id) continue;
+    phones.delete(p); // daqui em diante nada que chegue por esta ligacao vale, mesmo antes de ela fechar
+    p.ws.close(4001, 'despareado');
+    setTimeout(() => p.ws.terminate(), 2000).unref();
+  }
 }
 // Os programas do Claude Code falam direto com 127.0.0.1; nada que chegue pela rede
 // (Tailscale ou --lan) passa por agente, mesmo com o segredo.
@@ -3372,7 +3508,7 @@ const server = http.createServer(async (req, res) => {
       const aparelho = aparelhoDe(req);
       if (!aparelho) return json(res, 401, { erro: 'nao pareado' });
       if (!originOk(req)) return json(res, 403, { erro: 'origem' });
-      if (p === '/api/state' && req.method === 'GET') return json(res, 200, snapshot());
+      if (p === '/api/state' && req.method === 'GET') return json(res, 200, estadoPara({ aparelho: aparelho.id, local: local(req) }));
       if (p === '/api/tela' && req.method === 'GET') return servirTela(req, res, url, aparelho);
       if (p.startsWith('/api/arquivo/') && (req.method === 'GET' || req.method === 'HEAD')) return servirArquivo(req, res, p.slice(13));
       if (p === '/api/atualizacao/apk' && (req.method === 'GET' || req.method === 'HEAD')) {
@@ -3445,7 +3581,9 @@ const server = http.createServer(async (req, res) => {
         }
         pushSubs = pushSubs.filter((s) => s.endpoint !== sub.endpoint);
         pushSubs.push({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, aparelho: aparelho.id });
-        if (pushSubs.length > 10) pushSubs = pushSubs.slice(-10);
+        // ate 3 por aparelho: um celular que se inscreve de novo nao empurra os outros para fora
+        const minhas = pushSubs.filter((s) => s.aparelho === aparelho.id).slice(0, -3);
+        pushSubs = pushSubs.filter((s) => !minhas.includes(s));
         writeJson(PUSH_FILE, pushSubs);
         return json(res, 200, { ok: true });
       }
@@ -3474,7 +3612,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (p === '/api/verdict' && req.method === 'POST') {
         const b = await readBody(req);
-        const err = applyVerdict(b.instance, b.request_id, b.behavior);
+        const err = applyVerdict(b.instance, b.request_id, b.behavior, '', aparelho.id);
         return json(res, err ? 409 : 200, err ? { erro: err } : { ok: true });
       }
       return json(res, 404, { erro: 'rota' });
@@ -3512,15 +3650,20 @@ wssPhone.on('connection', (ws, req, aparelho) => {
   const c = { ws, open: null, term: null, visible: true, aparelho: aparelho.id, local: local(req) };
   if (aparelho.desktop) Object.assign(c, { desktop: true, abertas: new Set(), crus: new Set() });
   phones.add(c);
+  if (!c.desktop) aparelhoVisto(c.aparelho);
   send(c, estadoPara(c));
   ws.on('message', (raw) => {
+    if (!phones.has(c)) return;
     try {
       onPhoneMessage(c, JSON.parse(raw.toString('utf8'))).catch(() => {});
     } catch {
       /* mensagem invalida */
     }
   });
-  ws.on('close', () => phones.delete(c));
+  ws.on('close', () => {
+    phones.delete(c);
+    if (!c.desktop) aparelhoVisto(c.aparelho);
+  });
   ws.on('error', () => {});
 });
 
@@ -3563,7 +3706,7 @@ wssAgent.on('connection', (ws) => {
         id: m.request_id,
         tool: clip(m.tool_name || 'Ferramenta', 60),
         desc: clip(m.description || '', 400),
-        preview: clip(m.input_preview || '', 4000),
+        preview: clip(previaLegivel(m.input_preview || ''), 4000),
         at: now(),
       };
       addPerm(inst, perm);

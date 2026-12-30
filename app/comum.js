@@ -35,6 +35,32 @@ const SPRITE = [
   '.....f...g......',
   '....ff..gg......',
 ];
+// Tipos de patinho: cada conta escolhe o seu, e a cor da conta vem junto. Os mesmos do app Android.
+const TIPOS_PATO = [
+  { id: 'classico', nome: 'Clássico', sobre: 'Branquinho, bico amarelo', penas: '#fff6ee', asa: '#e6d3bf', bico: '#ffd84a', pe: '#ff9a3d', cor: '#ff7a1a' },
+  { id: 'borracha', nome: 'De borracha', sobre: 'O da banheira', penas: '#ffd23f', asa: '#f2b705', bico: '#ff8a00', pe: '#ff8a00', cor: '#f2a900' },
+  { id: 'marreco', nome: 'Marreco', sobre: 'Cabeça verde de lago', penas: '#d9c7a8', asa: '#8c6e4e', bico: '#e8c547', pe: '#f28c28', cor: '#2b8a6e', cabeca: '#2e7d4f' },
+  { id: 'pessego', nome: 'Pêssego', sobre: 'Rosado e fofo', penas: '#ffdccb', asa: '#f7b79a', bico: '#ff8a65', pe: '#ff8a65', cor: '#f26b4e' },
+  { id: 'chocolate', nome: 'Chocolate', sobre: 'Marrom de quintal', penas: '#9a6644', asa: '#6b4226', bico: '#f2b24c', pe: '#e07b39', cor: '#b5651d' },
+  { id: 'mar', nome: 'Do mar', sobre: 'Penas cinza-azuladas', penas: '#e6eef5', asa: '#9ec3dd', bico: '#ffc94a', pe: '#6fa8dc', cor: '#3d8bfd' },
+  { id: 'noturno', nome: 'Noturno', sobre: 'Plumagem de madrugada', penas: '#4a4152', asa: '#6e6279', bico: '#ffb347', pe: '#ffb347', cor: '#7e57c2', contorno: '#15111a' },
+  { id: 'rosa', nome: 'Rosa', sobre: 'Para quem gosta de cor', penas: '#ffc9df', asa: '#f48fb1', bico: '#ffd84a', pe: '#f06292', cor: '#e0569a' },
+];
+const tipoPato = (id) => TIPOS_PATO.find((t) => t.id === id) || TIPOS_PATO[0];
+// Cada conta escolhe o seu tipo, e a cor da conta vem junto. O pato e pintado pelas
+// variaveis --pato-* no proprio elemento, entao o pato da caixa de mensagem e o da conta sao o mesmo.
+function vestirPato(no, id) {
+  const t = tipoPato(id);
+  if (!no || no.dataset.tipo === t.id) return;
+  no.dataset.tipo = t.id;
+  no.style.setProperty('--pato-penas', t.penas);
+  no.style.setProperty('--pato-asa', t.asa);
+  no.style.setProperty('--pato-bico', t.bico);
+  no.style.setProperty('--pato-pe', t.pe);
+  no.style.setProperty('--pato-cabeca', t.cabeca || t.penas);
+  if (t.contorno) no.style.setProperty('--pato-contorno-claro', t.contorno);
+  else no.style.removeProperty('--pato-contorno-claro');
+}
 // grupo de cada letra: [parte que se move, classe de cor]
 const PARTES = {
   O: ['cabeca', 'contorno'], B: ['cabeca', 'penas'], e: ['cabeca', 'olho'], k: ['cabeca', 'bico'], q: ['cabeca', 'queixo'],
@@ -82,13 +108,13 @@ function anexosDoTexto(texto) {
   t = t.replace(RE_ANEXO_SOLTO, (_, pasta, nome) => (add(pasta, nome), ''));
   return { texto: t.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim(), itens };
 }
-// "@@ -12,7 +12,9 @@ function x" vira "Linhas 12 a 20 · function x" (as de depois; num arquivo apagado, as de antes).
+// "@@ -12,7 +12,9 @@ function x" vira "Linhas 12 a 20, function x" (as de depois; num arquivo apagado, as de antes).
 function tituloDoTrecho(cab) {
   const m = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$/.exec(cab);
   if (!m) return cab;
   const [ini, qtd] = Number(m[4] ?? 1) ? [Number(m[3]), Number(m[4] ?? 1)] : [Number(m[1]), Number(m[2] ?? 1)];
   const faixa = qtd > 1 ? `Linhas ${ini} a ${ini + qtd - 1}` : `Linha ${ini}`;
-  return m[5] ? `${faixa} · ${m[5].trim()}` : faixa;
+  return m[5] ? `${faixa}, ${m[5].trim()}` : faixa;
 }
 function textoDaExecucao(x) {
   if (!x) return '';

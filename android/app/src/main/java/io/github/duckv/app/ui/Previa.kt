@@ -90,7 +90,7 @@ fun ListaPrevias(s: Sessao, aoFechar: () -> Unit) {
 private fun Grupo(titulo: String, conteudo: @Composable () -> Unit) {
     val c = cores
     Text(titulo, style = Texto.secao, color = c.apoio, modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.cartao)) { conteudo() }
+    Column(Modifier.fillMaxWidth().clip(FormaCartao).background(c.cartao)) { conteudo() }
 }
 
 @Composable

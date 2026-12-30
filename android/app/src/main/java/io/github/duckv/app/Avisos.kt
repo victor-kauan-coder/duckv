@@ -21,10 +21,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import kotlin.concurrent.thread
 
@@ -36,9 +32,14 @@ class App : Application() {
         Avisos.iniciar(this)
         // o widget refaz o toque dele a cada vez que o app liga (um "forcar parada" cancela o anterior)
         WidgetRapido.atualizarTodos(this, 0)
-        Hub.aoMudarEstado = { e ->
-            Avisos.observar(e)
-            Atalhos.estadoMudou(this, e)
+        Hub.aoMudarEstado = { pc, e ->
+            Avisos.observar(pc, e)
+            Atalhos.estadoMudou(this)
+        }
+        Hub.aoTirar = { pc ->
+            Avisos.esquecer(pc.id)
+            Atalhos.estadoMudou(this)
+            Vigia.ajustar(this)
         }
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
@@ -69,9 +70,32 @@ object Avisos {
 
     @Volatile var appVisivel = false
     private lateinit var ctx: Context
-    private var anterior: Estado? = null
-    private val vistos = HashSet<String>()
-    private var telaVista: String? = null
+
+    /** O que ja foi avisado de um computador. */
+    private class Memoria {
+        var anterior: Estado? = null
+        val vistos = HashSet<String>()
+        var telaVista: String? = null
+        val perguntas = HashMap<String, String>()
+        val papos = HashMap<String, Papo>()
+    }
+    private val memorias = HashMap<String, Memoria>()
+    private fun memoria(pc: String) = memorias.getOrPut(pc) { Memoria() }
+
+    // Dois computadores podem ter sessoes e pedidos com o mesmo nome: todo aviso, e todo botao dele, leva o seu.
+    // O endereco no Intent (data) faz o Android tratar cada botao como um PendingIntent proprio, sem trocar um pelo outro.
+    private fun idDe(pc: String, vararg partes: Any) = (listOf(pc) + partes).joinToString("/").hashCode()
+    private fun endereco(pc: String, vararg partes: Any) = android.net.Uri.Builder().scheme("duckv").authority(pc).apply { partes.forEach { appendPath(it.toString()) } }.build()
+
+    /** Computador que saiu da lista: os avisos dele tambem saem. */
+    fun esquecer(pc: String) {
+        val m = memorias.remove(pc) ?: return
+        val nm = NotificationManagerCompat.from(ctx)
+        m.vistos.forEach { nm.cancel(idDe(pc, "perm", it)) }
+        m.perguntas.keys.forEach { nm.cancel(idDe(pc, "perg", it)) }
+        m.papos.keys.forEach { nm.cancel(idDe(pc, "fim", it)) }
+        nm.cancel(idDe(pc, "tela"))
+    }
 
     fun iniciar(c: Context) {
         ctx = c
@@ -96,26 +120,24 @@ object Avisos {
         )
     }
 
-    private fun abrirApp(sessao: String?, codigo: Int): PendingIntent {
+    private fun abrirApp(pc: String?, codigo: Int, extra: Intent.() -> Unit = {}): PendingIntent {
         val i = Intent(ctx, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            .apply { if (sessao != null) putExtra("sessao", sessao) }
+            .apply { if (pc != null) putExtra("pc", pc) }.apply(extra)
         return PendingIntent.getActivity(ctx, codigo, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
-    private fun responder(s: Sessao, p: Perm, aceitar: Boolean): PendingIntent {
-        val i = Intent(ctx, Resposta::class.java)
-            .putExtra("sessao", s.id).putExtra("pedido", p.id).putExtra("aceitar", aceitar)
-        return PendingIntent.getBroadcast(ctx, (s.id + p.id + aceitar).hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    private fun responder(pc: String, s: Sessao, p: Perm, aceitar: Boolean): PendingIntent {
+        val i = Intent(ctx, Resposta::class.java).setData(endereco(pc, "perm", s.id, p.id, aceitar))
+            .putExtra("pc", pc).putExtra("sessao", s.id).putExtra("pedido", p.id).putExtra("aceitar", aceitar)
+        return PendingIntent.getBroadcast(ctx, 0, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
-    private val perguntasVistas = HashMap<String, String>()
-    private fun idPergunta(sessao: String) = ("perg" + sessao).hashCode()
-    fun cancelarPergunta(sessao: String) = NotificationManagerCompat.from(ctx).cancel(idPergunta(sessao))
+    fun cancelarPergunta(pc: String, sessao: String) = NotificationManagerCompat.from(ctx).cancel(idDe(pc, "perg", sessao))
 
-    private fun tecla(sessao: String, k: String): PendingIntent {
-        val i = Intent(ctx, RespostaTecla::class.java).putExtra("sessao", sessao).putExtra("tecla", k)
-        return PendingIntent.getBroadcast(ctx, (sessao + "tecla" + k).hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    private fun tecla(pc: String, sessao: String, k: String): PendingIntent {
+        val i = Intent(ctx, RespostaTecla::class.java).setData(endereco(pc, "tecla", sessao, k)).putExtra("pc", pc).putExtra("sessao", sessao).putExtra("tecla", k)
+        return PendingIntent.getBroadcast(ctx, 0, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
     private fun mostrar(id: Int, n: NotificationCompat.Builder) {
@@ -127,7 +149,7 @@ object Avisos {
         }
     }
 
-    fun cancelarPedido(pedido: String) = NotificationManagerCompat.from(ctx).cancel(pedido.hashCode())
+    fun cancelarPedido(pc: String, pedido: String) = NotificationManagerCompat.from(ctx).cancel(idDe(pc, "perm", pedido))
 
     // ------------------------------------------------------------ conversa na notificacao
 
@@ -137,14 +159,11 @@ object Avisos {
     // A notificacao de fim de vez funciona como a de um app de mensagens: mostra a fala da conta,
     // aceita resposta escrita ali mesmo e guarda as ultimas falas enquanto a notificacao existe.
     private class Papo(val titulo: String, val conta: String, val cor: Int, val falas: MutableList<NotificationCompat.MessagingStyle.Message>)
-    private val papos = HashMap<String, Papo>()
 
-    private fun idPapo(sessao: String) = ("fim" + sessao).hashCode()
-
-    private fun acaoResponder(sessao: String, conta: String): NotificationCompat.Action {
-        val i = Intent(ctx, RespostaTexto::class.java).putExtra("sessao", sessao)
+    private fun acaoResponder(pc: String, sessao: String, conta: String): NotificationCompat.Action {
+        val i = Intent(ctx, RespostaTexto::class.java).setData(endereco(pc, "texto", sessao)).putExtra("pc", pc).putExtra("sessao", sessao)
         // O campo de texto precisa de PendingIntent mutavel: o Android escreve a resposta dentro dele.
-        val pi = PendingIntent.getBroadcast(ctx, idPapo(sessao), i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+        val pi = PendingIntent.getBroadcast(ctx, 0, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
         return NotificationCompat.Action.Builder(0, "Responder", pi)
             .addRemoteInput(RemoteInput.Builder(TEXTO).setLabel("Escreva para ${conta}").build())
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
@@ -154,8 +173,16 @@ object Avisos {
             .build()
     }
 
-    private fun mostrarPapo(sessao: String, alertar: Boolean, podeResponder: Boolean = true) {
-        val p = papos[sessao] ?: return
+    /** Conversa aberta no app, ou ja respondida em outro lugar: o aviso de fim nao tem mais o que dizer. */
+    fun cancelarPapo(pc: String, sessao: String) {
+        if (memorias[pc]?.papos?.remove(sessao) != null) NotificationManagerCompat.from(ctx).cancel(idDe(pc, "fim", sessao))
+    }
+
+    /** De qual computador e o aviso; com um so, nao precisa dizer. */
+    private fun origem(pc: String) = if (Hub.pcs.value.size > 1) Hub.pc(pc)?.nome else null
+
+    private fun mostrarPapo(pc: String, sessao: String, alertar: Boolean, podeResponder: Boolean = true) {
+        val p = memorias[pc]?.papos?.get(sessao) ?: return
         val estilo = NotificationCompat.MessagingStyle(VOCE).setConversationTitle(p.titulo).setGroupConversation(false)
         p.falas.forEach { estilo.addMessage(it) }
         val ultima = p.falas.lastOrNull()
@@ -166,32 +193,38 @@ object Avisos {
             .setContentText(ultima?.text ?: "A sessão está esperando você.")
             .setStyle(estilo)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setContentIntent(abrirApp(sessao, sessao.hashCode()))
+            .setContentIntent(abrirApp(pc, idDe(pc, "fim", sessao)) { putExtra("sessao", sessao) })
+            .setSubText(origem(pc))
             .setOnlyAlertOnce(!alertar)
             .setAutoCancel(true)
-        if (podeResponder) b.addAction(acaoResponder(sessao, p.conta))
-        mostrar(idPapo(sessao), b)
+        if (podeResponder) b.addAction(acaoResponder(pc, sessao, p.conta))
+        mostrar(idDe(pc, "fim", sessao), b)
     }
 
     /** A resposta escrita na notificacao saiu (ou nao): entra na conversa da notificacao, sem tocar de novo. */
-    fun respondido(sessao: String, texto: String, erro: String?) {
-        val p = papos[sessao] ?: return
+    fun respondido(pc: String, sessao: String, texto: String, erro: String?) {
+        val p = memorias[pc]?.papos?.get(sessao) ?: return
         val agora = System.currentTimeMillis()
         p.falas += NotificationCompat.MessagingStyle.Message(texto, agora, null as Person?)
         if (erro != null) p.falas += NotificationCompat.MessagingStyle.Message("Não foi: $erro", agora, Person.Builder().setName("duckV").build())
         while (p.falas.size > 8) p.falas.removeAt(0)
-        mostrarPapo(sessao, alertar = false)
+        mostrarPapo(pc, sessao, alertar = false)
     }
 
-    fun observar(e: Estado) {
-        val antes = anterior
-        anterior = e
+    fun observar(maquina: Pc, e: Estado) {
+        val pc = maquina.id
+        val m = memoria(pc)
+        val antes = m.anterior
+        m.anterior = e
+        val vistos = m.vistos
+        val papos = m.papos
+        val perguntasVistas = m.perguntas
         val av = e.prefs.avisos
 
         // Pedidos de permissao
         val atuais = e.sessoes.filter { it.viva }.flatMap { s -> s.perms.map { s to it } }
         val ids = atuais.map { it.second.id }.toSet()
-        for (velho in vistos - ids) cancelarPedido(velho)
+        for (velho in vistos - ids) cancelarPedido(pc, velho)
         vistos.retainAll(ids)
         for ((s, p) in atuais) {
             if (!vistos.add(p.id) || appVisivel || !av.perm) continue
@@ -210,23 +243,24 @@ object Avisos {
                     .setStyle(NotificationCompat.BigTextStyle().bigText(corpo).setSummaryText(s.titulo))
                     .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
-                    .setContentIntent(abrirApp(s.id, s.id.hashCode()))
+                    .setContentIntent(abrirApp(pc, idDe(pc, "perm", p.id)) { putExtra("sessao", s.id) })
+                    .setSubText(origem(pc))
                     // Na tela bloqueada aparece so quem pede; responder exige desbloquear.
                     .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                     .setPublicVersion(
                         NotificationCompat.Builder(ctx, PEDIDOS).setSmallIcon(R.drawable.ic_aviso).setColor(conta.cor.toInt())
                             .setContentTitle("${conta.nome} pede permissão").setContentText("Desbloqueie para ver o comando.").build(),
                     )
-                    .addAction(acao("Recusar", responder(s, p, false)))
-            if (daPraVer) b.addAction(acao("Aceitar", responder(s, p, true)))
-            mostrar(p.id.hashCode(), b.setAutoCancel(true))
+                    .addAction(acao("Recusar", responder(pc, s, p, false)))
+            if (daPraVer) b.addAction(acao("Aceitar", responder(pc, s, p, true)))
+            mostrar(idDe(pc, "perm", p.id), b.setAutoCancel(true))
         }
 
         // Perguntas das sessoes abertas pelo duckV (menus numerados na tela do agente): as opcoes viram botoes.
         val perguntas = e.sessoes.filter { it.viva && it.hospedada && it.pergunta != null && it.perms.isEmpty() }
             .associate { s -> s.id to (s to "${s.pergunta!!.titulo}|${s.pergunta.opcoes.joinToString("|") { it.rotulo }}") }
         for ((sid, chave) in perguntasVistas.toMap()) if (perguntas[sid]?.second != chave) {
-            NotificationManagerCompat.from(ctx).cancel(idPergunta(sid))
+            cancelarPergunta(pc, sid)
             perguntasVistas.remove(sid)
         }
         for ((sid, par) in perguntas) {
@@ -241,11 +275,12 @@ object Avisos {
                 .setSmallIcon(R.drawable.ic_aviso)
                 .setColor(conta.cor.toInt())
                 .setContentTitle("${conta.nome} pergunta: ${q.titulo.ifBlank { s.titulo }}")
-                .setContentText(q.opcoes.joinToString(" · ") { "${it.tecla}. ${it.rotulo}" })
+                .setContentText(q.opcoes.joinToString(", ") { "${it.tecla}. ${it.rotulo}" })
                 .setStyle(NotificationCompat.BigTextStyle().bigText(listOf(contexto, q.opcoes.joinToString("\n") { "${it.tecla}. ${it.rotulo}" }).filter { it.isNotBlank() }.joinToString("\n\n")).setSummaryText(s.titulo))
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setContentIntent(abrirApp(s.id, idPergunta(sid)))
+                .setContentIntent(abrirApp(pc, idDe(pc, "perg", sid)) { putExtra("sessao", s.id) })
+                .setSubText(origem(pc))
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(
                     NotificationCompat.Builder(ctx, PEDIDOS).setSmallIcon(R.drawable.ic_aviso).setColor(conta.cor.toInt())
@@ -253,27 +288,24 @@ object Avisos {
                 )
                 .setAutoCancel(true)
             // O Android mostra ate 3 botoes. Opcoes que valem para sempre ou pedem texto ficam para o app.
-            q.opcoes.filter { !it.confirmar && !it.livre }.take(3).forEach { o -> b.addAction(acao(o.rotulo.take(30), tecla(s.id, o.tecla))) }
-            mostrar(idPergunta(sid), b)
+            q.opcoes.filter { !it.confirmar && !it.livre }.take(3).forEach { o -> b.addAction(acao(o.rotulo.take(30), tecla(pc, s.id, o.tecla))) }
+            mostrar(idDe(pc, "perg", sid), b)
         }
         // Um agente usando a tela do computador parou para pedir algo (entrar numa conta, resolver um CAPTCHA).
         val uso = e.computador?.uso
         val pedidoTela = uso?.pedido?.let { "${uso.sessao}|$it" }
-        if (pedidoTela != telaVista) {
-            telaVista = pedidoTela
-            if (pedidoTela == null) NotificationManagerCompat.from(ctx).cancel("tela".hashCode())
+        if (pedidoTela != m.telaVista) {
+            m.telaVista = pedidoTela
+            if (pedidoTela == null) NotificationManagerCompat.from(ctx).cancel(idDe(pc, "tela"))
             else if (!appVisivel && av.perm) {
-                val abrir = PendingIntent.getActivity(
-                    ctx, 4,
-                    Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra("computador", true),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                )
+                val abrir = abrirApp(pc, idDe(pc, "tela")) { putExtra("computador", true) }
                 mostrar(
-                    "tela".hashCode(),
+                    idDe(pc, "tela"),
                     NotificationCompat.Builder(ctx, PEDIDOS)
                         .setSmallIcon(R.drawable.ic_aviso)
-                        .setColor(0xFFD97757.toInt())
+                        .setColor(0xFFFF8A3D.toInt())
                         .setContentTitle("Precisam de você na tela do computador")
+                        .setSubText(origem(pc))
                         .setContentText(uso?.pedido.orEmpty())
                         .setStyle(NotificationCompat.BigTextStyle().bigText(uso?.pedido.orEmpty()))
                         .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -286,22 +318,22 @@ object Avisos {
         // Versao nova do app: um aviso por versao, so com o app fora da tela (dentro dele, o cartao do inicio avisa).
         Atualizacao.disponivel(ctx, e)?.let { v ->
             if (!appVisivel && Atualizacao.avisarUmaVez(ctx, v)) {
-                val abrir = PendingIntent.getActivity(
-                    ctx, 3,
-                    Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra("atualizar", true),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                )
+                val abrir = abrirApp(pc, 3) { putExtra("atualizar", true) }
                 mostrar(
                     "versao".hashCode(),
                     NotificationCompat.Builder(ctx, VERSAO)
                         .setSmallIcon(R.drawable.ic_aviso)
-                        .setColor(0xFFD97757.toInt())
+                        .setColor(0xFFFF8A3D.toInt())
                         .setContentTitle("duckV ${v.versao} chegou")
                         .setContentText("Toque para ver o que mudou e instalar.")
                         .setContentIntent(abrir)
                         .setAutoCancel(true),
                 )
             }
+        }
+        for (sid in papos.keys.toList()) {
+            val s = e.sessoes.find { it.id == sid }
+            if (s == null || s.status != "idle") cancelarPapo(pc, sid)
         }
         if (antes == null) return
 
@@ -312,13 +344,13 @@ object Avisos {
                 if (velha.status == "working" && s.status == "idle") {
                     val conta = e.conta(s.conta)
                     // Notificacao que ja sumiu da barra comeca uma conversa nova.
-                    val aberta = ctx.getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == idPapo(s.id) }
+                    val aberta = ctx.getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == idDe(pc, "fim", s.id) }
                     val p = papos[s.id]?.takeIf { aberta } ?: Papo(s.titulo, conta.nome, conta.cor.toInt(), mutableListOf()).also { papos[s.id] = it }
                     p.falas += NotificationCompat.MessagingStyle.Message(
                         s.ultimoTexto.ifBlank { "A sessão está esperando você." }, System.currentTimeMillis(), Person.Builder().setName(conta.nome).build(),
                     )
                     while (p.falas.size > 8) p.falas.removeAt(0)
-                    mostrarPapo(s.id, alertar = true, podeResponder = s.podeEnviar && !s.desktop)
+                    mostrarPapo(pc, s.id, alertar = true, podeResponder = s.podeEnviar && !s.desktop)
                 }
             }
         }
@@ -330,13 +362,14 @@ object Avisos {
                 val velho = antes.contas.find { it.id == c.id }?.reinicio
                 if (velho?.em == r.em || r.era < av.limiar) continue
                 mostrar(
-                    ("reset" + c.id).hashCode(),
+                    idDe(pc, "reset", c.id),
                     NotificationCompat.Builder(ctx, LIMITE)
                         .setSmallIcon(R.drawable.ic_aviso)
                         .setColor(c.cor.toInt())
                         .setContentTitle("${c.nome}: limite reiniciado")
                         .setContentText(if (r.janela == "five_hour") "O limite de 5 horas voltou a zero." else "O limite semanal voltou a zero.")
-                        .setContentIntent(abrirApp(null, 1))
+                        .setContentIntent(abrirApp(pc, idDe(pc, "reset")))
+                        .setSubText(origem(pc))
                         .setAutoCancel(true),
                 )
             }
@@ -378,25 +411,39 @@ class Vigia : Service() {
     }
 }
 
-// Botoes Aceitar e Recusar da notificacao. Responde por HTTP, que funciona
-// mesmo se a ligacao do app ainda estiver voltando.
+// Responder pela notificacao exige desbloquear o celular.
 private fun acao(rotulo: String, intent: android.app.PendingIntent) =
     NotificationCompat.Action.Builder(0, rotulo, intent).setAuthenticationRequired(true).build()
 
-// "Responder" da notificacao de fim de vez: manda o texto por HTTP e poe a resposta na conversa da notificacao.
+// O computador que fez o aviso. Aviso sem ele e de antes da 2.27, quando havia um so: so vale se ainda houver um so.
+private fun pcDo(i: Intent): Pc? = if (i.hasExtra("pc")) Hub.pc(i.getStringExtra("pc")) else Hub.pcs.value.singleOrNull()
+
+/** Manda a resposta so para o computador que perguntou e conta como foi, na thread principal. */
+private fun BroadcastReceiver.responder(context: Context, intent: Intent, caminho: String, corpo: JSONObject, pronto: (Pc, String?) -> Unit) {
+    val pc = pcDo(intent)
+    if (pc == null) {
+        Toast.makeText(context, "Esse computador não está mais ligado a este celular.", Toast.LENGTH_LONG).show()
+        return
+    }
+    val pendente = goAsync()
+    thread {
+        val erro = Hub.postar(pc, caminho, corpo)
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            pronto(pc, erro)
+            pendente.finish()
+        }
+    }
+}
+
+// "Responder" da notificacao de fim de vez: manda o texto e poe a resposta na conversa da notificacao.
 class RespostaTexto : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val sessao = intent.getStringExtra("sessao") ?: return
         val texto = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Avisos.TEXTO)?.toString()?.trim().orEmpty()
         if (texto.isEmpty()) return
-        val pendente = goAsync()
-        thread {
-            val erro = Hub.enviarDireto(sessao, texto)
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                Avisos.respondido(sessao, texto, erro)
-                if (erro == null) Hub.aCaminho.value = Hub.aCaminho.value + (sessao to texto)
-                pendente.finish()
-            }
+        responder(context, intent, "/api/send", JSONObject().put("instance", sessao).put("text", texto)) { pc, erro ->
+            Avisos.respondido(pc.id, sessao, texto, erro)
+            if (erro == null && pc.id == Hub.ativo.value) Hub.marcarACaminho(sessao, texto)
         }
     }
 }
@@ -406,57 +453,22 @@ class RespostaTecla : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val sessao = intent.getStringExtra("sessao") ?: return
         val tecla = intent.getStringExtra("tecla") ?: return
-        val base = Hub.base ?: return
-        val token = context.getSharedPreferences("claudev", Context.MODE_PRIVATE).getString("token", null) ?: return
-        val pendente = goAsync()
-        thread {
-            val corpo = JSONObject().put("instance", sessao).put("key", tecla)
-            val erro = try {
-                OkHttpClient().newCall(
-                    Request.Builder().url("$base/api/tecla").header("Cookie", "painel=$token")
-                        .post(corpo.toString().toRequestBody("application/json".toMediaType())).build(),
-                ).execute().use { r ->
-                    if (r.isSuccessful) null
-                    else if (r.code == 404) "O duckV do computador está desatualizado."
-                    else runCatching { JSONObject(r.body!!.string()).optString("erro") }.getOrNull()?.ifBlank { null } ?: "Erro ${r.code}"
-                }
-            } catch (_: Exception) {
-                "Sem conexão com o computador."
-            }
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                Avisos.cancelarPergunta(sessao)
-                Toast.makeText(context, erro ?: "Respondido", Toast.LENGTH_SHORT).show()
-                pendente.finish()
-            }
+        responder(context, intent, "/api/tecla", JSONObject().put("instance", sessao).put("key", tecla)) { pc, erro ->
+            Avisos.cancelarPergunta(pc.id, sessao)
+            Toast.makeText(context, erro ?: "Respondido", Toast.LENGTH_SHORT).show()
         }
     }
 }
 
+// Botoes Aceitar e Recusar da notificacao.
 class Resposta : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val sessao = intent.getStringExtra("sessao") ?: return
         val pedido = intent.getStringExtra("pedido") ?: return
         val aceitar = intent.getBooleanExtra("aceitar", false)
-        val base = Hub.base ?: return
-        val token = context.getSharedPreferences("claudev", Context.MODE_PRIVATE).getString("token", null) ?: return
-        val pendente = goAsync()
-        thread {
-            val corpo = JSONObject().put("instance", sessao).put("request_id", pedido).put("behavior", if (aceitar) "allow" else "deny")
-            val erro = try {
-                OkHttpClient().newCall(
-                    Request.Builder().url("$base/api/verdict").header("Cookie", "painel=$token")
-                        .post(corpo.toString().toRequestBody("application/json".toMediaType())).build(),
-                ).execute().use { r ->
-                    if (r.isSuccessful) null else runCatching { JSONObject(r.body!!.string()).optString("erro") }.getOrNull() ?: "Erro ${r.code}"
-                }
-            } catch (_: Exception) {
-                "Sem conexão com o computador."
-            }
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                Avisos.cancelarPedido(pedido)
-                Toast.makeText(context, erro ?: if (aceitar) "Aceito" else "Recusado", Toast.LENGTH_SHORT).show()
-                pendente.finish()
-            }
+        responder(context, intent, "/api/verdict", JSONObject().put("instance", sessao).put("request_id", pedido).put("behavior", if (aceitar) "allow" else "deny")) { pc, erro ->
+            Avisos.cancelarPedido(pc.id, pedido)
+            Toast.makeText(context, erro ?: if (aceitar) "Aceito" else "Recusado", Toast.LENGTH_SHORT).show()
         }
     }
 }
