@@ -577,7 +577,12 @@ function guardarOcultas() {
   const novas = [...instances.values()].filter((i) => i.particular && i.sessionId && !prefs.ocultas.includes(i.sessionId)).map((i) => i.sessionId);
   if (!novas.length) return;
   prefs.ocultas.push(...novas);
-  savePrefs();
+  try {
+    savePrefs();
+  } catch (e) {
+    prefs.ocultas = prefs.ocultas.filter((s) => !novas.includes(s)); // tenta de novo na proxima mudanca
+    console.error('Nao gravei as conversas escondidas:', e.message);
+  }
 }
 function liberarOcultas() {
   prefs.avisos.particular = false;

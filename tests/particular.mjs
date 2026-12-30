@@ -25,14 +25,14 @@ async function ligarHub() {
   await ate(() => fetch(base).then(() => true, () => false));
   return hub;
 }
-const desligar = (hub) => new Promise((r) => { hub.on('exit', r); hub.kill(); });
+const desligar = (hub) => new Promise((r) => { if (hub.exitCode !== null) return r(); hub.on('exit', r); hub.kill(); });
 // longe: chega como pelo Tailscale. "cru" guarda, letra por letra, tudo o que este aparelho recebeu.
 async function ligar(chave, longe) {
   const headers = { cookie: `painel=${chave}`, ...(longe ? { 'x-forwarded-for': '100.64.0.9' } : {}) };
   const a = { headers, estado: null, cru: '', ws: new WebSocket(`ws://127.0.0.1:${PORTA}/ws`, { headers }) };
   const espera = new Map();
   let ref = 0;
-  a.ws.on('message', (r) => { const m = JSON.parse(r); a.cru += r; if (m.t === 'state') a.estado = m; else if (m.ref) espera.get(m.ref)?.(m); });
+  a.ws.on('message', (r) => { const m = JSON.parse(r); a.cru += r; if (m.t === 'state') a.estado = m; else if (espera.has(m.ref)) { const pronto = espera.get(m.ref); if (typeof pronto === 'function') pronto(m); } });
   a.ws.on('error', () => {});
   a.pedir = (o) => Promise.race([new Promise((r) => { espera.set(++ref, r); a.ws.send(JSON.stringify({ ...o, ref })); }), sleep(12000).then(() => null)]);
   a.ve = (id) => a.estado.instances.find((i) => i.id === id);
