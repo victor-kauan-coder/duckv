@@ -131,7 +131,11 @@ let retomaveis = (Array.isArray(saved.retomar) ? saved.retomar : []).filter((r) 
 // Opcoes escolhidas no app: valem para todos os celulares pareados.
 const RAPIDAS_PADRAO = ['Pode continuar.', 'Rode os testes e me diga o resultado.', 'Resuma o que você fez até agora.', 'Faça o commit do que está pronto.', 'Explique essa última mudança.'];
 const prefs = { contas: {}, avisos: { perm: true, fim: true, reset: true, limiar: 80 }, rapidas: RAPIDAS_PADRAO, ...(readJson(PREFS_FILE, {}) || {}) };
-prefs.avisos = { perm: true, fim: true, reset: true, limiar: 80, soCelular: false, ...(prefs.avisos || {}) };
+prefs.avisos = { perm: true, fim: true, reset: true, limiar: 80, soCelular: false, particular: false, ...(prefs.avisos || {}) };
+// "Esconder do computador" (avisos.particular): ids das conversas usadas pelo celular com a opcao ligada.
+// Ficam gravados para elas seguirem escondidas depois de reiniciar, no historico e na lista de retomar.
+if (!Array.isArray(prefs.ocultas)) prefs.ocultas = [];
+if (!aparelhos.length) Object.assign(prefs, { ocultas: [], avisos: { ...prefs.avisos, particular: false } });
 if (!prefs.contas || typeof prefs.contas !== 'object') prefs.contas = {};
 if (!Array.isArray(prefs.rapidas)) prefs.rapidas = RAPIDAS_PADRAO;
 // Tela do computador: "agentes" diz se as sessoes podem pedir para usa-la. O que cada celular pode (nao, ver ou
@@ -151,7 +155,7 @@ const texto = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ')
 // Corte que respeita a palavra: serve ao nome que o duckV tira da primeira mensagem da sessao.
 const cortar = (t, n) => (t.length <= n ? t : t.slice(0, n).replace(/\s+\S*$/, '') || t.slice(0, n));
 
-function setPrefs(m) {
+function setPrefs(m, noComputador = false) {
   if (m.op === 'conta') {
     const acc = accounts.get(m.id);
     if (!acc) return 'Conta não encontrada.';
@@ -191,6 +195,11 @@ function setPrefs(m) {
     }
     prefs.contas[acc.id] = atual;
   } else if (m.op === 'avisos') {
+    if (typeof m.particular === 'boolean' && m.particular !== prefs.avisos.particular) {
+      if (noComputador) return 'Só dá para mudar isso pelo celular.';
+      prefs.avisos.particular = m.particular;
+      if (!m.particular) liberarOcultas();
+    }
     for (const k of ['perm', 'fim', 'reset', 'soCelular']) if (typeof m[k] === 'boolean') prefs.avisos[k] = m[k];
     if (m.limiar != null) {
       if (![50, 80, 95].includes(Number(m.limiar))) return 'Limite de aviso inválido.';
@@ -546,12 +555,61 @@ const send = (c, obj) => {
 };
 // A conversa que o aparelho tem aberta; o app do notebook pode ter varias, lado a lado.
 const olha = (c, id) => c.open === id || !!c.abertas?.has(id);
+// ---- "Esconder do computador": o que se faz pelo celular nao chega a janela do computador ate o celular liberar.
+// Protege de quem olha a janela do duckV, nao de quem mexe no computador: os arquivos dos agentes seguem no disco.
+const sidOculto = (sid) => prefs.avisos.particular && !!sid && prefs.ocultas.includes(sid);
+const oculta = (i) => !!i && prefs.avisos.particular && (!!i.particular || sidOculto(i.sessionId));
+function esconder(inst) {
+  if (!inst || !prefs.avisos.particular || inst.particular) return;
+  inst.particular = true;
+  for (const c of phones) {
+    if (!naMaquina(c)) continue;
+    c.abertas?.delete(inst.id);
+    c.crus?.delete(inst.id);
+    if (c.open === inst.id) c.open = null;
+    if (c.term === inst.id) c.term = null;
+  }
+  dirty();
+}
+// O id da conversa so aparece quando o agente comeca (e muda com /clear): anotado a cada mudanca de estado.
+function guardarOcultas() {
+  if (!prefs.avisos.particular) return;
+  const novas = [...instances.values()].filter((i) => i.particular && i.sessionId && !prefs.ocultas.includes(i.sessionId)).map((i) => i.sessionId);
+  if (!novas.length) return;
+  prefs.ocultas.push(...novas);
+  savePrefs();
+}
+function liberarOcultas() {
+  prefs.avisos.particular = false;
+  prefs.ocultas = [];
+  for (const i of instances.values()) i.particular = false;
+  for (const a of arquivos) delete a.oculto;
+}
+// Pedido vindo do computador que toca numa conversa escondida, por qualquer dos ids que uma mensagem leva.
+const pedeOculta = (m) =>
+  prefs.avisos.particular &&
+  (oculta(instances.get(m.instance)) ||
+    [m.sid, m.resume, ...(Array.isArray(m.sids) ? m.sids : [])].some(sidOculto) ||
+    (!!m.equipe && [...instances.values()].some((i) => i.equipe?.id === m.equipe && oculta(i))));
+function semOcultas(snap) {
+  if (!prefs.avisos.particular) return snap;
+  const some = (id) => oculta(instances.get(id));
+  return {
+    ...snap,
+    instances: snap.instances.filter((i) => !some(i.id)),
+    retomaveis: snap.retomaveis.filter((r) => !sidOculto(r.sid)),
+    arquivos: snap.arquivos.filter((a) => !some(a.instancia) && !arquivos.find((x) => x.id === a.id)?.oculto),
+    // so os ids, para a janela fechar o painel e avisar antes de sair com sessoes abertas
+    ocultas: [...instances.values()].filter((i) => oculta(i) && i.status !== 'ended').map((i) => ({ id: i.id, aberta: !!i.hosted && !i.login })),
+  };
+}
+
 // O estado vai igual para todos; o app do notebook recebe tambem o pareamento e os aparelhos.
 // "maquina" diz que esta janela esta no proprio computador: so ela mexe nas permissoes da tela.
 // Cada celular recebe so a propria permissao; a lista de aparelhos nao sai do computador.
 const estadoPara = (c, snap = snapshot()) =>
   naMaquina(c)
-    ? { ...snap, tela: { ...snap.tela, maquina: true, celular: 'controlar', aparelhos: aparelhos.map(({ id, nome, tela: nivel }) => ({ id, nome, tela: nivel })) }, ...(c.desktop ? { desktop: extrasDesktop() } : {}) }
+    ? { ...semOcultas(snap), tela: { ...snap.tela, maquina: true, celular: 'controlar', aparelhos: aparelhos.map(({ id, nome, tela: nivel }) => ({ id, nome, tela: nivel })) }, ...(c.desktop ? { desktop: extrasDesktop() } : {}) }
     : { ...snap, tela: { ...snap.tela, celular: nivelTela(c.aparelho) } };
 
 // O app do computador mostra um selo por cima de tudo enquanto um agente usa a tela.
@@ -559,7 +617,7 @@ let seloTela = '';
 function avisarAppDaTela(uso) {
   if (!DESKTOP_IPC) return;
   const inst = uso && instances.get(uso.sessao);
-  const texto = !uso ? '' : `${inst?.name || nomeDe(getAccount(uso.conta))} ${uso.pedido ? 'precisa de você na tela' : uso.pausada ? 'espera você devolver a tela' : 'está usando a tela'}`;
+  const texto = !uso ? '' : `${(!oculta(inst) && inst?.name) || nomeDe(getAccount(uso.conta))} ${uso.pedido ? 'precisa de você na tela' : uso.pausada ? 'espera você devolver a tela' : 'está usando a tela'}`;
   if (texto === seloTela) return;
   seloTela = texto;
   if (process.connected) process.send({ t: 'tela', texto });
@@ -570,6 +628,7 @@ function dirty() {
   if (dirtyTimer) return;
   dirtyTimer = setTimeout(() => {
     dirtyTimer = null;
+    guardarOcultas();
     const snap = snapshot();
     avisarAppDaTela(snap.tela.uso);
     for (const c of phones) send(c, estadoPara(c, snap));
@@ -849,6 +908,7 @@ function registrarArquivo(b) {
     nota: typeof b.nota === 'string' ? clip(b.nota.trim(), 300) : '',
     conta: inst?.account || (typeof b.conta === 'string' ? b.conta : null),
     instancia: inst?.id || null,
+    oculto: oculta(inst) || undefined,
   };
   arquivos = [...arquivos.filter((x) => x.caminho !== caminho), a].slice(-100);
   writeJson(ARQUIVOS_FILE, arquivos);
@@ -1035,6 +1095,12 @@ function comandosDe(inst, fresco = false) {
 
 async function onPhoneMessage(c, m) {
   if (!m || typeof m !== 'object') return;
+  const noPc = naMaquina(c);
+  if (noPc && pedeOculta(m)) return send(c, { t: 'err', ref: m.ref, msg: 'Esta conversa está só no celular. Para ver aqui, desligue "Esconder do computador" nas opções do app.' });
+  // Sem lista, "Retomar" do computador vale so para as que ele mostra.
+  if (noPc && prefs.ocultas.length && /^retomar/.test(m.t) && !Array.isArray(m.sids)) m.sids = retomaveis.map((r) => r.sessionId).filter((s) => !sidOculto(s));
+  m.particular = m.t === 'prefs' ? m.particular : !noPc && prefs.avisos.particular; // nunca vale o que o aparelho mandou
+  if (m.particular && ['send', 'digitar', 'responder'].includes(m.t)) esconder(instances.get(m.instance));
   if (c.desktop && onDesktopMessage(c, m)) return;
   if (typeof m.t === 'string' && m.t.startsWith('tela')) {
     try {
@@ -1267,6 +1333,7 @@ async function onPhoneMessage(c, m) {
     case 'retomar': {
       const sids = Array.isArray(m.sids) ? m.sids.map(String) : null;
       const r = retomarSessoes(sids);
+      if (m.particular) for (const id of r.abertas) esconder(instances.get(id));
       if (!r.abertas.length && r.falhas.length) send(c, { t: 'err', ref: m.ref, msg: r.falhas[0].erro });
       else send(c, { t: 'ack', ref: m.ref, instances: r.abertas, falhas: r.falhas.length ? r.falhas : undefined });
       break;
@@ -1300,7 +1367,7 @@ async function onPhoneMessage(c, m) {
       break;
     }
     case 'prefs': {
-      const err = setPrefs(m);
+      const err = setPrefs(m, noPc);
       send(c, err ? { t: 'err', ref: m.ref, msg: err } : { t: 'ack', ref: m.ref });
       break;
     }
@@ -1367,7 +1434,7 @@ async function onPhoneMessage(c, m) {
       const local = historicoDa(acc).map(({ file, ...x }) => x);
       const n = await nuvemDa(acc, !!m.atualizar).catch((e) => ({ itens: [], erro: e.message }));
       const daNuvem = n.itens.map((x) => ({ sid: x.sid, origem: x.origem, titulo: x.titulo, mtime: x.mtime, cwd: x.cwd, estado: x.estado, resumo: x.resumo, naoLida: x.naoLida, repo: x.repo, ramo: x.ramo, link: x.link, pastas: x.pastas }));
-      const itens = [...local, ...daNuvem].sort((a, b) => b.mtime - a.mtime);
+      const itens = [...local, ...daNuvem].filter((x) => !noPc || !sidOculto(x.sid)).sort((a, b) => b.mtime - a.mtime);
       send(c, { t: 'ack', ref: m.ref, itens, nuvem: { erro: (acc.agente || 'claude') === 'claude' ? n.erro : null, total: daNuvem.length } });
       break;
     }
@@ -1393,6 +1460,7 @@ async function onPhoneMessage(c, m) {
     }
     case 'nuvemNova': {
       const r = await criarNaNuvem(m);
+      if (m.particular) esconder(instances.get(r.instance));
       send(c, r.err ? { t: 'err', ref: m.ref, msg: r.err } : { t: 'ack', ref: m.ref, instance: r.instance, link: r.link });
       break;
     }
@@ -1402,6 +1470,7 @@ async function onPhoneMessage(c, m) {
       const daNuvem = acc && nuvem.idValido(m.sid) && (acc.nuvem?.itens || []).find((x) => x.sid === m.sid);
       if (daNuvem) {
         const inst = instDaNuvem(acc, daNuvem);
+        if (m.particular) esconder(inst);
         carregarNuvem(inst);
         dirty();
         send(c, { t: 'ack', ref: m.ref, instance: inst.id });
@@ -1415,6 +1484,7 @@ async function onPhoneMessage(c, m) {
       // Ja aberta (no celular, no computador ou como leitura)? Vai para ela.
       const viva = [...instances.values()].find((i) => i.sessionId === item.sid && i.status !== 'ended');
       const inst = viva || instDoHistorico(acc, item);
+      if (m.particular && !viva) esconder(inst);
       dirty();
       send(c, { t: 'ack', ref: m.ref, instance: inst.id });
       break;
@@ -1461,6 +1531,7 @@ async function onPhoneMessage(c, m) {
     }
     case 'automacaoRodar': {
       const r = automacoes.rodarAgora(m.id);
+      if (m.particular) esconder(instances.get(r.instancia));
       send(c, r.err ? { t: 'err', ref: m.ref, msg: r.err } : { t: 'ack', ref: m.ref, automacao: r.automacao, instance: r.instancia });
       break;
     }
@@ -1815,6 +1886,7 @@ function startSession(m) {
   inst.permMode = mode === 'manual' ? 'default' : mode;
   inst.effort = effort;
   inst.agente = ag.id;
+  if (m.particular) esconder(inst);
   if (model !== 'default') inst.model = model;
   let env;
   let args;
@@ -1958,7 +2030,7 @@ async function abrirEquipe(m) {
   const falhas = [];
   for (const [i, conta] of ids.entries()) {
     const r = accounts.has(conta)
-      ? startSession({ account: conta, cwd: pastaDe(conta), model: m.model, effort: m.effort, mode: m.mode || padroesDe(accounts.get(conta)).mode, cols: m.cols, rows: m.rows, name: cortar(tarefa, 50) })
+      ? startSession({ particular: m.particular, account: conta, cwd: pastaDe(conta), model: m.model, effort: m.effort, mode: m.mode || padroesDe(accounts.get(conta)).mode, cols: m.cols, rows: m.rows, name: cortar(tarefa, 50) })
       : { err: 'Conta não encontrada.' };
     if (r.err) {
       falhas.push({ conta, erro: r.err });
@@ -3322,6 +3394,12 @@ function aparelhoVisto(id) {
 function esquecerAparelho(id) {
   aparelhos = aparelhos.filter((a) => a.id !== id);
   writeJson(APARELHOS_FILE, aparelhos);
+  // Sem nenhum celular pareado ninguem poderia liberar as conversas escondidas.
+  if (!aparelhos.length && prefs.avisos.particular) {
+    liberarOcultas();
+    savePrefs();
+    dirty();
+  }
   pushSubs = pushSubs.filter((s) => (s.aparelho || 'antigo') !== id);
   writeJson(PUSH_FILE, pushSubs);
   vendo.delete(id);
@@ -3527,7 +3605,7 @@ const server = http.createServer(async (req, res) => {
         const previa = p.startsWith('/api/previa/');
         const partes = p.slice(previa ? 12 : 11).split('/');
         const inst = instances.get(decodeURIComponent(partes.shift() || ''));
-        if (!inst) return json(res, 404, { erro: 'Sessão não encontrada.' });
+        if (!inst || (naMaquina({ desktop: aparelho.desktop, local: local(req) }) && oculta(inst))) return json(res, 404, { erro: 'Sessão não encontrada.' });
         if (!previa) return previas.servirDaPasta(res, inst, partes.join('/'), SEC_HEADERS);
         const porta = Number(partes.shift());
         return previas.repassar(req, res, inst, porta, '/' + partes.join('/') + url.search, SEC_HEADERS);
@@ -3601,6 +3679,7 @@ const server = http.createServer(async (req, res) => {
       // Resposta escrita na notificacao: chega por HTTP porque o app pode estar fechado, sem a ligacao aberta.
       if (p === '/api/send' && req.method === 'POST') {
         const b = await readBody(req);
+        if (!aparelho.desktop && !local(req)) esconder(instances.get(b.instance));
         const err = enviarMensagem(instances.get(b.instance), typeof b.text === 'string' ? b.text.trim() : '');
         return json(res, err ? 409 : 200, err ? { erro: err } : { ok: true });
       }

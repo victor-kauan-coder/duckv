@@ -185,7 +185,7 @@ data class Host(
     val agentes: List<Agente> = emptyList(),
 )
 
-data class AvisosPrefs(val perm: Boolean, val fim: Boolean, val reset: Boolean, val limiar: Int, val soCelular: Boolean)
+data class AvisosPrefs(val perm: Boolean, val fim: Boolean, val reset: Boolean, val limiar: Int, val soCelular: Boolean, val particular: Boolean)
 data class Prefs(val avisos: AvisosPrefs, val rapidas: List<String>)
 
 data class Estado(
@@ -352,7 +352,7 @@ fun lerEstado(m: JSONObject): Estado {
             },
         ),
         prefs = Prefs(
-            AvisosPrefs(av.optBoolean("perm", true), av.optBoolean("fim", true), av.optBoolean("reset", true), av.optInt("limiar", 80), av.optBoolean("soCelular", false)),
+            AvisosPrefs(av.optBoolean("perm", true), av.optBoolean("fim", true), av.optBoolean("reset", true), av.optInt("limiar", 80), av.optBoolean("soCelular", false), av.optBoolean("particular", false)),
             pr.optJSONArray("rapidas").strings(),
         ),
         demo = m.optBoolean("demo"),

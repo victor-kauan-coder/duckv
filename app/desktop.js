@@ -347,6 +347,7 @@ const S = {
   pronto: false,
   contas: [],
   sessoes: [],
+  ocultas: [], // conversas que o celular escondeu daqui: so os ids
   host: { available: false, agentes: [], folders: [], home: '', sep: '/' },
   prefs: { avisos: {}, rapidas: [] },
   arquivos: [],
@@ -407,6 +408,7 @@ function ligar() {
       S.pronto = true;
       S.contas = m.accounts;
       S.sessoes = m.instances;
+      S.ocultas = m.ocultas || [];
       S.host = m.host || S.host;
       S.demo = !!m.demo;
       S.arquivos = m.arquivos || [];
@@ -422,6 +424,11 @@ function ligar() {
       }
       S.desvio = Date.now() - m.now;
       if (antes) notificarMudancas(antes, S.sessoes);
+      for (const { id } of S.ocultas) {
+        conversas.delete(id);
+        novasMsgs.delete(id);
+        area.descartar(id);
+      }
       desenhar();
     } else if (m.t === 'history') {
       conversas.set(m.instance, m.items);
@@ -1272,7 +1279,7 @@ let contagemAnterior = -1;
 let abertasAnterior = -1;
 function contarParaOApp() {
   // sessoes abertas pelo duckV: o app pergunta antes de sair, porque elas encerram junto
-  const abertas = S.sessoes.filter((s) => s.hosted && s.status !== 'ended' && !s.login).length;
+  const abertas = S.sessoes.filter((s) => s.hosted && s.status !== 'ended' && !s.login).length + S.ocultas.filter((o) => o.aberta).length;
   if (abertas !== abertasAnterior) {
     abertasAnterior = abertas;
     window.duckvApp?.sessoesAbertas?.(abertas);
@@ -2562,6 +2569,19 @@ const area = (() => {
     salvar();
     desenhar();
   }
+  // A conversa foi escondida pelo celular: o painel sai na hora, sem animacao, com tudo o que mostrava.
+  function descartar(id) {
+    const some = lista.filter((p) => p.id === id);
+    if (!some.length) return;
+    lista = lista.filter((p) => !some.includes(p));
+    for (const p of some) {
+      p.fechar();
+      p.raiz.remove();
+    }
+    if (some.includes(foco)) foco = lista[0] || null;
+    aplicar();
+    salvar();
+  }
   function layout(l) {
     guardarLocal('layout', l);
     while (lista.length > vagas(l)) {
@@ -2589,6 +2609,7 @@ const area = (() => {
     juntas,
     trocar,
     fechar,
+    descartar,
     layout,
     restaurar,
     salvar,
@@ -3006,6 +3027,7 @@ const lateral = (() => {
   const navPaineis = el('button', { class: 'nav-item', type: 'button', onclick: () => vista.mostrar('paineis') }, icone('square-split-horizontal', 20), el('span', { text: 'Painéis' }), el('span', { class: 'contador quieto' }));
   const navFila = el('button', { class: 'nav-item', type: 'button', onclick: () => fila.alternar() }, icone('bell', 20), el('span', { text: 'Precisa de você' }), contPedidos);
   const contas = el('div');
+  const soCelular = el('p', { class: 'so-celular', hidden: true }, icone('lock-simple', 16), el('span'));
   const navCelulares = el('button', { class: 'nav-item', type: 'button', onclick: () => vista.mostrar('celulares') }, icone('device-mobile', 20), el('span', { text: 'Celulares' }), el('span', { class: 'contador quieto' }));
   const navOpcoes = el('button', { class: 'nav-item', type: 'button', onclick: () => vista.mostrar('opcoes') }, icone('gear-six', 20), el('span', { text: 'Opções' }));
   const navAutomacoes = el('button', { class: 'nav-item', type: 'button', onclick: () => vista.mostrar('automacoes') }, icone('clock-counter-clockwise', 20), el('span', { text: 'Automações' }), el('span', { class: 'contador quieto' }));
@@ -3027,6 +3049,7 @@ const lateral = (() => {
       caixaEquipes,
       el('div', { class: 'secao-titulo' }, el('span', { text: 'Contas' }), el('button', { class: 'so-icone', type: 'button', 'aria-label': 'Adicionar conta', title: 'Adicionar conta', onclick: () => vista.mostrar('opcoes', 'contas') }, icone('user-plus', 18))),
       contas,
+      soCelular,
     ),
     el('div', { class: 'lateral-pe' }, navComputador, navAutomacoes, navCelulares, navOpcoes),
   );
@@ -3135,6 +3158,8 @@ const lateral = (() => {
     contPedidos.textContent = String(n);
     contPedidos.hidden = !n;
     navFila.setAttribute('aria-label', n ? `Precisa de você: ${n}` : 'Precisa de você');
+    soCelular.hidden = !S.ocultas.length;
+    soCelular.lastChild.textContent = `${plural(S.ocultas.length, 'conversa', 'conversas')} só no celular`;
     navVisao.setAttribute('aria-current', String(vista.atual === 'visao'));
     navPaineis.setAttribute('aria-current', String(vista.atual === 'paineis'));
     navPaineis.lastChild.textContent = String(area.paineis().length);

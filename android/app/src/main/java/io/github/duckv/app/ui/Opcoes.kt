@@ -158,6 +158,7 @@ fun TelaOpcoes(e: Estado?, aoAutomacoes: () -> Unit, aoConectar: () -> Unit, aoV
                     TituloSecao("Quais avisos chegam")
                     Text("Valem para todos os celulares pareados.", style = Texto.apoio, color = c.apoio)
                     Chave("Avisar só no celular", a.soCelular, "O computador não mostra o cartão no canto da tela nem notificações.") { salvar(JSONObject().put("op", "avisos").put("soCelular", it)) }
+                    Chave("Esconder do computador", a.particular, "As conversas que você abrir ou responder pelo celular somem da janela do duckV no computador. Desligue para elas voltarem.") { salvar(JSONObject().put("op", "avisos").put("particular", it)) }
                     Chave("Quando uma conta pedir permissão", a.perm) { salvar(JSONObject().put("op", "avisos").put("perm", it)) }
                     Chave("Quando uma sessão terminar a vez", a.fim) { salvar(JSONObject().put("op", "avisos").put("fim", it)) }
                     Chave("Quando um limite reiniciar", a.reset) { salvar(JSONObject().put("op", "avisos").put("reset", it)) }
