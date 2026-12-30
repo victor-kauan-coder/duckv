@@ -184,6 +184,7 @@ fun TelaSessao(e: Estado?, id: String, pato: String, ferramentas: Boolean, aoVol
             Column(Modifier.weight(1f)) {
                 Text(if (s != null) TITULO_DA_ABA[aba] ?: s.titulo else if (e == null) "Carregando" else "Sessão encerrada", style = Texto.titulo, color = c.texto, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (s != null && conta != null) {
+                    val pcs by Hub.pcs.collectAsState()
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         // o agente desta sessao, sempre a vista
                         if (ag != null) AgenteIcone(ag, 14.dp) else Marca(cor, tamanho = 8.dp)
@@ -193,7 +194,7 @@ fun TelaSessao(e: Estado?, id: String, pato: String, ferramentas: Boolean, aoVol
                             EspacoLargo(6.dp)
                         }
                         // o icone diz o agente e a caixa de mensagem diz o modelo
-                        Text(listOfNotNull(conta.nome, pasta(s.cwd).takeIf { it.isNotEmpty() && it != s.titulo }, Hub.pcAtivo?.nome.takeIf { Hub.pcs.value.size > 1 }).let { p -> if (aba == "conversa") p else listOf(s.titulo) + p }.joinToString(", "), style = Texto.pequeno, color = c.apoio, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(listOfNotNull(conta.nome, pasta(s.cwd).takeIf { it.isNotEmpty() && it != s.titulo }, Hub.pcAtivo?.nome.takeIf { pcs.size > 1 }).let { p -> if (aba == "conversa") p else listOf(s.titulo) + p }.joinToString(", "), style = Texto.pequeno, color = c.apoio, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

@@ -205,6 +205,6 @@ ok(['{"command":"rm -rf…', '{}', '[1]', 'null', ''].every((x) => previaLegivel
   ok(j(t.atividadeDe({ activity: 'Bash: Roda os testes' })) === j({ titulo: 'Rodando um comando', detalhe: 'Roda os testes' }) && t.atividadeDe({}).titulo === 'Trabalhando' && t.atividadeDe({ activity: 'Pensando' }).titulo === 'Pensando', 'atividade vira frase');
 }
 
-fs.rmSync(proj, { recursive: true, force: true });
-fs.rmSync(proj + '-segredos', { recursive: true, force: true });
+// no Windows a pasta pode levar um instante para esvaziar (um arquivo servido acima ainda fechando): sem travar, tenta de novo
+for (const p of [proj, proj + '-segredos']) await fs.promises.rm(p, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 console.log(process.exitCode ? '\nAlgum teste falhou.' : '\nUnidade: tudo certo.');
