@@ -68,7 +68,7 @@ data class Opcao(val id: String, val nome: String, val sobre: String? = null)
 
 /** Lista de escolha unica: uma linha por opcao, com o que ela faz embaixo do nome. */
 @Composable
-fun ListaEscolha(opcoes: List<Opcao>, marcado: String?, aoEscolher: (String) -> Unit, modifier: Modifier = Modifier, cor: Color = Laranja) {
+fun ListaEscolha(opcoes: List<Opcao>, marcado: String?, aoEscolher: (String) -> Unit, modifier: Modifier = Modifier, cor: Color = cores.primario) {
     val c = cores
     val forma = FormaCartao
     Column(modifier.fillMaxWidth().clip(forma).background(c.cartao).selectableGroup()) {
@@ -100,7 +100,7 @@ private fun Marcador(sim: Boolean, cor: Color) {
 
 /** Esforco: a mesma lista de escolha do modelo e das permissoes, do padrao ao maximo, com o que cada nivel faz. */
 @Composable
-fun EscalaEsforco(niveis: List<String>, marcado: String, aoEscolher: (String) -> Unit, modifier: Modifier = Modifier, comPadrao: Boolean = true, cor: Color = Laranja) {
+fun EscalaEsforco(niveis: List<String>, marcado: String, aoEscolher: (String) -> Unit, modifier: Modifier = Modifier, comPadrao: Boolean = true, cor: Color = cores.primario) {
     val opcoes = (if (comPadrao) listOf(Opcao("", "Padrão", SOBRE_ESFORCO[""])) else emptyList()) +
         niveis.map { Opcao(it, ESFORCOS[it] ?: it, SOBRE_ESFORCO[it]) }
     ListaEscolha(opcoes, marcado.takeIf { m -> opcoes.any { it.id == m } }, aoEscolher, modifier, cor)
@@ -122,7 +122,7 @@ fun nomeDoModo(ag: io.github.duckv.app.Agente, id: String) = (if (ag.id == "clau
 
 /** Esforco com as opcoes do agente (o Claude usa os textos explicativos de sempre). */
 @Composable
-fun EscalaEsforco(ag: io.github.duckv.app.Agente, marcado: String, aoEscolher: (String) -> Unit, modifier: Modifier = Modifier, cor: Color = Laranja) {
+fun EscalaEsforco(ag: io.github.duckv.app.Agente, marcado: String, aoEscolher: (String) -> Unit, modifier: Modifier = Modifier, cor: Color = cores.primario) {
     if (ag.id == "claude") return EscalaEsforco(ag.esforcos.map { it.id }, marcado, aoEscolher, modifier, cor = cor)
     val opcoes = listOf(Opcao("", "Padrão", "O que o ${ag.nome} usa quando você não escolhe.")) + ag.esforcos.map { Opcao(it.id, it.rotulo, null) }
     ListaEscolha(opcoes, marcado.takeIf { m -> opcoes.any { it.id == m } }, aoEscolher, modifier, cor)

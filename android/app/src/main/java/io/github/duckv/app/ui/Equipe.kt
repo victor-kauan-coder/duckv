@@ -165,7 +165,7 @@ fun CartaoEquipe(e: Estado, sessoes: List<Sessao>, pato: String, modifier: Modif
                 Modifier.padding(start = 12.dp).clip(CircleShape).background(if (pede) c.invFundo else c.fundo).padding(start = 10.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(if (pede) c.realce else if (resumo.endsWith("trabalhando")) Laranja else c.ok))
+                Box(Modifier.size(8.dp).clip(CircleShape).background(if (pede) c.invRealce else if (resumo.endsWith("trabalhando")) c.primario else c.ok))
                 Text(resumo, style = Texto.pequeno.copy(fontWeight = FontWeight.Medium), color = if (pede) c.invTexto else c.texto, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
             }
         }

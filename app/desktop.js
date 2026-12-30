@@ -1255,6 +1255,7 @@ function notificar(titulo, corpo, sessaoId) {
   }
 }
 function notificarMudancas(antes, depois) {
+  if (S.prefs.avisos.soCelular) return;
   const velhas = new Map(antes.map((s) => [s.id, s]));
   for (const s of depois) {
     const a = velhas.get(s.id);
@@ -1276,7 +1277,8 @@ function contarParaOApp() {
     abertasAnterior = abertas;
     window.duckvApp?.sessoesAbertas?.(abertas);
   }
-  const n = todosOsPedidos().length;
+  // "so no celular": zero cala o cartao do canto, a bandeja e o piscar; os pedidos seguem dentro da janela
+  const n = S.prefs.avisos.soCelular ? 0 : todosOsPedidos().length;
   if (n === contagemAnterior) return;
   contagemAnterior = n;
   window.duckvApp?.contagem?.(n);
@@ -4414,6 +4416,7 @@ function criarOpcoes() {
             }
             guardarLocal('avisos', v);
           }),
+          linhaSwitch('Avisar só no celular', 'Este computador não mostra o cartão no canto da tela nem notificações. Só um celular novo querendo se conectar ainda aparece.', a.soCelular, (v) => salvar({ op: 'avisos', soCelular: v })),
           el('p', { class: 'ajuda', text: 'Nos celulares conectados:' }),
           linhaSwitch('Quando uma conta pedir permissão', null, a.perm, (v) => salvar({ op: 'avisos', perm: v })),
           linhaSwitch('Quando uma sessão terminar a vez', null, a.fim, (v) => salvar({ op: 'avisos', fim: v })),

@@ -43,8 +43,6 @@ const KEYS = {
   space: ' ',
 };
 const ARROWS = { up: 'A', down: 'B', right: 'C', left: 'D' };
-// No Windows o ConPTY entrega o Shift+Tab como um Tab comum; o Claude Code aceita Alt+M para trocar o modo.
-const TROCA_MODO = process.platform === 'win32' ? '\x1bm' : KEYS['shift-tab'];
 
 const cleanText = (t) => String(t).replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '');
 
@@ -494,7 +492,6 @@ export function startHosted(opts) {
     key(name) {
       if (ARROWS[name]) return write(`\x1b${term.modes.applicationCursorKeysMode ? 'O' : '['}${ARROWS[name]}`), true;
       if (name === 'esc') return apertarEsc(), true;
-      if (name === 'shift-tab') return write(TROCA_MODO), true;
       if (KEYS[name]) return write(KEYS[name]), true;
       // Pergunta de sim ou nao: a letra e o Enter.
       if (/^[yn]$/.test(name) && readPrompt(snapshot().lines)?.simNao) return write(name), setTimeout(() => write('\r'), 120), true;
@@ -535,7 +532,7 @@ export function startHosted(opts) {
       };
       // Aperta e espera o rodape mudar: num computador ocupado, apertar de novo cedo demais pula o modo pedido.
       const passar = async (antes) => {
-        write(TROCA_MODO);
+        write(KEYS['shift-tab']);
         const ate = Date.now() + 1500;
         let agora = antes;
         while (alive && agora === antes && Date.now() < ate) agora = await firme();

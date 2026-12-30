@@ -17,21 +17,53 @@
   font-display: swap;
 }
 
-/* As cores saem da lagoa (lagoa.js), as mesmas do app Android: neutros puxados para a agua, e o laranja do bico so
-   na acao principal e no que pede voce. O cartao de pedido inverte o tema. Cada conta tem um tom (--cor), posto pelo JavaScript. */
+/* Duas familias de cores, as mesmas do app Android e escolhidas nas Opcoes: a do Claude (papel quente e barro, como na
+   janela do computador) e a da lagoa. O acento fica so na acao principal e no que pede voce; o cartao de pedido inverte
+   o tema. Cada conta tem um tom (--cor), posto pelo JavaScript. */
 :root {
   color-scheme: light;
-  --laranja: #ff8a3d;
-  --laranja-claro: #ff9d5c;
-  --no-laranja: #10272a;
   --pato-asa: #e6d3bf;
   --pato-bico: #ffd84a;
   --pato-cansado: #cfc4ba;
   --pato-asa-cansada: #b9ada2;
   --pato-bico-cansado: #cdb35c;
-  --tinta: #10272a;
+  --tinta: #1a1918;
   --creme: #fff6ee;
+  --laranja: #b5522f;
+  --laranja-claro: #9c4526;
+  --no-laranja: #ffffff;
+  --fundo: #faf9f5;
+  --cartao: #f0eee6;
+  --inv-apoio: #c2c0b6;
+  --inv-linha: #4a4944;
+  --superficie: #ffffff;
+  --linha: #e0ddd2;
+  --vazio: #87847a;
+  --texto: #1a1918;
+  --apoio: #5b5953;
+  --realce: #9c4526;
+  --perigo: #a3271f;
+  --ok: #3f7a43;
+  --marcado: #e9e6dc;
+  --bolha: #edeae0;
+  --inv-fundo: #262624;
+  --inv-texto: #f5f4ef;
+  --pato-contorno: #221a15;
 
+  --ui: 'Atkinson Hyperlegible Next', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --serifa: ui-serif, 'Noto Serif', 'Iowan Old Style', Charter, Georgia, serif;
+  --pixel: 'Pixelify Sans', monospace;
+  --mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+  --margem: 16px;
+  --alto: 100dvh; /* com o teclado aberto, app.js poe aqui o que sobrou da tela */
+  --toque: 48px;
+  --rapido: 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+:root[data-cores='lagoa'] {
+  --serifa: var(--ui);
+  --laranja: #ff8a3d;
+  --laranja-claro: #ff9d5c;
+  --no-laranja: #10272a;
   --fundo: #f1f6f3;
   --cartao: #e4eee9;
   --inv-apoio: #a9c6be;
@@ -49,20 +81,33 @@
   --inv-fundo: #12302f;
   --inv-texto: #f3f8f4;
   --pato-contorno: #1c2a2c;
-
-  --ui: 'Atkinson Hyperlegible Next', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --serifa: var(--ui);
-  --pixel: 'Pixelify Sans', monospace;
-  --mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
-  --margem: 16px;
-  --alto: 100dvh; /* com o teclado aberto, app.js poe aqui o que sobrou da tela */
-  --toque: 48px;
-  --rapido: 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 /* O tema segue o celular, a nao ser que as Opcoes forcem claro ou escuro. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-tema='claro']) {
     color-scheme: dark;
+    --laranja: #d97757;
+    --laranja-claro: #e58a6c;
+    --no-laranja: #1f1412;
+    --fundo: #262624;
+    --cartao: #30302e;
+    --inv-apoio: #5b5953;
+    --inv-linha: #d3cfc1;
+    --superficie: #30302e;
+    --linha: #3f3e3a;
+    --vazio: #8f8d84;
+    --texto: #f5f4ef;
+    --apoio: #c2c0b6;
+    --realce: #eb9a7c;
+    --perigo: #f0938a;
+    --ok: #8cc08a;
+    --marcado: #3d3c39;
+    --bolha: #3d3c39;
+    --inv-fundo: #f0eee6;
+    --inv-texto: #1a1918;
+    --pato-contorno: #a08a7a;
+  }
+  :root[data-cores='lagoa']:not([data-tema='claro']) {
     --laranja: #ff8a3d;
     --laranja-claro: #ff9d5c;
     --no-laranja: #10272a;
@@ -87,13 +132,35 @@
 }
 :root[data-tema='escuro'] {
   color-scheme: dark;
+  --laranja: #d97757;
+  --laranja-claro: #e58a6c;
+  --no-laranja: #1f1412;
+  --fundo: #262624;
+  --cartao: #30302e;
+  --inv-apoio: #5b5953;
+  --inv-linha: #d3cfc1;
+  --superficie: #30302e;
+  --linha: #3f3e3a;
+  --vazio: #8f8d84;
+  --texto: #f5f4ef;
+  --apoio: #c2c0b6;
+  --realce: #eb9a7c;
+  --perigo: #f0938a;
+  --ok: #8cc08a;
+  --marcado: #3d3c39;
+  --bolha: #3d3c39;
+  --inv-fundo: #f0eee6;
+  --inv-texto: #1a1918;
+  --pato-contorno: #a08a7a;
+}
+:root[data-cores='lagoa'][data-tema='escuro'] {
   --laranja: #ff8a3d;
   --laranja-claro: #ff9d5c;
   --no-laranja: #10272a;
   --fundo: #0b1a1f;
-    --cartao: #132a30;
-    --inv-apoio: #4d5f58;
-    --inv-linha: #d8c49e;
+  --cartao: #132a30;
+  --inv-apoio: #4d5f58;
+  --inv-linha: #d8c49e;
   --superficie: #10242a;
   --linha: #25444a;
   --vazio: #7c9994;
@@ -552,6 +619,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action
 .abas button[aria-selected='true'] { color: var(--texto); border-bottom-color: var(--texto); }
 
 .painel { min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.painel.do-terminal { grid-template-rows: minmax(0, 1fr) auto auto; }
 .painel.rola { display: block; overflow-y: auto; overscroll-behavior: contain; }
 
 .painel:has(> div > .tv-chat:not([hidden])) .s-info { display: none; } /* a tela aberta fica com o lugar */
@@ -587,7 +655,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action
 .md hr { border: 0; border-top: 1px solid var(--linha); }
 .m.assistant { font: 17px/1.6 var(--serifa); }
 .m.user { align-self: flex-end; max-width: 86%; display: grid; justify-items: end; }
-.m.user .balao { max-width: 100%; padding: 11px 15px; border-radius: var(--r-balao); background: var(--bolha); }
+.m.user .balao { max-width: 100%; padding: 10px 16px; border-radius: 20px 20px 6px 20px; background: var(--bolha); }
 .m.arquivo { align-self: stretch; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--linha); border-radius: var(--r-campo); color: var(--apoio); font-size: 14px; text-decoration: none; }
 .m.arquivo b { display: block; color: var(--texto); font-weight: 500; }
 /* copiar, editar, mandar de novo: na ultima de cada lado, e nas outras com um toque na mensagem */
@@ -600,14 +668,15 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action
 .conversa > .vazio { margin: auto; max-width: 30ch; text-align: center; }
 
 /* terminal das sessoes abertas pelo celular */
-.terminal-caixa { min-height: 0; overflow: hidden; position: relative; background: var(--inv-fundo); color: var(--inv-texto); }
+.terminal-caixa { min-height: 0; overflow: hidden; position: relative; background: #1f1e1d; color: #f5f4ef; }
 .terminal { margin: 0; padding: 8px var(--margem); font: 12px/1.3 var(--mono); white-space: pre; overflow: hidden; height: 100%; }
 .cursor { position: absolute; width: 7.2px; height: 15.6px; background: var(--laranja); opacity: 0.75; pointer-events: none; }
-.teclas { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px var(--margem); border-bottom: 1px solid var(--linha); }
+.teclas { display: grid; grid-template-columns: repeat(20, 1fr); gap: 6px; padding: 8px var(--margem) 0; }
 .digitar-terminal { display: flex; gap: 8px; padding: 8px var(--margem); }
 .digitar-terminal input { flex: 1; min-width: 0; min-height: 48px; padding: 0 14px; background: var(--superficie); border: 1px solid var(--linha); border-radius: var(--r-campo); font: 16px/1.2 var(--mono); }
 .digitar-terminal .botao { width: 48px; min-height: 48px; padding: 0; border-radius: 50%; }
-.teclas .botao { flex: 1 0 auto; min-width: 44px; min-height: 44px; padding: 0 10px; font-size: 14px; white-space: nowrap; }
+.teclas .botao { grid-column: span 4; min-width: 0; min-height: 44px; padding: 0; font-size: 14px; white-space: nowrap; }
+.teclas .botao:nth-child(-n + 4) { grid-column: span 5; }
 
 /* leituras, blocos de acao e mensagens rapidas */
 .leituras { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }

@@ -84,7 +84,7 @@ fun TelaParear(pato: String, aoVoltar: (() -> Unit)? = null) {
     ) {
         // a lagoa ainda vazia de contas; conectando, o pato nada
         androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth()) {
-            val ceu = paisagem(System.currentTimeMillis(), c.escuro)
+            val ceu = paisagem(System.currentTimeMillis(), c)
             BarraDeStatus(escura = ceu.texto.luminance() < 0.5f, depois = !c.escuro)
             Lagoa(ceu, listOf(Comporta(12.0, if (ocupado) "trabalha" else "parado", null)), if (pato == "nenhum") "parado" else pato, Modifier.height(285.dp))
             if (aoVoltar == null) Logo(Modifier.statusBarsPadding().padding(start = 24.dp, top = 20.dp), 44, ceu.texto)
@@ -100,9 +100,9 @@ fun TelaParear(pato: String, aoVoltar: (() -> Unit)? = null) {
         Column(Modifier.widthIn(max = 468.dp).fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // o computador e o celular, ligados: o que o pareamento faz, num desenho
             androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                PixelArte(NOTEBOOK, Modifier.size(width = 84.dp, height = 60.dp), mapOf('#' to c.texto, 'o' to Laranja, 'b' to c.apoio))
-                PixelArte(listOf("o.o.o.o.o"), Modifier.size(width = 54.dp, height = 8.dp).padding(horizontal = 6.dp), mapOf('o' to Laranja))
-                PixelArte(CELULAR, Modifier.size(width = 40.dp, height = 46.dp), mapOf('#' to c.texto, 'o' to Laranja))
+                PixelArte(NOTEBOOK, Modifier.size(width = 84.dp, height = 60.dp), mapOf('#' to c.texto, 'o' to c.primario, 'b' to c.apoio))
+                PixelArte(listOf("o.o.o.o.o"), Modifier.size(width = 54.dp, height = 8.dp).padding(horizontal = 6.dp), mapOf('o' to c.primario))
+                PixelArte(CELULAR, Modifier.size(width = 40.dp, height = 46.dp), mapOf('#' to c.texto, 'o' to c.primario))
             }
             Text(if (aoVoltar == null) "Para começar" else "No outro computador", style = Texto.rotulo.copy(fontWeight = FontWeight.SemiBold), color = c.texto)
             Text("Abra o duckV no computador. Na janela, em Celulares, aparece um código QR: escaneie aqui.", style = Texto.apoio, color = c.apoio)

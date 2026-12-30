@@ -176,7 +176,7 @@ O que o app faz:
 - **Todas as contas na lateral**, cada uma com o pato, o agente, o limite de 5 horas e as sessões abertas. Clique numa sessão para abrir; **Ctrl+clique** abre ao lado; também dá para arrastar uma sessão até um painel.
 - **Painéis lado a lado**: um, dois, três ou quatro (Ctrl+1 a Ctrl+5). Cada painel mostra a **Conversa** (mensagens, pedidos, mensagens rápidas, `/` com os comandos, `@` com os arquivos e anexos arrastados), as **Mudanças** (o que o agente mudou na pasta, linha por linha) ou o **Terminal** de verdade da sessão, com cores, para digitar como no teclado. Em painéis estreitos as três abas ficam só com o ícone.
 - **Precisa de você** (Ctrl+J): os pedidos de permissão e as perguntas de todas as contas numa fila só, do mais antigo para o mais novo; **A** aceita e **R** recusa o primeiro.
-- **Aviso no canto da tela**: com a janela fora de foco ou fechada na bandeja, o pedido aparece num cartão por cima das outras janelas, com **Aceitar**, **Recusar** e **Abrir**. Ele não rouba o foco de quem está digitando.
+- **Aviso no canto da tela**: com a janela fora de foco ou fechada na bandeja, o pedido aparece num cartão por cima das outras janelas, com **Aceitar**, **Recusar** e **Abrir**. Ele não rouba o foco de quem está digitando. Prefere o computador quieto? Ligue **Opções › Avisar só no celular**.
 - **Conta automática**: em Nova sessão, "Automática" escolhe a conta com mais limite livre.
 - **Busca rápida** (Ctrl+K): sessões, terminais, contas e comandos.
 - **Buscar na conversa** (Ctrl+F no painel em foco): marca o texto achado, com contador ("2 de 5"), **Enter** para o próximo, **Shift+Enter** para o anterior e **Esc** para fechar.
@@ -258,13 +258,13 @@ No Linux, para o duckV se publicar no Tailscale sem `sudo`, rode uma vez `sudo t
 <td align="center" width="33%"><img src="docs/imagens/07-permissao.png" alt="Pedido de permissão" width="250"><br><b>Permissões</b><br><sub>O comando inteiro, com aceitar, recusar ou recusar dizendo o que fazer.</sub></td>
 </tr>
 <tr>
-<td align="center"><img src="docs/imagens/05-conversa.png" alt="Conversa" width="250"><br><b>Conversa</b><br><sub>O que o agente faz agora, a fila de mensagens e a caixa sempre livre para a próxima.</sub></td>
+<td align="center"><img src="docs/imagens/05-conversa.png" alt="Conversa" width="250"><br><b>Conversa</b><br><sub>O que o agente faz agora, a fila de mensagens e a caixa de chat sempre livre para a próxima.</sub></td>
 <td align="center"><img src="docs/imagens/08-nova-sessao.png" alt="Abrir sessão" width="250"><br><b>Abrir sessão</b><br><sub>Conta, o agente que vai abrir, pasta do projeto e nome.</sub></td>
 <td align="center"><img src="docs/imagens/09-modelo.png" alt="Modelo e esforço" width="250"><br><b>Modelo e esforço</b><br><sub>As opções de cada agente (aqui, o Codex).</sub></td>
 </tr>
 <tr>
 <td align="center"><img src="docs/imagens/06-controles.png" alt="Controles" width="250"><br><b>Controles</b><br><sub>Modelo, esforço, modo de permissão, interromper, compactar e encerrar.</sub></td>
-<td align="center"><img src="docs/imagens/10-opcoes.png" alt="Opções" width="250"><br><b>Opções</b><br><sub>Tema, pato, avisos, contas e mensagens rápidas.</sub></td>
+<td align="center"><img src="docs/imagens/10-opcoes.png" alt="Opções" width="250"><br><b>Opções</b><br><sub>Tema, cores, pato, avisos, contas e mensagens rápidas.</sub></td>
 <td align="center"><img src="docs/imagens/11-inicio-escuro.png" alt="Tema escuro" width="250"><br><b>Tema escuro</b><br><sub>Segue o celular, ou escolha nas Opções.</sub></td>
 </tr>
 <tr>
@@ -285,7 +285,7 @@ Toque em **Abrir sessão**, escolha a conta (o selo mostra qual agente vai abrir
 - **Conversa:** escreva, toque numa mensagem rápida ou anexe arquivos pelo clipe. Comandos também valem, como `/model opus` ou `/compact`.
 - **Perguntas do agente** (incluindo "você confia nesta pasta?") aparecem como botões, e dá para escrever uma resposta própria quando a pergunta permite.
 - **Controles:** interromper, compactar, limpar e encerrar. No Claude Code, também trocar modelo, esforço e permissões no meio da sessão. O mesmo painel abre na conversa, no botão ao lado de **Ver a tela** (na página web, no nome do modelo). No app, **Rápido**, **Dia a dia** e **A fundo** trocam modelo e esforço de uma vez.
-- **Tela do terminal:** a tela crua do agente, com setas, Enter, Esc, os links tocáveis e um campo para digitar (o Enter do teclado manda). O que você digita entra inteiro na caixa do agente, sem grudar num rascunho; se um comando deixou um painel aberto (`/cost`, `/effort`…), o próximo comando ou mensagem fecha o painel e entra. Serve para o que não virar botão.
+- **Tela do terminal:** a tela crua do agente, com Esc, **Shift+Tab**, Tab, Ctrl+C, setas e Enter sempre à vista, os links tocáveis e um campo para digitar (o Enter do teclado manda). O que você digita entra inteiro na caixa do agente, sem grudar num rascunho; se um comando deixou um painel aberto (`/cost`, `/effort`…), o próximo comando ou mensagem fecha o painel e entra. Serve para o que não virar botão.
 
 Se você já escrever a tarefa na hora de abrir, ela é mandada sozinha assim que o agente mostrar a caixa de mensagem, e dá nome à sessão.
 
@@ -536,10 +536,10 @@ A engrenagem no topo do app abre as Opções:
 
 | Seção | O que tem |
 |---|---|
-| Aparência neste celular | Tema claro, escuro ou igual ao do celular; pato animado, sem gracinhas ou parado; mostrar ou esconder as ferramentas na conversa. |
+| Aparência neste celular | Tema claro, escuro ou igual ao do celular; cores do Claude (papel e barro) ou da lagoa (água, com o céu da hora); pato animado, sem gracinhas ou parado; mostrar ou esconder as ferramentas na conversa. |
 | Avisos neste celular | Manter a ligação com o app fechado e liberar da economia de bateria. |
-| Contas | Nome, cor, tipo de pato e como cada conta começa uma sessão (modelo, esforço, modo de permissão e pasta). |
-| Avisos | Quais avisos chegam e a partir de quanto uso o reinício do limite merece aviso. |
+| Contas | Nome, cor, tipo de pato e como cada conta começa uma sessão (modelo, esforço, modo de permissão e pasta). No Claude Code, o modo começa em **Automático** enquanto você não escolher outro. |
+| Avisos | Avisar só no celular, sem cartão nem notificação no computador (um celular novo querendo se conectar ainda aparece nele); quais avisos chegam e a partir de quanto uso o reinício do limite merece aviso. |
 | Automações | A lista das automações agendadas, para criar, editar, pausar, rodar na hora e ver o histórico. |
 | Mensagens rápidas | Até 12 frases que viram botão acima da caixa de mensagem. |
 | Computadores | Trocar o que está na tela, conectar outro, mudar o nome ou desconectar. |
@@ -559,9 +559,9 @@ Cada conta tem um pato, e o que ele faz diz como a conta está:
 | fica cinza e tombado | o limite de 5 horas acabou |
 | corre e pula | o limite acabou de reiniciar |
 
-Na caixa de mensagem e no cartão da conta ele segue um roteiro sorteado, então nunca repete o mesmo vai e vem. Toque (ou clique) nele para ver uma reação.
+No computador, em cima da caixa de mensagem e no cartão da conta, ele segue um roteiro sorteado, então nunca repete o mesmo vai e vem. Toque (ou clique) nele para ver uma reação.
 
-Cada conta tem o seu patinho (Clássico, De borracha, Marreco, Pêssego, Chocolate, Do mar, Noturno ou Rosa), escolhido em **Opções › Contas**, no celular ou no computador; a cor da conta vem junto. O pato da caixa de mensagem é sempre o da conta da sessão. Em **Opções › Pato** dá para deixá-lo animado, sem gracinhas, parado ou **sem pato** (ele sai da tela; no computador, a lateral mostra o ponto da cor da conta). Com a opção de reduzir movimento do celular ligada, o pato fica parado e o estado continua escrito ao lado.
+Cada conta tem o seu patinho (Clássico, De borracha, Marreco, Pêssego, Chocolate, Do mar, Noturno ou Rosa), escolhido em **Opções › Contas**, no celular ou no computador; a cor da conta vem junto. No computador, o pato em cima da caixa de mensagem é sempre o da conta da sessão. Em **Opções › Pato** dá para deixá-lo animado, sem gracinhas, parado ou **sem pato** (ele sai da tela; no computador, a lateral mostra o ponto da cor da conta). Com a opção de reduzir movimento do celular ligada, o pato fica parado e o estado continua escrito ao lado.
 
 ## O que os números significam
 

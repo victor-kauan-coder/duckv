@@ -1,5 +1,5 @@
-/* A lagoa no topo do inicio, a agua na caixa de mensagem e as formas (so no celular). */
-.lagoa, .margem { display: block; width: 100%; image-rendering: pixelated; }
+/* A lagoa no topo do inicio, a caixa de mensagem e as formas (so no celular). */
+.lagoa { display: block; width: 100%; image-rendering: pixelated; }
 .lagoa { height: calc(214px + var(--titulo, 29px) + env(safe-area-inset-top)); }
 .topo-lagoa { position: relative; margin-bottom: 8px; }
 /* com muitas contas a lagoa fica mais larga que a tela e rola de lado */
@@ -20,17 +20,18 @@
 .placas button:focus-visible { outline-offset: -3px; }
 .boas-vindas { padding: 0 12px 20px; }
 
-/* a margem encosta na caixa, de borda a borda */
-.margem { height: 57px; }
-/* o pato so aparece quando tem algo a dizer; no resto do tempo fica a linha da agua */
-.margem.fina, :root[data-pato='nenhum'] .margem { height: 21px; }
 .s-baixo { padding: 6px 0 0; gap: 0; }
 .s-baixo > .pedidos, .s-baixo > .fila-msgs, .s-baixo > .nota { margin: 0 12px 8px; }
-.s-baixo > .margem:has(+ form[hidden]) { display: none; }
 .s-baixo > .nota:last-of-type { padding-bottom: env(safe-area-inset-bottom); }
-.escrever { padding: 6px 10px calc(10px + env(safe-area-inset-bottom)); border: 0; border-radius: 0; box-shadow: none; }
-/* com pouco espaco (teclado aberto), a agua fica so na linha */
-@container sessao (max-height: 420px) { .margem { height: 21px; } }
+/* a caixa e um balao solto, numa linha so, como num chat; escrevendo, o espaco e do texto e o modelo sai */
+.escrever { grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: end; margin: 0 10px calc(10px + env(safe-area-inset-bottom)); padding: 4px; border-radius: 26px; box-shadow: none; }
+.escrever-barra { display: contents; }
+.escrever textarea { grid-column: 2; padding: 11px 6px 11px 2px; }
+.escrever .anexar { grid-column: 1; }
+.escrever :is(.anexar, textarea, .chip-modelo, .enviar) { grid-row: 3; }
+.escrever .chip-modelo { max-width: 116px; padding: 0 8px; }
+.escrever textarea:not(:placeholder-shown) ~ .escrever-barra .chip-modelo { display: none; }
+.escrever .enviar { width: 44px; min-height: 44px; margin: 0; }
 
 /* so a lagoa e os patos sao em pixel: o que se toca e se le tem canto redondo */
 :root { --r-campo: 14px; --r-cartao: 20px; --r-balao: 20px; --r-folha: 28px; }
@@ -41,7 +42,7 @@
 .botao.principal { background: var(--laranja); }
 .botao.perigo { background: color-mix(in srgb, var(--perigo) 16%, var(--fundo)); }
 .escrever .anexar { background: none; }
-.escrever .enviar[data-modo='parar'] { background: var(--laranja); color: var(--no-laranja); }
+.escrever .enviar[data-modo='parar'] { background: var(--texto); color: var(--fundo); }
 .comecar { min-height: 60px; align-items: center; padding: 7px 7px 7px 18px; border: 0; background: var(--superficie); box-shadow: none; }
 .comecar span { align-self: center; padding: 0; }
 .comecar i { width: 46px; height: 46px; }

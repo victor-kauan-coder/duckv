@@ -3,16 +3,11 @@ package io.github.duckv.app.ui
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -21,7 +16,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -31,7 +25,7 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-// A lagoa: a paisagem do inicio e a agua na borda da caixa de mensagem, na mesma grade de pixels (1 pixel = 3 dp).
+// A lagoa: a paisagem do inicio, numa grade de pixels (1 pixel = 3 dp).
 // Ela e um medidor: cada conta e uma comporta, e o nivel da agua e o que resta do limite de 5 horas. O pato boia
 // nele; trabalhando, nada; pedindo voce, sobe no cais; sem limite, dorme no fundo seco. O ceu segue a hora.
 
@@ -59,15 +53,20 @@ private val Aurora = Paisagem(lista(0x93A2D0, 0xC0A0C4, 0xF3B09A, 0xFFDDA8), cor
 private val Dia = Paisagem(lista(0x5FB4DC, 0x86CCE6, 0xB1E0EA, 0xDDF2EA), cor(0x8CC3BC), cor(0x5FA486), cor(0x3C7F62), lista(0xB9ECE4, 0x4FB3B5, 0x2B8E99, 0x1C6D7C), cor(0xF2FFFB), cor(0xFFE27A), cor(0x7C9095), cor(0x687C82), cor(0xB98A5C), cor(0x87603F), cor(0xF7FDFB), cor(0x10272A))
 private val Tarde = Paisagem(lista(0x2E3A75, 0x74427F, 0xC05468, 0xFFB066), cor(0x74476F), cor(0x483B5F), cor(0x292E49), lista(0xFFC08A, 0xB96F7E, 0x6A5480, 0x3C3D66), cor(0xFFE8C2), cor(0xFFE3A0), cor(0x5E5670), cor(0x4D465E), cor(0x9C6A50), cor(0x6B4639), cor(0xE0707A), cor(0xF3F8F4))
 
+// Nas cores do Claude o ceu nao segue a hora: papel e barro no claro, brasa no escuro, e a agua azul para o nivel saltar.
+private val Papel = Paisagem(lista(0xF5F1E8, 0xF3EADD, 0xF1E0CF, 0xEFD3BC), cor(0xE3BBA2), cor(0xCC9477), cor(0x9C6A52), lista(0xD3E2EF, 0x8DB2D6, 0x6A9BCC, 0x4A79A8), cor(0xFFFFFF), cor(0xD97757), cor(0xB9B2A2), cor(0xA39C8C), cor(0xA9805F), cor(0x7A5940), cor(0xFFFFFF), Tinta)
+private val Brasa = Paisagem(lista(0x1F1E1D, 0x292624, 0x3B2D27, 0x57392D), cor(0x4A342B), cor(0x35271F), cor(0x251D18), lista(0x7FA6CC, 0x456B92, 0x33526F, 0x243C54), cor(0xD3E2EF), cor(0xF0D9B5), cor(0x45423C), cor(0x37342F), cor(0x7A5C48), cor(0x4F3C30), cor(0x5A5248), Creme, noite = true)
+
 /** O ceu da hora de agora. No tema escuro, o dia tambem escurece: nada de clarao na tela. */
-fun paisagem(agora: Long, escuro: Boolean): Paisagem {
+fun paisagem(agora: Long, c: Cores): Paisagem {
+    if (c.claude) return if (c.escuro) Brasa else Papel
     val p = when (Calendar.getInstance().apply { timeInMillis = agora }.get(Calendar.HOUR_OF_DAY)) {
         in 5..7 -> Aurora
         in 8..16 -> Dia
         in 17..18 -> Tarde
         else -> Noite
     }
-    return if (escuro && !p.noite) p.rumoA(Noite, 0.68f) else p
+    return if (c.escuro && !p.noite) p.rumoA(Noite, 0.68f) else p
 }
 
 /** Uma conta na lagoa: quanto do limite ja foi (0 a 100), o que ela faz e quem e o pato. */
@@ -80,10 +79,6 @@ private val Contorno = cor(0x1C2A2C).toArgb()
 /** A tela de pixels: uma imagem pequena que o Canvas amplia sem borrar. */
 private class Tela(val w: Int, val h: Int) {
     val px = IntArray(w * h)
-    // onde o pato da margem esta: ele nada ate o lugar novo quando o estado muda, em vez de aparecer la
-    var xPato = -1
-    var esquerda = false
-    var quadro = -1
     private val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     fun p(x: Int, y: Int, c: Int) { if (x in 0 until w && y in 0 until h) px[y * w + x] = c }
     fun r(x: Int, y: Int, l: Int, a: Int, c: Int) { for (j in y until y + a) for (i in x until x + l) p(i, j, c) }
@@ -183,7 +178,7 @@ private fun Tela.lagoa(p: Paisagem, contas: List<Comporta>, t: Int, livre: Int, 
     val n = contas.size
     fun borda(i: Int) = (i * w / n.toFloat()).roundToInt()
     fun nivel(c: Comporta) = if (c.uso >= 100) h - 4 else (cais + 6 + (h - cais - 12) * c.uso.coerceAtLeast(0.0) / 100).roundToInt()
-    val limo = lerp(p.junta, cor(0x3E7A56), 0.55f).toArgb()
+    val limo = lerp(p.junta, p.mato, 0.45f).toArgb()
     val pedra = p.pedra.toArgb()
     val junta = p.junta.toArgb()
     contas.forEachIndexed { i, c ->
@@ -229,33 +224,6 @@ private fun Tela.lagoa(p: Paisagem, contas: List<Comporta>, t: Int, livre: Int, 
     }
 }
 
-/** A margem na caixa de mensagem: o pato da conversa na agua, fazendo o que a sessao faz. */
-private fun Tela.margem(p: Paisagem, estado: String, tipo: String?, comPato: Boolean, t: Int, salto: Int) {
-    px.fill(0)
-    val a = IntArray(p.agua.size) { p.agua[it].toArgb() }
-    val nv = h - 6
-    val nada = estado == "trabalha" || estado == "festa"
-    agua(0, w, nv, h, a, t, 0, nada)
-    if (!comPato) return
-    val fim = w - 22
-    val alvo = if (estado == "pede") fim - 4 else 7
-    if (xPato < 0) xPato = if (nada) w / 3 else alvo
-    if (quadro != t) {
-        quadro = t
-        if (nada) {
-            if (xPato <= 6) esquerda = false else if (xPato >= fim) esquerda = true
-            xPato += if (esquerda) -1 else 1
-        } else if (xPato != alvo) {
-            esquerda = alvo < xPato
-            xPato += (alvo - xPato).coerceIn(-2, 2)
-        } else esquerda = estado == "pede"
-    }
-    val alto = SALTO.getOrElse(t - salto) { 0 }
-    pato(xPato, nv - 8 - alto + (if (nada || (t / 7) % 2 == 0) 0 else 1), tipoPato(tipo), esquerda, estado, t, pes = alto > 2)
-    if (alto < 3) mergulhar(xPato, nv, a, p.brilho.toArgb(), esquerda, nada || xPato != alvo, t)
-}
-private val SALTO = listOf(0, 3, 5, 6, 6, 5, 3, 1)
-
 /** O compasso da agua: 8 quadros por segundo, parado fora da tela e com as animacoes desligadas. */
 @Composable
 private fun compasso(anda: Boolean): State<Int> {
@@ -291,17 +259,4 @@ private fun DrawScope.ampliar(tela: Tela, u: Int) =
 fun Lagoa(p: Paisagem, contas: List<Comporta>, pato: String, modifier: Modifier = Modifier, tituloAte: Dp = 280.dp) {
     val t = compasso(pato != "parado")
     PixelsVivos(modifier.fillMaxWidth(), t) { lagoa(p, contas, it, (tituloAte.value / 3).toInt(), pato != "nenhum") }
-}
-
-/**
- * O pato so aparece quando tem algo a dizer (trabalhando ou precisando de voce); no resto do tempo, e com o teclado
- * aberto ([fina]), fica a linha da agua. Tocar nele faz pular e grasnar.
- */
-@Composable
-fun Margem(p: Paisagem, estado: String, tipo: String?, pato: String, fina: Boolean = false) {
-    val comPato = pato != "nenhum" && !fina && (estado == "trabalha" || estado == "pede" || estado == "festa")
-    val t = compasso(pato != "parado")
-    var salto by remember { mutableIntStateOf(-99) }
-    val toque = Modifier.pointerInput(Unit) { detectTapGestures { salto = t.value; io.github.duckv.app.Sons.pato("quaa") } }
-    PixelsVivos(Modifier.fillMaxWidth().height(if (comPato) 57.dp else 21.dp).then(if (comPato) toque else Modifier), t) { margem(p, estado, tipo, comPato, it, salto) }
 }

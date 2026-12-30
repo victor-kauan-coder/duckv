@@ -180,7 +180,7 @@ fun Inicio(
     LaunchedEffect(focoEquipe) { if (focoEquipe != null) filtro = null }
     Box(Modifier.fillMaxSize().background(c.fundo)) {
         val rolagem = rememberScrollState()
-        val ceu = paisagem(agora, c.escuro)
+        val ceu = paisagem(agora, c)
         val barraDeStatus = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         // passada a lagoa, a barra de status volta a ter o fundo e as cores do tema
         val noCeu by remember(barraDeStatus) { derivedStateOf { rolagem.value < with(densidade) { 260.dp.toPx() } } }
@@ -712,7 +712,7 @@ private fun EstadoPilula(est: EstadoConta, cor: Color, modifier: Modifier = Modi
         modifier.clip(CircleShape).background(if (pede) c.invFundo else c.fundo).padding(start = 10.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(if (pede) Laranja else if (cansado) c.perigo else if (est.acesa) cor else c.ok))
+        Box(Modifier.size(8.dp).clip(CircleShape).background(if (pede) c.invRealce else if (cansado) c.perigo else if (est.acesa) cor else c.ok))
         Text(est.texto, style = Texto.pequeno.copy(fontWeight = FontWeight.Medium), color = if (pede) c.invTexto else c.texto, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
     }
 }

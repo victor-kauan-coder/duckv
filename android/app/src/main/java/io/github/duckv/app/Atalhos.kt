@@ -71,7 +71,7 @@ class RapidoActivity : ComponentActivity() {
         Hub.ligar()
         setContent {
             val opcoes by Hub.opcoes.collectAsState()
-            TemaClaudeV(opcoes.tema) {
+            TemaClaudeV(opcoes.tema, opcoes.cores) {
                 FolhaRapida(aoFechar = { finish() }, aoIr = ::ir)
             }
         }

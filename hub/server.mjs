@@ -131,7 +131,7 @@ let retomaveis = (Array.isArray(saved.retomar) ? saved.retomar : []).filter((r) 
 // Opcoes escolhidas no app: valem para todos os celulares pareados.
 const RAPIDAS_PADRAO = ['Pode continuar.', 'Rode os testes e me diga o resultado.', 'Resuma o que você fez até agora.', 'Faça o commit do que está pronto.', 'Explique essa última mudança.'];
 const prefs = { contas: {}, avisos: { perm: true, fim: true, reset: true, limiar: 80 }, rapidas: RAPIDAS_PADRAO, ...(readJson(PREFS_FILE, {}) || {}) };
-prefs.avisos = { perm: true, fim: true, reset: true, limiar: 80, ...(prefs.avisos || {}) };
+prefs.avisos = { perm: true, fim: true, reset: true, limiar: 80, soCelular: false, ...(prefs.avisos || {}) };
 if (!prefs.contas || typeof prefs.contas !== 'object') prefs.contas = {};
 if (!Array.isArray(prefs.rapidas)) prefs.rapidas = RAPIDAS_PADRAO;
 // Tela do computador: "agentes" diz se as sessoes podem pedir para usa-la. O que cada celular pode (nao, ver ou
@@ -191,7 +191,7 @@ function setPrefs(m) {
     }
     prefs.contas[acc.id] = atual;
   } else if (m.op === 'avisos') {
-    for (const k of ['perm', 'fim', 'reset']) if (typeof m[k] === 'boolean') prefs.avisos[k] = m[k];
+    for (const k of ['perm', 'fim', 'reset', 'soCelular']) if (typeof m[k] === 'boolean') prefs.avisos[k] = m[k];
     if (m.limiar != null) {
       if (![50, 80, 95].includes(Number(m.limiar))) return 'Limite de aviso inválido.';
       prefs.avisos.limiar = Number(m.limiar);
@@ -477,7 +477,7 @@ function snapshot() {
       plano: a.plano || null,
       cor: prefs.contas[a.id]?.cor || a.cor,
       pato: prefs.contas[a.id]?.pato || 'classico',
-      padroes: prefs.contas[a.id]?.padroes || {},
+      padroes: padroesDe(a),
       usage: a.usage,
       tokens: a.tokens,
       lastReset: a.lastReset,
@@ -1958,7 +1958,7 @@ async function abrirEquipe(m) {
   const falhas = [];
   for (const [i, conta] of ids.entries()) {
     const r = accounts.has(conta)
-      ? startSession({ account: conta, cwd: pastaDe(conta), model: m.model, effort: m.effort, mode: m.mode, cols: m.cols, rows: m.rows, name: cortar(tarefa, 50) })
+      ? startSession({ account: conta, cwd: pastaDe(conta), model: m.model, effort: m.effort, mode: m.mode || padroesDe(accounts.get(conta)).mode, cols: m.cols, rows: m.rows, name: cortar(tarefa, 50) })
       : { err: 'Conta não encontrada.' };
     if (r.err) {
       falhas.push({ conta, erro: r.err });
@@ -2803,6 +2803,11 @@ function lerEmail(a) {
     a.email = null;
   }
 }
+// Como a conta comeca uma sessao: o que foi escolhido nas Opcoes, em cima do modo inicial do agente.
+const padroesDe = (a) => {
+  const mode = agenteDe(a.agente).modoInicial;
+  return { ...(mode && { mode }), ...prefs.contas[a.id]?.padroes };
+};
 const nomeDe = (a) => prefs.contas[a.id]?.nome || (/^Conta \d+$/.test(a.nome) && a.email ? a.email.split('@')[0] : a.nome);
 
 async function consultarUso(a) {

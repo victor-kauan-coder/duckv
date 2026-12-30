@@ -1,4 +1,4 @@
-// A lagoa do celular: a paisagem do inicio e a agua na borda da caixa de mensagem (a mesma do app Android, Lagoa.kt).
+// A lagoa do celular: a paisagem do inicio (a mesma do app Android, Lagoa.kt).
 // Ela e um medidor: cada conta e uma comporta, e o nivel da agua e o que resta do limite de 5 horas. O pato boia
 // nele; trabalhando, nada; pedindo voce, sobe no cais; sem limite, dorme no fundo seco. O ceu segue a hora.
 /* global SPRITE, tipoPato, el */
@@ -10,15 +10,19 @@ const CEUS = {
   dia: { ceu: ['#5fb4dc', '#86cce6', '#b1e0ea', '#ddf2ea'], longe: '#8cc3bc', perto: '#5fa486', mato: '#3c7f62', agua: ['#b9ece4', '#4fb3b5', '#2b8e99', '#1c6d7c'], brilho: '#f2fffb', astro: '#ffe27a', pedra: '#7c9095', junta: '#687c82', madeira: '#b98a5c', sombra: '#87603f', nuvem: '#f7fdfb', texto: '#10272a' },
   tarde: { ceu: ['#2e3a75', '#74427f', '#c05468', '#ffb066'], longe: '#74476f', perto: '#483b5f', mato: '#292e49', agua: ['#ffc08a', '#b96f7e', '#6a5480', '#3c3d66'], brilho: '#ffe8c2', astro: '#ffe3a0', pedra: '#5e5670', junta: '#4d465e', madeira: '#9c6a50', sombra: '#6b4639', nuvem: '#e0707a', texto: '#f3f8f4' },
 };
+// Nas cores do Claude o ceu nao segue a hora: papel e barro no claro, brasa no escuro, e a agua azul para o nivel saltar.
+const PAPEL = { ceu: ['#f5f1e8', '#f3eadd', '#f1e0cf', '#efd3bc'], longe: '#e3bba2', perto: '#cc9477', mato: '#9c6a52', agua: ['#d3e2ef', '#8db2d6', '#6a9bcc', '#4a79a8'], brilho: '#ffffff', astro: '#d97757', pedra: '#b9b2a2', junta: '#a39c8c', madeira: '#a9805f', sombra: '#7a5940', nuvem: '#ffffff', texto: '#1a1918' };
+const BRASA = { ceu: ['#1f1e1d', '#292624', '#3b2d27', '#57392d'], longe: '#4a342b', perto: '#35271f', mato: '#251d18', agua: ['#7fa6cc', '#456b92', '#33526f', '#243c54'], brilho: '#d3e2ef', astro: '#f0d9b5', pedra: '#45423c', junta: '#37342f', madeira: '#7a5c48', sombra: '#4f3c30', nuvem: '#5a5248', texto: '#f5f4ef', noite: true };
 const BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
 const pontoDe = (x, y) => (BAYER[y & 3][x & 3] + 0.5) / 16;
 const TINTA_PATO = '#1c2a2c';
 
 const misturar = (a, b, f) =>
   '#' + [1, 3, 5].map((i) => { const x = parseInt(a.slice(i, i + 2), 16); return Math.round(x + (parseInt(b.slice(i, i + 2), 16) - x) * f).toString(16).padStart(2, '0'); }).join('');
-const temaEscuro = () => { const t = document.documentElement.dataset.tema; return t ? t === 'escuro' : matchMedia('(prefers-color-scheme: dark)').matches; };
+const temaEscuro = () => { const t = document.documentElement.dataset.tema; return t && t !== 'sistema' ? t === 'escuro' : matchMedia('(prefers-color-scheme: dark)').matches; };
 /** O ceu da hora de agora. No tema escuro, o dia tambem escurece: nada de clarao na tela. */
 function ceuDeAgora(h = new Date().getHours(), escuro = temaEscuro()) {
+  if (document.documentElement.dataset.cores !== 'lagoa') return escuro ? BRASA : PAPEL;
   const p = h >= 5 && h < 8 ? CEUS.aurora : h >= 8 && h < 17 ? CEUS.dia : h >= 17 && h < 19 ? CEUS.tarde : CEUS.noite;
   if (!escuro || p.noite) return p;
   const n = CEUS.noite;
@@ -118,7 +122,7 @@ function pintarLagoa(g, w, h, p, contas, t, livre, comPato) {
   const n = contas.length;
   const borda = (i) => Math.round((i * w) / n);
   const nivel = (c) => (c.uso >= 100 ? h - 4 : Math.round(cais + 6 + ((h - cais - 12) * Math.max(0, c.uso)) / 100));
-  const limo = misturar(p.junta, '#3e7a56', 0.55);
+  const limo = misturar(p.junta, p.mato, 0.45);
   contas.forEach((c, i) => {
     const x0 = borda(i);
     const x1 = borda(i + 1);
@@ -162,31 +166,6 @@ function pintarLagoa(g, w, h, p, contas, t, livre, comPato) {
   });
 }
 
-const SALTO = [0, 3, 5, 6, 6, 5, 3, 1];
-function pintarMargem(g, w, h, p, m, t) {
-  const { agua, pato, mergulhar } = pincel(g);
-  g.clearRect(0, 0, w, h);
-  const nv = h - 6;
-  const nada = nadando(m.estado);
-  agua(0, w, nv, h, p.agua, t, 0, nada);
-  if (!m.comPato) return;
-  const fim = w - 22;
-  const alvo = m.estado === 'pede' ? fim - 4 : 7;
-  // ele nada ate o lugar novo quando o estado muda, em vez de aparecer la
-  m.x ??= nada ? Math.floor(w / 3) : alvo;
-  if (nada) {
-    if (m.x <= 6) m.esquerda = false;
-    else if (m.x >= fim) m.esquerda = true;
-    m.x += m.esquerda ? -1 : 1;
-  } else if (m.x !== alvo) {
-    m.esquerda = alvo < m.x;
-    m.x += Math.max(-2, Math.min(2, alvo - m.x));
-  } else m.esquerda = m.estado === 'pede';
-  const alto = SALTO[t - (m.salto ?? -99)] || 0;
-  pato(m.x, nv - 8 - alto + (nada ? 0 : Math.floor(t / 7) % 2), m.pato, m.esquerda, m.estado, t, alto > 2);
-  if (alto < 3) mergulhar(m.x, nv, p.agua, p.brilho, m.esquerda, nada || m.x !== alvo, t);
-}
-
 /** Um canvas de pixels de 3 px que se redesenha 8 vezes por segundo enquanto esta na tela. */
 function telaDePixels(classe, pintar, anima) {
   const no = el('canvas', { class: classe, 'aria-hidden': 'true' });
@@ -209,5 +188,5 @@ function telaDePixels(classe, pintar, anima) {
     quadro();
   };
   new ResizeObserver(() => (quadro(), (relogio ||= setInterval(passo, 125)))).observe(no);
-  return { no, quadro, agora: () => t };
+  return { no, quadro };
 }

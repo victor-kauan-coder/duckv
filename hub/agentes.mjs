@@ -103,6 +103,7 @@ const claude = {
     ['plan', 'Só planejar'],
     ['auto', 'Automático'],
   ],
+  modoInicial: 'auto', // o das sessoes novas, enquanto a conta nao tiver outro escolhido nas Opcoes
   comandos: [
     ['/model', 'Trocar o modelo'],
     ['/effort', 'Trocar o esforço de raciocínio'],

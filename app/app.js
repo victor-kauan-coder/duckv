@@ -141,7 +141,7 @@ function pintar(no, cor) {
 }
 
 // ------------------------------------------------------------ opcoes deste celular
-const LOCAL = { tema: 'sistema', texto: 'normal', pato: 'animado', ferramentas: true };
+const LOCAL = { tema: 'sistema', cores: 'claude', texto: 'normal', pato: 'animado', ferramentas: true };
 try {
   Object.assign(LOCAL, JSON.parse(localStorage.getItem('claudev-opcoes') || '{}'));
 } catch {
@@ -150,6 +150,7 @@ try {
 function aplicarLocal() {
   const raiz = document.documentElement;
   raiz.dataset.tema = LOCAL.tema;
+  raiz.dataset.cores = LOCAL.cores;
   raiz.dataset.texto = LOCAL.texto;
   raiz.dataset.pato = LOCAL.pato;
 }
@@ -1453,15 +1454,16 @@ async function miniatura(arquivo) {
 }
 
 const TECLAS = [
+  // duas fileiras: quatro com nome e cinco com desenho (.teclas em style.css)
   ['esc', 'Esc'],
+  ['shift-tab', 'Shift+Tab'],
+  ['tab', 'Tab'],
+  ['ctrl-c', 'Ctrl+C'],
+  ['left', null, 'arrow-left', 'Seta para a esquerda'],
   ['up', null, 'arrow-up', 'Seta para cima'],
   ['down', null, 'arrow-down', 'Seta para baixo'],
-  ['left', null, 'arrow-left', 'Seta para a esquerda'],
   ['right', null, 'arrow-right', 'Seta para a direita'],
-  ['tab', 'Tab'],
-  ['shift-tab', 'Shift+Tab'],
   ['enter', null, 'key-return', 'Enter'],
-  ['ctrl-c', 'Ctrl+C'],
 ];
 
 // Acoes que apagam ou encerram pedem um segundo toque em vez de abrir um dialogo.
@@ -1815,7 +1817,6 @@ function criarSessao(id, abaInicial) {
   const teclas = el(
     'div',
     { class: 'teclas', role: 'group', 'aria-label': 'Teclas do terminal' },
-    el('button', { class: 'botao quieto voltar-controles', type: 'button', onclick: () => trocarAba('controles') }, icone('arrow-left', 18), 'Controles'),
     TECLAS.map(([tecla, texto, ic, rotulo]) =>
       el('button', { class: 'botao', type: 'button', 'aria-label': rotulo || texto, onclick: () => mandar({ t: 'key', instance: id, key: tecla }, (erro) => erro && avisar(erro)) }, ic ? icone(ic, 18) : texto),
     ),
@@ -1829,7 +1830,7 @@ function criarSessao(id, abaInicial) {
     const text = digitado.value.trim();
     if (text) mandar({ t: 'digitar', instance: id, text }, (erro) => (erro ? avisar(erro) : (digitado.value = '')));
   };
-  const painelTerminal = el('div', { class: 'painel' }, teclas, caixaTerminal, el('form', { class: 'digitar-terminal', onsubmit: digitar }, digitado, el('button', { class: 'botao principal', type: 'submit', 'aria-label': 'Digitar e apertar Enter' }, icone('arrow-up', 20))));
+  const painelTerminal = el('div', { class: 'painel do-terminal' }, caixaTerminal, teclas, el('form', { class: 'digitar-terminal', onsubmit: digitar }, digitado, el('button', { class: 'botao principal', type: 'submit', 'aria-label': 'Digitar e apertar Enter' }, icone('arrow-up', 20))));
 
   // --- controles
   const painelControles = el('div', { class: 'painel rola' });
@@ -1848,11 +1849,7 @@ function criarSessao(id, abaInicial) {
   const trocarModelo = el('button', { class: 'chip-modelo', type: 'button', onclick: () => folhaDoModelo(sessao()) }, el('span'), icone('caret-down', 14));
   const form = el('form', { class: 'escrever' }, sugestoes, prontos, campo, el('div', { class: 'escrever-barra' }, anexar, trocarModelo, enviar), escolherArquivo);
   const filaMsgs = filaDeMensagens(id, { aoTirar: fim.tirouDaFila, verTerminal: () => trocarAba('terminal') });
-  // a agua encosta na caixa; o pato da conta nada nela enquanto a sessao trabalha
-  const nado = { estado: 'parado' };
-  const agua = telaDePixels('margem', (g, w, h, t) => pintarMargem(g, w, h, ceuDeAgora(), Object.assign(nado, { comPato: LOCAL.pato !== 'nenhum' && h > 15 }), t), () => LOCAL.pato !== 'parado' && !semMovimento.matches);
-  agua.no.addEventListener('click', () => (nado.salto = agua.agora()));
-  const baixo = el('div', { class: 's-baixo' }, pedidos, nota, filaMsgs.raiz, agua.no, form);
+  const baixo = el('div', { class: 's-baixo' }, pedidos, nota, filaMsgs.raiz, form);
   const raiz = el(
     'div',
     { class: 's-tela' },
@@ -1920,7 +1917,7 @@ function criarSessao(id, abaInicial) {
   const ajustarAltura = () => {
     const alto = vista?.height || window.innerHeight; // com o teclado aberto, menos linhas: sobra lugar para o pedido
     campo.style.height = 'auto';
-    campo.style.height = `${Math.min(campo.scrollHeight + 4, alto * (alto < 560 ? 0.24 : 0.34))}px`;
+    campo.style.height = `${Math.min(campo.scrollHeight, alto * (alto < 560 ? 0.24 : 0.34))}px`;
     pintarEnviar();
   };
   // "@" cita um arquivo da pasta da sessao: a lista aparece acima da caixa enquanto se digita.
@@ -2312,9 +2309,6 @@ function criarSessao(id, abaInicial) {
     onde.firstChild.textContent = [conta.nome, pasta(s.cwd)].filter((x) => x && x !== nomeDaSessao(s)).join(', ');
     onde.setAttribute('aria-label', `${onde.textContent}. Ver os detalhes da sessão`);
     const viva = s.status !== 'ended';
-    nado.estado = !viva ? 'dorme' : precisa(s) ? 'pede' : s.status === 'working' ? 'trabalha' : 'parado';
-    nado.pato = conta.pato;
-    agua.no.classList.toggle('fina', nado.estado !== 'pede' && nado.estado !== 'trabalha');
     if (aba === 'terminal' && !s.hosted) return trocarAba('controles');
 
     fim.atualizar(s);
@@ -2352,7 +2346,7 @@ function criarSessao(id, abaInicial) {
     form.hidden = !viva || aba !== 'conversa';
     campo.disabled = anexar.disabled = !s.canSend;
     pintarEnviar();
-    campo.placeholder = !s.canSend ? 'Só leitura' : s.status === 'working' ? 'Escreva a próxima mensagem' : `Mensagem para ${agenteDaConta(conta).curto || 'o agente'}`;
+    campo.placeholder = !s.canSend ? 'Só leitura' : s.status === 'working' ? 'Próxima mensagem' : `Mensagem para ${agenteDaConta(conta).curto || 'o agente'}`;
     nota.textContent = !viva ? 'Sessão encerrada.' : s.canSend ? '' : 'Esta sessão não recebe mensagens do celular. Abra-a pelo atalho da conta, com o duckV ligado.';
     nota.hidden = !nota.textContent || aba !== 'conversa';
   }
@@ -2835,6 +2829,7 @@ function criarOpcoes() {
       grupo(
         'Aparência neste celular',
         escolhaUnica('Tema', [['sistema', 'Igual ao do celular'], ['claro', 'Claro'], ['escuro', 'Escuro']], LOCAL.tema, (v) => guardarLocal('tema', v)),
+        escolhaUnica('Cores', [['claude', 'Claude'], ['lagoa', 'Lagoa']], LOCAL.cores, (v) => guardarLocal('cores', v)),
         escolhaUnica('Tamanho do texto', [['normal', 'Normal'], ['grande', 'Grande'], ['maior', 'Maior']], LOCAL.texto, (v) => guardarLocal('texto', v)),
         escolhaUnica('Pato', [['animado', 'Animado, com gracinhas'], ['calmo', 'Sem gracinhas'], ['parado', 'Parado'], ['nenhum', 'Sem pato']], LOCAL.pato, (v) => guardarLocal('pato', v)),
         caixinha('Mostrar na conversa as ferramentas que o Claude usa', LOCAL.ferramentas, (v) => guardarLocal('ferramentas', v)),
@@ -2848,6 +2843,7 @@ function criarOpcoes() {
       grupo(
         'Avisos',
         el('p', { class: 'ajuda', text: 'Valem para todos os celulares pareados que ativaram os avisos.' }),
+        caixinha('Avisar só no celular, sem mostrar nada no computador', a.soCelular, (v) => salvar({ op: 'avisos', soCelular: v })),
         caixinha('Quando uma conta pedir permissão', a.perm, (v) => salvar({ op: 'avisos', perm: v })),
         caixinha('Quando uma sessão terminar a vez', a.fim, (v) => salvar({ op: 'avisos', fim: v })),
         caixinha('Quando um limite reiniciar', a.reset, (v) => salvar({ op: 'avisos', reset: v })),

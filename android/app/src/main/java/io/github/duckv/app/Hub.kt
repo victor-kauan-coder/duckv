@@ -564,11 +564,12 @@ data class OpcoesLocais(
     val segundoPlano: Boolean = true,
     val somBotoes: Boolean = true,
     val somPato: Boolean = true,
+    val cores: String = "claude",
 ) {
     fun gravar(p: SharedPreferences) = p.edit()
         .putString("tema", tema).putString("pato", pato)
         .putBoolean("ferramentas", ferramentas).putBoolean("segundoPlano", segundoPlano)
-        .putBoolean("somBotoes", somBotoes).putBoolean("somPato", somPato).apply()
+        .putBoolean("somBotoes", somBotoes).putBoolean("somPato", somPato).putString("cores", cores).apply()
 
     companion object {
         fun ler(p: SharedPreferences) = OpcoesLocais(
@@ -578,6 +579,7 @@ data class OpcoesLocais(
             p.getBoolean("segundoPlano", true),
             p.getBoolean("somBotoes", true),
             p.getBoolean("somPato", true),
+            p.getString("cores", "claude")!!,
         )
     }
 }

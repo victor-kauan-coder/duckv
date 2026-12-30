@@ -166,7 +166,8 @@ process.stdin.on('data', (d) => {
   }
   if (d === '\x1b[A') sel = (sel + 2) % 3;
   else if (d === '\x1b[B') sel = (sel + 1) % 3;
-  else if (d === '\x1b[Z' || d === '\x1bm') { modo = (modo + 1) % 3; log.push('shift-tab'); }
+  // no Windows o Node le Shift+Tab como Tab; o Claude Code de verdade recebe a tecla certa (Alt+M ele ja nao aceita)
+  else if (d === (process.platform === 'win32' ? '\t' : '\x1b[Z')) { modo = (modo + 1) % 3; log.push('shift-tab'); }
   else if (d === '\x1b') log.push('esc');
   else if (d.startsWith('\x1b[200~')) line += d.replace('\x1b[200~', '').replace('\x1b[201~', '');
   else if (d.startsWith('\x1b')) { /* resposta do terminal: ignora */ }
