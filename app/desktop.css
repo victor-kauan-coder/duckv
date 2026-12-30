@@ -345,6 +345,8 @@ a { color: var(--laranja-texto); text-underline-offset: 3px; }
 .sessao-linha.pede .t span { color: var(--laranja-texto); font-weight: 500; }
 .sessao-linha .lado { font: 500 11px/16px var(--ui); color: var(--tinta-v); font-variant-numeric: tabular-nums; }
 .sessao-linha .lado .icone { opacity: 0.8; }
+.so-celular { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 12px 8px 16px; font-size: 12px; color: var(--tinta-v); }
+.so-celular[hidden] { display: none; }
 .sessoes-conta .vazio-conta { padding: 6px 12px 10px 16px; font-size: 12px; color: var(--tinta-v); }
 .sessoes-conta .vazio-conta button { border: 0; background: none; padding: 0; color: var(--laranja-texto); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
 .ponto { width: 10px; height: 10px; border-radius: 50%; background: var(--contorno); flex: none; }

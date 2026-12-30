@@ -540,6 +540,7 @@ A engrenagem no topo do app abre as Opções:
 | Avisos neste celular | Manter a ligação com o app fechado e liberar da economia de bateria. |
 | Contas | Nome, cor, tipo de pato e como cada conta começa uma sessão (modelo, esforço, modo de permissão e pasta). No Claude Code, o modo começa em **Automático** enquanto você não escolher outro. |
 | Avisos | Avisar só no celular, sem cartão nem notificação no computador (um celular novo querendo se conectar ainda aparece nele); quais avisos chegam e a partir de quanto uso o reinício do limite merece aviso. |
+| Esconder do computador | As conversas que você abrir ou responder pelo celular somem da janela do duckV no computador (lista, mensagens, terminal, histórico e arquivos) até você desligar a opção. Só o celular liga e desliga; sem nenhum celular pareado, ela desliga sozinha. Protege de quem olha a janela, não de quem mexe nos arquivos do computador. |
 | Automações | A lista das automações agendadas, para criar, editar, pausar, rodar na hora e ver o histórico. |
 | Mensagens rápidas | Até 12 frases que viram botão acima da caixa de mensagem. |
 | Computadores | Trocar o que está na tela, conectar outro, mudar o nome ou desconectar. |

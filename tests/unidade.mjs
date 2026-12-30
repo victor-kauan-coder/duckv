@@ -1,7 +1,7 @@
 // Testes das pecas de seguranca que nao precisam do servidor: quem pode falar com o duckV (Host),
 // o filtro do que o celular digita, a conferencia de caminhos das previas e expressoes regulares
 // que leem texto vindo dos agentes. Inclui fuzzing com semente fixa (o mesmo sorteio a cada vez).
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -203,6 +203,18 @@ ok(['{"command":"rm -rf…', '{}', '[1]', 'null', ''].every((x) => previaLegivel
   ok(t.nomeModelo('claude-opus-5-5') === 'Opus 5.5' && t.nomeModelo('claude-haiku-4-5-20251001') === 'Haiku 4.5' && t.nomeModelo('claude-sonnet-5[1m]') === 'Sonnet 5' && t.nomeModelo('gpt-5.2-codex') === 'gpt-5.2-codex' && t.nomeModelo(null) === '', 'nome do modelo legivel, os de outros agentes ficam');
   ok(t.duracao(9e3) === '9 s' && t.duracao(184e3) === '3 min 4 s' && t.duracao(4800e3) === '1 h 20 min' && t.duracao(-5) === '0 s', 'duracao do turno por extenso');
   ok(j(t.atividadeDe({ activity: 'Bash: Roda os testes' })) === j({ titulo: 'Rodando um comando', detalhe: 'Roda os testes' }) && t.atividadeDe({}).titulo === 'Trabalhando' && t.atividadeDe({ activity: 'Pensando' }).titulo === 'Pensando', 'atividade vira frase');
+}
+
+// --- gravar enquanto outro programa le o mesmo arquivo (no Windows a troca e recusada ate ele fechar)
+{
+  const { writeJson, readJson } = await imp('lib/config.mjs');
+  const alvo = path.join(proj, 'preso.json');
+  fs.writeFileSync(alvo, '{}');
+  const leitor = spawn(process.execPath, ['-e', "const f=require('fs').openSync(process.argv[1]);process.stdout.write('x');setTimeout(()=>require('fs').closeSync(f),150)", alvo]);
+  await new Promise((r) => leitor.stdout.once('data', r));
+  let erro = null;
+  try { writeJson(alvo, { a: 1 }); } catch (e) { erro = e.code; }
+  ok(!erro && readJson(alvo).a === 1, `gravar espera quem esta lendo o arquivo${erro ? ` (${erro})` : ''}`);
 }
 
 // no Windows a pasta pode levar um instante para esvaziar (um arquivo servido acima ainda fechando): sem travar, tenta de novo

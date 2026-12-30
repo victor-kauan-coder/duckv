@@ -2844,6 +2844,7 @@ function criarOpcoes() {
         'Avisos',
         el('p', { class: 'ajuda', text: 'Valem para todos os celulares pareados que ativaram os avisos.' }),
         caixinha('Avisar só no celular, sem mostrar nada no computador', a.soCelular, (v) => salvar({ op: 'avisos', soCelular: v })),
+        caixinha('Esconder do computador as conversas que você usar pelo celular. Elas voltam a aparecer lá quando você desligar', a.particular, (v) => salvar({ op: 'avisos', particular: v })),
         caixinha('Quando uma conta pedir permissão', a.perm, (v) => salvar({ op: 'avisos', perm: v })),
         caixinha('Quando uma sessão terminar a vez', a.fim, (v) => salvar({ op: 'avisos', fim: v })),
         caixinha('Quando um limite reiniciar', a.reset, (v) => salvar({ op: 'avisos', reset: v })),
