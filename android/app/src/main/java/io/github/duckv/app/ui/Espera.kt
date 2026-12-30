@@ -1,11 +1,5 @@
 package io.github.duckv.app.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -132,10 +126,18 @@ fun semMovimento(): Boolean {
 @Composable
 private fun Asterisco(cor: Color, modifier: Modifier) {
     val parado = semMovimento()
-    val t = rememberInfiniteTransition(label = "espera")
-    val giro by t.animateFloat(0f, if (parado) 0f else 360f, infiniteRepeatable(tween(5000, easing = LinearEasing)), label = "giro")
-    val pulso by t.animateFloat(1f, if (parado) 1f else 0.82f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "pulso")
-    Canvas(modifier.graphicsLayer { rotationZ = giro; scaleX = pulso; scaleY = pulso }) {
+    // uns 15 passos por segundo: a cada quadro, a tela inteira se redesenhava enquanto o agente trabalha
+    val t by androidx.compose.runtime.produceState(0L, parado) {
+        while (!parado) {
+            androidx.compose.runtime.withFrameMillis { value = it }
+            kotlinx.coroutines.delay(50)
+        }
+    }
+    Canvas(modifier.graphicsLayer {
+        rotationZ = t % 5000 * 360f / 5000
+        val pulso = 0.91f + 0.09f * kotlin.math.cos(t % 1800 * 2 * Math.PI / 1800).toFloat()
+        scaleX = pulso; scaleY = pulso
+    }) {
         val r = size.minDimension * 0.42f
         for (g in intArrayOf(30, 90, 150)) {
             val a = Math.toRadians(g.toDouble())

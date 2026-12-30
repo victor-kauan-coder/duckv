@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -134,10 +135,37 @@ try {
   ok([r1, r2].filter((r) => r?.t === 'ack').length === 1 && [r1, r2].some((r) => /já foi respondido/.test(r?.msg || '')), 'dois celulares respondem ao mesmo pedido: so o primeiro vale');
   ok(!!(await ate(() => !tem(a) && !tem(c))), 'o pedido some dos dois');
   ok(!!(await ate(() => msgs.some((m) => /^Você (aceitou \(Pixel\)|recusou \(Tablet\)): Bash/.test(m.text)))), 'a conversa diz de qual aparelho veio a resposta');
+  // ------------------------------------------------------------ tunel da previa
+  const site = http.createServer((q, r) => r.end(`site ${q.url}`)).listen(0, '127.0.0.1');
+  await new Promise((r) => site.once('listening', r));
+  const pt = site.address().port;
+  const conversa = path.join(tmp, 'conversa.jsonl');
+  fs.writeFileSync(conversa, JSON.stringify({ type: 'assistant', uuid: 'u1', timestamp: new Date().toISOString(), message: { id: 'm1', content: [{ type: 'text', text: `Pronto: http://localhost:${pt}` }] } }) + '\n');
+  await fetch(`${base}/ingest/hook`, { method: 'POST', headers: { 'x-painel-secret': segredo }, body: JSON.stringify({ account: 'conta1', instance: 's1', event: { hook_event_name: 'UserPromptSubmit', session_id: 'sid-1', transcript_path: conversa } }) });
+  ok(!!(await ate(() => a.estado.instances.find((i) => i.id === 's1')?.previas?.portas.includes(pt), 6000)), 'o endereco localhost da conversa vira previa');
+  const tunel = (chave, porta, extra = { 'x-duckv-previa': '1' }) => new Promise((r) => {
+    const w = new WebSocket(`ws://127.0.0.1:${PORTA}/api/tunel/s1/${porta}`, { headers: { cookie: `painel=${chave}`, 'x-forwarded-for': '100.64.0.9', ...extra } });
+    w.on('open', () => r(w));
+    w.on('unexpected-response', (_, x) => r(x.statusCode));
+    w.on('error', () => r('erro'));
+  });
+  const tu = await tunel(kc, pt);
+  let veio = '';
+  tu.on?.('message', (d) => (veio += d));
+  tu.send?.('GET /oi HTTP/1.1\r\nHost: localhost\r\n\r\n');
+  ok(!!(await ate(() => veio.includes('site /oi'))), 'o celular pareado chega ao site pelo tunel');
+  ok((await tunel(kc, PORTA)) === 404 && (await tunel(kc, 22)) === 404, 'so as portas que apareceram na conversa');
+  ok((await tunel('chave-inventada', pt)) === 401, 'aparelho sem chave nao abre tunel');
+  ok(typeof (await tunel(kc, pt, {})) !== 'object', 'uma pagina no navegador, sem a marca do app, nao abre tunel');
+  await c.http('/api/desparear', {});
+  ok(!!(await ate(() => tu.readyState === 3)), 'desconectar o celular corta o tunel aberto');
+  site.closeAllConnections();
+  site.close();
+
   // ------------------------------------------------------------ tirar todos
   const antigo = link();
   const pendente = await pedir('Intruso');
-  ok((await a.pedir({ t: 'aparelhoTirarTodos' }, 1000)) === null && guardados().length === 2, 'um celular nao desconecta todos');
+  ok((await a.pedir({ t: 'aparelhoTirarTodos' }, 1000)) === null && guardados().length === 1, 'um celular nao desconecta todos');
   ok((await app.pedir({ t: 'aparelhoTirarTodos' }))?.t === 'ack' && guardados().length === 0, 'o computador desconecta todos de uma vez');
   ok(!!(await ate(() => a.fechou === 4001 && c.fechou === 4001)) && (await a.http('/api/state')).status === 401 && (await c.http('/api/state')).status === 401, 'todos caem na hora e nenhuma chave entra mais');
   const intruso = await (await fetch(`${base}/api/parear/espera`, { method: 'POST', body: JSON.stringify({ espera: pendente.espera }) })).json();

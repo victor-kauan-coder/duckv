@@ -4482,11 +4482,24 @@ function entrarNaConta(c) {
   mandar({ t: 'login', account: c.id, cols: 100, rows: 30 }, (erro, r) => {
     if (erro) return avisar(erro);
     if (r.instance) return area.abrir(r.instance, { modo: S.desktop ? 'terminal' : 'conversa' });
-    const { d, corpo, pe, form } = dialogo(`Entrar em ${c.nome}`, 'A página de entrada abriu no navegador. Entre na conta e copie o código que ela mostra no fim.');
+    // aberta neste computador, a pagina volta sozinha para o Claude Code; de outro lugar, sobra o codigo para colar
+    const direto = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && r.direto;
+    const pagina = direto ? direto.url : r.url;
+    const pronto = (rr) => (avisar(`Pronto: ${rr.email || c.nome}`), d.close());
+    const { d, corpo, pe, form } = dialogo(`Entrar em ${c.nome}`, direto ? 'Autorize na página do Claude. O duckV percebe sozinho e termina aqui.' : 'A página de entrada abriu no navegador. Entre na conta e copie o código que ela mostra no fim.');
     const codigo = el('input', { type: 'text', autocomplete: 'off', spellcheck: false, placeholder: 'Cole o código aqui', 'aria-label': 'Código da página de entrada' });
     const erroC = el('p', { class: 'erro', role: 'alert', hidden: true });
-    corpo.append(el('p', null, el('a', { href: r.url, target: '_blank', rel: 'noopener noreferrer', text: 'Abrir a página de entrada de novo' })), codigo, erroC);
+    const deNovo = el('p', null, el('a', { href: pagina, target: '_blank', rel: 'noopener noreferrer', text: 'Abrir a página de entrada de novo' }));
     const ok = el('button', { class: 'botao principal', type: 'submit', text: 'Entrar' });
+    if (direto) {
+      corpo.append(el('div', { class: 'entrar-espera', role: 'status' }, miniPato('trabalha'), el('span', { text: 'Esperando você autorizar…' })), deNovo, erroC);
+      ok.hidden = true;
+      mandar({ t: 'loginEsperar', account: c.id }, (e, rr) => {
+        if (!d.open) return;
+        if (e) return Object.assign(erroC, { hidden: false, textContent: e });
+        pronto(rr);
+      });
+    } else corpo.append(deNovo, codigo, erroC);
     pe.append(el('button', { class: 'botao texto', type: 'button', text: 'Cancelar', onclick: () => d.close() }), ok);
     form.addEventListener('submit', (ev) => {
       ev.preventDefault();
@@ -4494,13 +4507,12 @@ function entrarNaConta(c) {
       mandar({ t: 'loginCodigo', account: c.id, codigo: codigo.value.trim() }, (e, rr) => {
         ok.disabled = false;
         if (e) return Object.assign(erroC, { hidden: false, textContent: e });
-        avisar(`Pronto: ${rr.email || c.nome}`);
-        d.close();
+        pronto(rr);
       });
     });
-    window.open(r.url, '_blank', 'noopener');
+    window.open(pagina, '_blank', 'noopener');
     d.showModal();
-    codigo.focus();
+    if (!direto) codigo.focus();
   });
 }
 

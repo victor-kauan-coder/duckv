@@ -12,7 +12,7 @@ const { hostPermitido } = await imp('hub/rede.mjs');
 const { textoPerigoso, previaLegivel } = await imp('hub/filtro.mjs');
 const { agenteDe, catalogo } = await imp('hub/agentes.mjs');
 const pv = await imp('hub/previas.mjs');
-const { parseEntry } = await imp('hub/transcript.mjs');
+const { parseEntry, scanWindowTokens } = await imp('hub/transcript.mjs');
 const ok = (c, m) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m}`); if (!c) process.exitCode = 1; };
 const WIN = process.platform === 'win32';
 // Sorteio repetivel (mulberry32): uma falha encontrada aqui volta igual na proxima execucao.
@@ -99,7 +99,7 @@ for (const nome of ['index.html::$DATA', 'index.html.', 'index.html ', 'CON', 'N
   const r = resposta();
   let erro = null;
   try {
-    pv.servirDaPasta(r, inst, encodeURIComponent(nome).replace(/%25/g, '%'), {});
+    pv.servirDaPasta({ headers: {}, on() {} }, r, inst, encodeURIComponent(nome).replace(/%25/g, '%'), {});
   } catch (e) {
     erro = e;
   }
@@ -115,7 +115,7 @@ if (WIN) {
   const curto = lista.split(/\r?\n/).map((l) => l.trim().split(/\s+/)).find((p) => p.at(-1) === '.segredos' && /~\d/.test(p.at(-2) || ''))?.at(-2);
   if (curto) {
     const r = resposta();
-    pv.servirDaPasta(r, inst, `${curto}/chave.json`, {});
+    pv.servirDaPasta({ headers: {}, on() {} }, r, inst, `${curto}/chave.json`, {});
     ok(r.status === 404 && !r.corpo.includes('SEGREDO'), `pasta escondida pelo nome curto 8.3 (${curto}) continua escondida`);
   } else ok(true, 'nomes curtos 8.3 desligados neste disco (o caso e testado onde estiverem ligados)');
 }
@@ -132,7 +132,7 @@ if (WIN) {
   }
   if (criou) {
     const r = resposta();
-    pv.servirDaPasta(r, inst, 'atalho/segredo.html', {});
+    pv.servirDaPasta({ headers: {}, on() {} }, r, inst, 'atalho/segredo.html', {});
     ok(r.status === 404 && !r.corpo.includes('SEGREDO'), 'atalho para pasta vizinha (C:\\proj-segredos) e recusado');
   } else ok(true, 'atalho para pasta vizinha: sistema nao deixou criar o atalho (pulado)');
 }
@@ -203,6 +203,36 @@ ok(['{"command":"rm -rf…', '{}', '[1]', 'null', ''].every((x) => previaLegivel
   ok(t.nomeModelo('claude-opus-5-5') === 'Opus 5.5' && t.nomeModelo('claude-haiku-4-5-20251001') === 'Haiku 4.5' && t.nomeModelo('claude-sonnet-5[1m]') === 'Sonnet 5' && t.nomeModelo('gpt-5.2-codex') === 'gpt-5.2-codex' && t.nomeModelo(null) === '', 'nome do modelo legivel, os de outros agentes ficam');
   ok(t.duracao(9e3) === '9 s' && t.duracao(184e3) === '3 min 4 s' && t.duracao(4800e3) === '1 h 20 min' && t.duracao(-5) === '0 s', 'duracao do turno por extenso');
   ok(j(t.atividadeDe({ activity: 'Bash: Roda os testes' })) === j({ titulo: 'Rodando um comando', detalhe: 'Roda os testes' }) && t.atividadeDe({}).titulo === 'Trabalhando' && t.atividadeDe({ activity: 'Pensando' }).titulo === 'Pensando', 'atividade vira frase');
+}
+
+// --- tokens da janela: conversas de centenas de MB, em que so o que foi acrescentado pode ser lido
+{
+  const dir = path.join(proj, 'tokens');
+  const f = path.join(dir, 'projects', 'p', 'c.jsonl');
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  const T = Date.now();
+  const resp = (id, min, out) => JSON.stringify({ type: 'assistant', timestamp: new Date(T - min * 60000).toISOString(), message: { id, usage: { input_tokens: 1, output_tokens: out } } }) + '\n';
+  const imagem = (min) => JSON.stringify({ type: 'user', timestamp: new Date(T - min * 60000).toISOString(), message: { content: 'ação '.repeat(20000) } }) + '\n';
+  let vez = T;
+  const cache = new Map();
+  // o relogio anda a cada soma: a lista de arquivos vale por 2 s
+  const somar = (desde = T - 5 * 3600e3) => { const real = Date.now; Date.now = () => (vez += 5000); try { return scanWindowTokens(dir, desde, cache); } finally { Date.now = real; } };
+  fs.writeFileSync(f, resp('velha', 600, 1000) + imagem(599).repeat(100) + resp('a', 60, 10) + imagem(50) + resp('b', 40, 20));
+  const real = fs.readSync;
+  let lidos = 0;
+  fs.readSync = (...x) => { const n = real(...x); lidos += n; return n; };
+  ok(somar().out === 30 && lidos < fs.statSync(f).size / 2, 'soma so a janela, sem ler a conversa inteira');
+  const nova = resp('c', 1, 5);
+  fs.appendFileSync(f, nova.slice(0, 40));
+  ok(somar().out === 30, 'resposta gravada pela metade espera o resto');
+  lidos = 0;
+  fs.appendFileSync(f, nova.slice(40) + resp('b', 40, 25));
+  const r = somar();
+  ok(r.out === 40 && r.msgs === 3 && lidos < 1000, `depois, le so o que foi acrescentado (${lidos} bytes) e troca a resposta repetida`);
+  ok(somar(T - 24 * 3600e3).out === 1040, 'janela que passa a comecar antes conta o que ficou para tras');
+  fs.writeFileSync(f, resp('d', 2, 7));
+  ok(somar().out === 7, 'conversa reescrita menor e lida de novo');
+  fs.readSync = real;
 }
 
 // --- gravar enquanto outro programa le o mesmo arquivo (no Windows a troca e recusada ate ele fechar)

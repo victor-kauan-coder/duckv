@@ -1,12 +1,15 @@
 // Previas e arquivos de cada sessao, para ver no celular sem ir ao computador.
 // - Previa: um servidor de desenvolvimento em localhost:porta que apareceu na conversa
-//   (o Vite, o Next, um "npm run dev"...). O celular busca as paginas por aqui.
+//   (o Vite, o Next, um "npm run dev"...). O celular chega nele por um tunel que passa por aqui.
 // - Arquivo: algo que o agente criou ou editou dentro da pasta do projeto (HTML, imagem, SVG, PDF).
 // - Artefato: um link de artefato do claude.ai que apareceu na conversa (abre no navegador do celular).
 // So entra na lista o que apareceu na propria sessao, e so celulares pareados chegam aqui.
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
+import net from 'node:net';
+import { pipeline } from 'node:stream';
+import { createWebSocketStream } from 'ws';
 
 const LOCAL = /\bhttps?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):(\d{4,5})\b/g;
 const ARTEFATO = /https:\/\/claude\.ai\/(?:code\/)?artifact\/[\w-]{6,80}/g;
@@ -96,7 +99,56 @@ export function dentroDoProjeto(inst, caminho) {
 /** O que o celular recebe no estado da sessao. */
 export const publico = (inst) => (inst.previas ? { portas: inst.previas.portas, arquivos: inst.previas.arquivos, artefatos: inst.previas.artefatos } : null);
 
-/** GET /api/previa/<porta>/<caminho>: repassa ao servidor de desenvolvimento, sem levar a chave do celular. */
+// "localhost", e nao 127.0.0.1: no Windows o Vite atende so em ::1. Tenta os dois.
+const local = (porta) => ({ host: 'localhost', port: porta, autoSelectFamily: true });
+
+export const temPorta = (inst, porta) => lista(inst).portas.includes(porta);
+
+/**
+ * /api/tunel/<sessao>/<porta>: cada conexao que a previa abre no celular vira uma conexao ao servidor de
+ * desenvolvimento. Passam os bytes como sao: login, formularios, envio de arquivo e atualizacao ao vivo funcionam.
+ */
+export function tunel(ws, porta) {
+  const celular = createWebSocketStream(ws);
+  const servidor = net.connect(local(porta));
+  let ligou = false;
+  servidor.once('connect', () => {
+    ligou = true;
+    pipeline(celular, servidor, celular, () => {});
+  });
+  servidor.on('error', () => {
+    if (ligou) return;
+    const aviso = 'O servidor desta página não respondeu. Ele ainda está ligado no computador?';
+    celular.end(`HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${Buffer.byteLength(aviso)}\r\nConnection: close\r\n\r\n${aviso}`);
+  });
+  celular.on('error', () => servidor.destroy());
+  celular.on('close', () => servidor.destroy());
+}
+
+/** Manda um arquivo do disco, inteiro ou so o trecho pedido (Range): e o que deixa avancar um video. */
+export function enviarArquivo(req, res, caminho, tamanho, base) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  let ini = 0;
+  let fim = tamanho - 1;
+  if (m && (m[1] || m[2])) {
+    if (m[1]) {
+      ini = Number(m[1]);
+      if (m[2]) fim = Math.min(Number(m[2]), tamanho - 1);
+    } else ini = Math.max(0, tamanho - Number(m[2]));
+    if (ini > fim || ini >= tamanho) {
+      res.writeHead(416, { ...base, 'Content-Range': `bytes */${tamanho}` });
+      return res.end();
+    }
+    res.writeHead(206, { ...base, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${ini}-${fim}/${tamanho}`, 'Content-Length': fim - ini + 1 });
+  } else res.writeHead(200, { ...base, 'Accept-Ranges': 'bytes', 'Content-Length': tamanho });
+  if (req.method === 'HEAD') return res.end();
+  const fluxo = fs.createReadStream(caminho, { start: ini, end: fim });
+  fluxo.on('error', () => res.destroy());
+  req.on('close', () => fluxo.destroy());
+  fluxo.pipe(res);
+}
+
+/** GET /api/previa/<porta>/<caminho>, dos apps ate a 2.29: repassa ao servidor de desenvolvimento, sem levar a chave do celular. */
 export function repassar(req, res, inst, porta, caminho, cabecalhosSeguros) {
   if (!lista(inst).portas.includes(porta)) {
     res.writeHead(404, cabecalhosSeguros);
@@ -104,8 +156,7 @@ export function repassar(req, res, inst, porta, caminho, cabecalhosSeguros) {
   }
   const pedido = http.request(
     {
-      host: '127.0.0.1',
-      port: porta,
+      ...local(porta),
       method: 'GET',
       path: caminho || '/',
       headers: { accept: req.headers.accept || '*/*', 'accept-language': req.headers['accept-language'] || 'pt-BR', 'user-agent': req.headers['user-agent'] || 'duckV' },
@@ -128,7 +179,7 @@ export function repassar(req, res, inst, porta, caminho, cabecalhosSeguros) {
 }
 
 /** GET /api/pasta/<caminho>: um arquivo da pasta do projeto (e o que a pagina dele carrega junto). */
-export function servirDaPasta(res, inst, caminho, cabecalhosSeguros) {
+export function servirDaPasta(req, res, inst, caminho, cabecalhosSeguros) {
   const rel = dentroDoProjeto(inst, decodeURIComponent(caminho || ''));
   const tipo = rel && TIPOS[path.extname(rel).toLowerCase()];
   if (!tipo) {
@@ -150,6 +201,5 @@ export function servirDaPasta(res, inst, caminho, cabecalhosSeguros) {
     res.writeHead(404, cabecalhosSeguros);
     return res.end('O arquivo nao esta mais no computador.');
   }
-  res.writeHead(200, { 'Content-Type': tipo, 'Content-Length': st.size, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-  fs.createReadStream(alvo).on('error', () => res.destroy()).pipe(res);
+  enviarArquivo(req, res, alvo, st.size, { 'Content-Type': tipo, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
 }

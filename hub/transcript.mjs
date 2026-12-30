@@ -342,7 +342,7 @@ export class TaskTracker {
   }
 }
 
-function walk(dir, sinceMs, out, depth = 0) {
+function walk(dir, out, depth = 0) {
   let entries;
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -352,11 +352,11 @@ function walk(dir, sinceMs, out, depth = 0) {
   for (const ent of entries) {
     const full = path.join(dir, ent.name);
     if (ent.isDirectory()) {
-      if (depth < 5) walk(full, sinceMs, out, depth + 1);
+      if (depth < 5) walk(full, out, depth + 1);
     } else if (ent.name.endsWith('.jsonl')) {
       try {
         const st = fs.statSync(full);
-        if (st.mtimeMs >= sinceMs) out.push({ full, mtimeMs: st.mtimeMs, size: st.size });
+        out.push({ full, mtimeMs: st.mtimeMs, size: st.size });
       } catch {
         /* arquivo sumiu */
       }
@@ -364,11 +364,66 @@ function walk(dir, sinceMs, out, depth = 0) {
   }
 }
 
-// Soma os tokens gastos por uma conta desde `sinceMs`, lendo os historicos da
-// pasta da conta. `cache` (Map) evita reler arquivos que nao mudaram; `aceita(arquivo)` filtra.
+// A pasta padrao do Claude Code e somada para cada conta: numa mesma rodada, e percorrida uma vez so.
+let percorridas = { at: 0, map: new Map() };
+function historicosDe(dir) {
+  if (Date.now() - percorridas.at > 2000) percorridas = { at: Date.now(), map: new Map() };
+  if (!percorridas.map.has(dir)) {
+    const out = [];
+    walk(dir, out);
+    percorridas.map.set(dir, out);
+  }
+  return percorridas.map.get(dir);
+}
+
+const BLOCO = 4 * 1024 * 1024;
+
+// Onde comecar a ler um historico para achar tudo desde `sinceMs`: volta do fim, espiando a hora de um pedaco a cada
+// bloco. O arquivo so cresce no fim, em ordem de hora; uma conversa pode passar de 1 GB.
+function inicioDaJanela(fd, size, sinceMs) {
+  const espia = Buffer.alloc(256 * 1024);
+  for (let pos = size - BLOCO; pos > 0; pos -= BLOCO) {
+    const n = fs.readSync(fd, espia, 0, espia.length, pos);
+    // a mais recente do pedaco: um registro pode citar horas antigas dentro dele
+    const horas = [...espia.toString('latin1', 0, n).matchAll(/"timestamp":"(\d{4}-[^"]{10,30})"/g)].map((m) => Date.parse(m[1]) || Infinity);
+    if (horas.length && Math.max(...horas) < sinceMs) return pos;
+  }
+  return 0;
+}
+
+// Le de c.pos ate `size`, em blocos, e anota em c.rows o uso de cada resposta. A linha ainda sem fim fica para a proxima.
+function lerUso(fd, size, c) {
+  const buf = Buffer.alloc(BLOCO);
+  let resto = [];
+  let pos = c.pos;
+  while (pos < size) {
+    const n = fs.readSync(fd, buf, 0, Math.min(BLOCO, size - pos), pos);
+    if (!n) break;
+    let de = 0;
+    for (let nl = buf.indexOf(10); nl >= 0 && nl < n; nl = buf.indexOf(10, de)) {
+      const pedaco = buf.subarray(de, nl);
+      const linha = resto.length ? Buffer.concat([...resto, pedaco]) : pedaco;
+      resto = [];
+      de = nl + 1;
+      c.pos = pos + de;
+      if (!linha.includes('"usage"')) continue;
+      try {
+        const e = JSON.parse(linha.toString('utf8'));
+        const u = e.type === 'assistant' && e.message?.id && usageOf(e.message.usage);
+        if (u) c.rows.set(e.message.id, [Date.parse(e.timestamp) || 0, u.in, u.out, u.cw, u.cr]);
+      } catch {
+        /* linha cortada no comeco da janela, ou corrompida */
+      }
+    }
+    if (de < n) resto.push(Buffer.from(buf.subarray(de, n)));
+    pos += n;
+  }
+}
+
+// Soma os tokens gastos por uma conta desde `sinceMs`, lendo os historicos da pasta da conta. `cache` (Map) guarda ate
+// onde cada arquivo foi lido: depois da primeira vez, so o que foi acrescentado e lido. `aceita(arquivo)` filtra.
 export function scanWindowTokens(accountDir, sinceMs, cache, aceita) {
-  let files = [];
-  walk(path.join(accountDir, 'projects'), sinceMs, files);
+  let files = historicosDe(path.join(accountDir, 'projects')).filter((f) => f.mtimeMs >= sinceMs);
   if (aceita) files = files.filter((f) => aceita(f.full));
   const seen = new Set();
   const total = { in: 0, out: 0, cw: 0, cr: 0, msgs: 0 };
@@ -376,27 +431,20 @@ export function scanWindowTokens(accountDir, sinceMs, cache, aceita) {
   for (const f of files) {
     alive.add(f.full);
     let c = cache.get(f.full);
-    if (!c || c.mtimeMs !== f.mtimeMs || c.size !== f.size) {
-      const rows = new Map();
-      let text = '';
+    if (!c || c.mtimeMs !== f.mtimeMs || c.size !== f.size || sinceMs < c.desde) {
+      let fd;
       try {
-        text = fs.readFileSync(f.full, 'utf8');
+        fd = fs.openSync(f.full, 'r');
+        // arquivo novo, reescrito menor, ou janela que passou a comecar antes: le de novo desde o comeco dela
+        if (!c || f.size < c.pos || sinceMs < c.desde) c = { pos: inicioDaJanela(fd, f.size, sinceMs), desde: sinceMs, rows: new Map() };
+        lerUso(fd, f.size, c);
       } catch {
         continue;
+      } finally {
+        if (fd !== undefined) fs.closeSync(fd);
       }
-      for (const line of text.split('\n')) {
-        if (!line.includes('"usage"')) continue;
-        try {
-          const e = JSON.parse(line);
-          if (e.type !== 'assistant' || !e.message?.id) continue;
-          const u = usageOf(e.message.usage);
-          if (!u) continue;
-          rows.set(e.message.id, [Date.parse(e.timestamp) || 0, u.in, u.out, u.cw, u.cr]);
-        } catch {
-          /* ignora */
-        }
-      }
-      c = { mtimeMs: f.mtimeMs, size: f.size, rows };
+      c.mtimeMs = f.mtimeMs;
+      c.size = f.size;
       cache.set(f.full, c);
     }
     for (const [id, r] of c.rows) {

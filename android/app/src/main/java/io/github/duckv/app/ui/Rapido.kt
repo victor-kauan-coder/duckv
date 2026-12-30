@@ -1,6 +1,8 @@
 package io.github.duckv.app.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -8,28 +10,31 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -44,13 +49,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -200,67 +212,91 @@ private fun Escolhas(e: Estado, contaInicial: String?, noApp: Boolean, ir: (Dest
         }
     }
 
+    val modoPato = Hub.opcoes.collectAsState().value.pato
+    val margem = Modifier.padding(horizontal = 16.dp)
     Column {
     Column(
-        Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+        Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        // 1. a tarefa: vira a primeira mensagem da sessao
-        Column {
-            Text(
-                if (todas) "O que a equipe deve fazer?" else "O que vamos fazer?",
-                style = Texto.rotulo.copy(fontWeight = FontWeight.SemiBold), color = c.texto, modifier = Modifier.padding(bottom = 8.dp),
-            )
-            OutlinedTextField(
-                texto, { texto = it.take(8000); erroTexto = null }, Modifier.fillMaxWidth().focusRequester(foco),
-                placeholder = { Text(if (todas) "Ex.: revise o app inteiro e corrija o que estiver quebrado" else "Ex.: rode os testes e corrija o que falhar", color = c.apoio) },
-                minLines = 2, maxLines = 6, isError = erroTexto != null,
-                supportingText = {
+        // 1. a tarefa: vira a primeira mensagem da sessao. O pato de quem vai fazer espera em pe na borda da caixa.
+        Column(margem) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Column(Modifier.weight(1f).padding(bottom = 14.dp)) {
+                    Text(if (todas) "O que a equipe vai fazer?" else "O que vamos fazer?", style = Texto.tela, color = c.texto, modifier = Modifier.semantics { heading() })
                     Text(
-                        erroTexto ?: if (todas) "Obrigatório. As contas dividem a tarefa entre si." else "Em branco, a conversa abre esperando você.",
-                        color = if (erroTexto != null) c.perigo else c.apoio,
+                        erroTexto ?: if (todas) "As contas dividem a tarefa entre si." else "Ou abra em branco e converse depois.",
+                        style = Texto.apoio, color = if (erroTexto != null) c.perigo else c.apoio, modifier = Modifier.padding(top = 2.dp),
                     )
-                },
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                shape = FormaBotao, colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
-            )
-        }
-
-        // 2. a conta
-        Column {
-            CabecalhoAjuste(
-                "Conta",
-                when {
-                    todas -> plural(equipe.size, "conta juntas", "contas juntas")
-                    escolha == AUTO && auto != null -> "Agora seria ${auto.nome}"
-                    else -> null
-                },
-            )
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChipConta("Automática", null, escolha == AUTO, { escolha = AUTO; Hub.contaRapida = AUTO }) {
-                    Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp))
                 }
-                for (ct in e.contas) ChipConta(ct.nome, usoCurto(ct), escolha == ct.id, { escolha = ct.id; Hub.contaRapida = ct.id }, habilitado = ct.instalado) {
-                    Marca(Color(ct.cor), tamanho = 10.dp)
-                }
-                if (equipe.size >= 2) ChipConta("Todas as contas", null, todas, { escolha = TODAS; Hub.contaRapida = TODAS }) {
-                    Patinhos(equipe)
+                if (modoPato != "nenhum") {
+                    if (todas) Patinhos(equipe, Modifier.offset(y = 2.dp), alto = 44.dp)
+                    else conta?.let {
+                        Pato(if (texto.isBlank()) "parado" else "trabalha", modoPato, Color(it.cor), Modifier.offset(y = 2.dp).size(width = 104.dp, height = 58.dp), tipo = it.pato, repouso = 0.8f)
+                    }
                 }
             }
-            // a mesma escolha da tela Nova: num repositorio git, cada pato no seu branch
-            if (todas) Chave(
-                "Uma cópia por pato", isolar,
-                "Num repositório git, cada conta trabalha no seu branch, numa cópia da pasta, e você junta o melhor depois. Sem git, todas usam a mesma pasta.",
-            ) { isolar = it }
+            var focado by remember { mutableStateOf(false) }
+            val borda by animateColorAsState(if (erroTexto != null) c.perigo else if (focado) c.vazio else c.linha, label = "borda")
+            BasicTextField(
+                texto, { texto = it.take(8000); erroTexto = null },
+                Modifier.fillMaxWidth().clip(FormaCaixa).background(c.superficie).border(2.dp, borda, FormaCaixa).focusRequester(foco).onFocusChanged { focado = it.isFocused },
+                textStyle = Texto.corpo.copy(color = c.texto), minLines = 2, maxLines = 7, cursorBrush = SolidColor(c.primario),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                decorationBox = { dentro ->
+                    Box(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+                        if (texto.isEmpty()) Text(if (todas) "Revise o app inteiro e corrija o que estiver quebrado" else "Rode os testes e corrija o que falhar", style = Texto.corpo, color = c.apoio)
+                        dentro()
+                    }
+                },
+            )
         }
 
-        // 3. a pasta
+        // 2. a conta: cada uma na sua lagoa, com a agua no nivel do limite que resta. A escolhida nada.
         Column {
-            CabecalhoAjuste("Pasta", cwd.takeIf { it.isNotEmpty() }?.let { if (it.length > 34) "…" + it.takeLast(33) else it })
-            if (pastas.isEmpty()) Text("Nenhuma pasta usada ainda. Toque em Mais opções para procurar no computador.", style = Texto.apoio, color = c.apoio)
-            else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (f in pastas) ChipConta(pasta(f).ifEmpty { f }, null, cwd == f, { cwd = f }, descricao = f) {
-                    Icon(Icons.Rounded.Folder, null, Modifier.size(18.dp))
+            Text("Quem faz", style = Texto.rotulo, color = c.texto, modifier = margem.padding(bottom = 10.dp).semantics { heading() })
+            val rolagem = rememberScrollState()
+            val largura = larguraConta
+            val passo = with(LocalDensity.current) { (largura + 10.dp).roundToPx() }
+            LaunchedEffect(Unit) {
+                // a escolha guardada ja aparece, mesmo la no fim da fila
+                val i = if (todas) e.contas.size + 1 else e.contas.indexOfFirst { it.id == escolha } + 1
+                if (i > 1) rolagem.scrollTo((i - 1) * passo)
+            }
+            Row(Modifier.horizontalScroll(rolagem).then(margem).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                fun lagoa(ct: Conta, nada: Boolean) = Comporta(ct.cinco?.pct ?: 0.0, if (nada) "trabalha" else if (ct.semLogin) "dorme" else "parado", ct.pato)
+                val comPato = modoPato != "nenhum"
+                CartaoConta("Automática", auto?.let { "usa ${it.nome}" } ?: "nenhuma conta", listOfNotNull(auto?.let { lagoa(it, escolha == AUTO) }), comPato, escolha == AUTO, automatica = true) { escolha = AUTO; Hub.contaRapida = AUTO }
+                for (ct in e.contas) CartaoConta(
+                    ct.nome, when { !ct.instalado -> "não instalado"; ct.semLogin -> "saiu do login"; else -> ct.cinco?.pct?.let { "${it.toInt()}% usado" } ?: "sem leitura" },
+                    listOf(lagoa(ct, escolha == ct.id)), comPato, escolha == ct.id, habilitado = ct.instalado, alerta = ct.semLogin,
+                ) { escolha = ct.id; Hub.contaRapida = ct.id }
+                if (equipe.size >= 2) CartaoConta("Todas juntas", plural(equipe.size, "conta", "contas"), equipe.take(4).map { lagoa(it, todas) }, comPato, todas) { escolha = TODAS; Hub.contaRapida = TODAS }
+            }
+            // a mesma escolha da tela Nova: num repositorio git, cada pato no seu branch
+            if (todas) Box(margem.padding(top = 8.dp)) {
+                Chave(
+                    "Uma cópia por pato", isolar,
+                    "Num repositório git, cada conta trabalha no seu branch, numa cópia da pasta, e você junta o melhor depois. Sem git, todas usam a mesma pasta.",
+                ) { isolar = it }
+            }
+        }
+
+        // 3. a pasta, com o lugar dela: duas pastas de mesmo nome nao se confundem
+        Column {
+            Text("Onde", style = Texto.rotulo, color = c.texto, modifier = margem.padding(bottom = 10.dp).semantics { heading() })
+            if (pastas.isEmpty()) Text("Nenhuma pasta usada ainda. Toque em Mais opções para procurar no computador.", style = Texto.apoio, color = c.apoio, modifier = margem)
+            else Row(Modifier.horizontalScroll(rememberScrollState()).then(margem).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (f in pastas) Row(
+                    Modifier.cartela(cwd == f) { cwd = f }.semantics { contentDescription = f }.heightIn(min = 60.dp).padding(start = 14.dp, end = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PixelArte(PASTA, Modifier.size(width = 28.dp, height = 22.dp), mapOf('#' to c.texto, 'o' to c.primario, 'l' to lerp(c.primario, Color.White, 0.35f)))
+                    Column(Modifier.widthIn(max = 180.dp).padding(start = 12.dp)) {
+                        Text(pasta(f).ifEmpty { f }, style = Texto.rotulo, color = c.texto, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val onde = lugarDaPasta(f)
+                        if (onde.isNotEmpty()) Text(onde, style = Texto.pequeno, color = c.apoio, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
@@ -268,7 +304,7 @@ private fun Escolhas(e: Estado, contaInicial: String?, noApp: Boolean, ir: (Dest
         // 4. as sessoes vivas da conta escolhida (ou de todas)
         val vivas = (if (todas) e.sessoes.filter { it.viva && !it.remota } else e.vivas(conta?.id.orEmpty()))
             .sortedWith(compareByDescending<Sessao> { it.precisa }.thenByDescending { it.status == "working" }.thenByDescending { it.inicio })
-        if (!noApp) Column {
+        if (!noApp) Column(margem) {
             TituloSecao(if (todas) "Sessões das contas" else "Sessões de ${conta?.nome ?: "nenhuma conta"}")
             if (vivas.isEmpty()) Text(
                 if (todas) "Nenhuma sessão aberta agora." else "Nenhuma sessão aberta em ${conta?.nome ?: "nenhuma conta"}.",
@@ -298,7 +334,7 @@ private fun Escolhas(e: Estado, contaInicial: String?, noApp: Boolean, ir: (Dest
                         texto.isBlank() -> "Abrir sessão"
                         else -> "Começar"
                     },
-                    ::abrir, Modifier.weight(1f).padding(start = 8.dp), if (abrindo || texto.isBlank()) Icons.Rounded.Add else Icons.AutoMirrored.Rounded.Send, Peso.Principal, altura = 48.dp,
+                    ::abrir, Modifier.weight(1f).padding(start = 8.dp), if (abrindo || texto.isBlank()) Icons.Rounded.Add else Icons.AutoMirrored.Rounded.Send, Peso.Principal, altura = 56.dp,
                     habilitado = e.host.disponivel && !abrindo && cwd.isNotEmpty() && (todas || conta != null),
                 )
             }
@@ -306,36 +342,51 @@ private fun Escolhas(e: Estado, contaInicial: String?, noApp: Boolean, ir: (Dest
     }
 }
 
-/** Chip de escolha com um icone a esquerda e, quando houver, um numero de apoio ao lado do nome. */
+/** Cresce com a letra do celular, para o nome da conta caber. */
+private val larguraConta @Composable get() = 136.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
+private val FormaCaixa = RoundedCornerShape(24.dp)
+
+private val PASTA = listOf(
+    ".####.......",
+    "#llll#......",
+    "#lllll#####.",
+    "#oooooooooo#",
+    "#llllllllll#",
+    "#oooooooooo#",
+    "#oooooooooo#",
+    "#oooooooooo#",
+    ".##########.",
+)
+
+/** As duas pastas acima: "Code › claudev". */
+internal fun lugarDaPasta(caminho: String) = caminho.split('\\', '/').filter { it.isNotEmpty() }.dropLast(1).takeLast(2).joinToString(" › ")
+
+/** Cartao de escolha: o escolhido tem o contorno forte, igual na conta e na pasta. */
 @Composable
-private fun ChipConta(
-    texto: String,
-    apoio: String?,
-    marcado: Boolean,
-    aoTocar: () -> Unit,
-    habilitado: Boolean = true,
-    descricao: String? = null,
-    icone: @Composable () -> Unit,
+private fun Modifier.cartela(marcado: Boolean, habilitado: Boolean = true, aoTocar: () -> Unit): Modifier {
+    val c = cores
+    val borda by animateColorAsState(if (marcado) c.texto else c.linha, label = "cartela")
+    return clip(FormaCartao).background(if (marcado) c.superficie else c.cartao).border(if (marcado) 2.dp else 1.dp, borda, FormaCartao)
+        .selectable(marcado, enabled = habilitado, role = Role.RadioButton) { io.github.duckv.app.Sons.clique(); aoTocar() }
+}
+
+@Composable
+private fun CartaoConta(
+    nome: String, apoio: String, lagoa: List<Comporta>, comPato: Boolean, marcado: Boolean,
+    habilitado: Boolean = true, alerta: Boolean = false, automatica: Boolean = false, aoTocar: () -> Unit,
 ) {
     val c = cores
-    FilterChip(
-        marcado, { io.github.duckv.app.Sons.clique(); aoTocar() },
-        {
+    Column(Modifier.width(larguraConta).alpha(if (habilitado) 1f else 0.5f).cartela(marcado, habilitado, aoTocar)) {
+        if (lagoa.isEmpty()) Box(Modifier.fillMaxWidth().height(66.dp).background(c.cartaoAlto))
+        else MiniLagoa(lagoa, comPato, Modifier.fillMaxWidth().height(66.dp).clipToBounds())
+        Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(texto, style = Texto.rotulo, maxLines = 1)
-                if (apoio != null) Text(apoio, style = Texto.pequeno, color = if (marcado) c.invApoio else c.apoio, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+                if (automatica) Icon(Icons.Rounded.AutoAwesome, null, tint = c.realce, modifier = Modifier.padding(end = 4.dp).size(16.dp))
+                Text(nome, style = Texto.rotulo, color = c.texto, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-        },
-        Modifier.heightIn(min = 40.dp).semantics { if (descricao != null) contentDescription = descricao },
-        enabled = habilitado,
-        leadingIcon = icone,
-        shape = FormaBotao,
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = c.invFundo, selectedLabelColor = c.invTexto, selectedLeadingIconColor = c.invTexto,
-            labelColor = c.texto, iconColor = c.apoio, containerColor = Color.Transparent,
-        ),
-        border = FilterChipDefaults.filterChipBorder(habilitado, marcado, borderColor = c.vazio, selectedBorderColor = Color.Transparent),
-    )
+            Text(apoio, style = Texto.pequeno, color = if (alerta) c.perigo else c.apoio, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }
 
 /** Uma sessao viva na folha: o pato da conta, o titulo e o que ela faz, com o estado escrito. */

@@ -224,6 +224,40 @@ private fun Tela.lagoa(p: Paisagem, contas: List<Comporta>, t: Int, livre: Int, 
     }
 }
 
+/** Uma lagoa do tamanho de um cartao: o mesmo medidor do inicio, com os patos de [contas] dividindo a agua. */
+@Composable
+fun MiniLagoa(contas: List<Comporta>, comPato: Boolean, modifier: Modifier = Modifier) {
+    val c = cores
+    val p = remember(c) { paisagem(System.currentTimeMillis(), c) }
+    PixelsVivos(modifier, compasso(contas.any { it.estado == "trabalha" })) { t ->
+        val ceu = IntArray(p.ceu.size) { p.ceu[it].toArgb() }
+        val a = IntArray(p.agua.size) { p.agua[it].toArgb() }
+        val seco = contas.all { it.uso >= 100 }
+        val nv = if (seco) h - 3 else (11 + (h - 16) * contas.minOf { it.uso }.coerceIn(0.0, 100.0) / 100).roundToInt()
+        for (y in 0 until h) {
+            val f = y.toFloat() / h * (ceu.size - 1)
+            val i = f.toInt().coerceAtMost(ceu.size - 2)
+            for (x in 0 until w) p(x, y, ceu[if (f - i > ponto(x, y)) i + 1 else i])
+        }
+        for (x in 0 until w) {
+            val l = (h - 12 + 2.5 * sin(x * .13 + .8)).roundToInt()
+            r(x, l, 1, h - l, p.longe.toArgb())
+        }
+        agua(0, w, nv, h, a, t, 0, contas.any { it.estado == "trabalha" })
+        if (comPato) contas.forEachIndexed { i, ct ->
+            val folga = (w - 4 - 16).coerceAtLeast(0)
+            val lugar = if (contas.size == 1) folga / 2 else folga * i / (contas.size - 1)
+            // sozinho, quem foi escolhido nada de um lado ao outro
+            val (x, esq) = if (ct.estado == "trabalha" && contas.size == 1) (2..2 + folga).vaiEVolta(t / 2 + folga / 2) else 2 + lugar to false
+            if (seco) pato(x, h - 12, tipoPato(ct.tipo), esq, "cansado", t, pes = false)
+            else {
+                pato(x, nv - 8 + (t / 7 + i) % 2, tipoPato(ct.tipo), esq, ct.estado, t, pes = false)
+                mergulhar(x, nv, a, p.brilho.toArgb(), esq, ct.estado == "trabalha" && contas.size == 1, t)
+            }
+        }
+    }
+}
+
 /** O compasso da agua: 8 quadros por segundo, parado fora da tela e com as animacoes desligadas. */
 @Composable
 private fun compasso(anda: Boolean): State<Int> {

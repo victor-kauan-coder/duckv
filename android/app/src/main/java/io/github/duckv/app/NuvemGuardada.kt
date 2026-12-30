@@ -3,6 +3,7 @@ package io.github.duckv.app
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import io.github.duckv.app.ui.dentroDoApp
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
@@ -79,9 +80,9 @@ object NuvemGuardada {
     // ------------------------------------------------------------ app Claude
     private const val PACOTE_CLAUDE = "com.anthropic.claude"
 
-    /** Abre um endereco do claude.ai: o app Claude cuida dele quando esta instalado; senao, o navegador. */
+    /** Abre um endereco do claude.ai: o app Claude cuida dele quando esta instalado; senao, abre por cima do duckV. */
     fun abrir(ctx: Context, url: String) {
-        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).dentroDoApp()) }
     }
 
     /** Abre o app Claude; sem ele instalado, o Claude Code no navegador. */

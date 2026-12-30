@@ -98,7 +98,7 @@ Cada conta do duckV usa um agente. Você escolhe o agente ao adicionar a conta, 
 ¹ Precisa do Node.js 22.13 ou mais novo no computador (o OpenCode guarda as conversas num banco SQLite).
 ² Pelo canal do Claude Code. Nos outros agentes, as sessões abertas no computador aparecem depois em **Todas as conversas**, e dá para continuá-las pelo celular.
 
-**Como entrar em cada agente pelo celular:** toque em **Entrar nesta conta**. O Claude Code abre a página da Anthropic e pede o código que ela mostra no fim. Os outros abrem a própria tela de login do agente: os links viram botões que abrem no navegador do celular, os menus viram botões e há um campo para colar códigos. O Codex mostra um código de dispositivo; o Gemini CLI, um link do Google e um campo para o código; o OpenCode e o Cline, a lista de provedores (o OpenCode funciona até sem login, com os modelos gratuitos dele).
+**Como entrar em cada agente pelo celular:** toque em **Entrar nesta conta**. No Claude Code, a página do Claude abre numa folha por cima do duckV: você autoriza, ela fecha sozinha e a conta entra, sem código para copiar (se a página não voltar, sobra a opção **Entrar com código**). Os outros abrem a própria tela de login do agente: os links viram botões que abrem no navegador do celular, os menus viram botões e há um campo para colar códigos. O Codex mostra um código de dispositivo; o Gemini CLI, um link do Google e um campo para o código; o OpenCode e o Cline, a lista de provedores (o OpenCode funciona até sem login, com os modelos gratuitos dele).
 
 **O que o duckV garante em cada agente**, sempre, nas sessões abertas pelo celular:
 
@@ -342,6 +342,13 @@ Para **criar** uma sessão na nuvem, use **Nova sessão › Onde roda › Na nuv
 Depois de criadas, essas sessões são **só para ler** pelo duckV (a Anthropic ainda não libera conectar o Claude Code a uma sessão da nuvem que já existe): a conversa inteira aparece, com as ferramentas e as imagens, e quando uma delas para esperando você, ela entra em **Precisa de você** com o botão **Responder no claude.ai** (as do Cowork se respondem no app Claude do computador). O duckV lê tudo com o login que o Claude Code já guarda na pasta de cada conta; nada é criado, mudado ou apagado na nuvem. As sessões do próprio computador que aparecem na nuvem pelo Controle Remoto ficam de fora, para não aparecerem duas vezes.
 
 Para conferir o que a Anthropic deixa o duckV ler em cada conta: `node tools/sondar.mjs` (mostra só os códigos de resposta e os nomes dos campos, nunca o conteúdo).
+
+### Ver o site e os arquivos no celular
+
+Quando o agente sobe um site no computador (`http://localhost:5173`, por exemplo) ou cria um arquivo, toque no endereço ou no nome dele na conversa do app Android. O botão com um **olho**, no topo, lista tudo o que há para ver.
+
+- **Sites em `localhost`**: funcionam como no computador, com login, formulários, atualização ao vivo e API em outra porta. A ligação passa pelo duckV e só existe com a prévia aberta. Só abrem portas que apareceram naquela conversa. Servidor local em `https` ainda não abre.
+- **Arquivos da pasta do projeto**: páginas HTML, imagens, vídeos, PDF e Markdown. No PDF, um toque aproxima. Arquivo fora da pasta do projeto não abre: peça ao agente para enviar ao celular.
 
 ### Anexos e imagens
 

@@ -216,21 +216,43 @@ export function readFooter(lines) {
 // Abre o Claude Code no terminal virtual. `opts`: cwd, env, model, effort, mode,
 // name, cols, rows, command (para testes), onScreen(snapshot), onExit(code),
 // ocupado() (o agente esta no meio de um turno) e onFila(itens) (a fila de mensagens mudou).
-// "claude auth login" numa pasta de conta, sem janela: devolve o link de entrada que ele mostra
-// e depois recebe o codigo que a pagina da Anthropic exibe ao fim do login.
+// O link que o Claude Code entrega ao navegador: ao autorizar, a pagina volta sozinha para uma porta local dele.
+export function lerRetorno(texto) {
+  const m = /https:\/\/(?:[a-z]+\.)?claude\.(?:com|ai)\/[^\s"'<>]+/.exec(String(texto || ''));
+  if (!m) return null;
+  try {
+    const p = new URL(m[0]).searchParams;
+    const volta = new URL(p.get('redirect_uri'));
+    const estado = p.get('state');
+    const porta = Number(volta.port);
+    if (volta.protocol !== 'http:' || volta.hostname !== 'localhost' || volta.pathname !== '/callback' || porta < 1024 || !estado) return null;
+    return { url: m[0], porta, estado };
+  } catch {
+    return null;
+  }
+}
+// "claude auth login" numa pasta de conta, sem janela. Devolve o link que ele mostra (termina num codigo para colar) e,
+// quando da, o link direto (sem codigo). No lugar do navegador vai um ajudante, que so anota o link direto.
 export function loginConta(dir) {
   if (!pty) throw new Error(`Terminal virtual indisponivel neste computador: ${loadError}`);
   const win = process.platform === 'win32';
+  const ajuda = fs.mkdtempSync(path.join(os.tmpdir(), 'duckv-entrar-'));
+  const nota = path.join(ajuda, 'link.txt');
+  const anota = path.join(ajuda, win ? 'anota.cmd' : 'anota.sh');
+  fs.writeFileSync(anota, win ? '@>"%~dp0link.txt" echo %*\r\n' : '#!/bin/sh\nprintf "%s\\n" "$1" > "$(dirname "$0")/link.txt"\n', { mode: 0o700 });
   const proc = pty.spawn(win ? process.env.ComSpec || 'cmd.exe' : 'claude', win ? ['/d', '/c', 'claude', 'auth', 'login'] : ['auth', 'login'], {
     name: 'xterm-256color',
     cols: 400,
     rows: 30,
     cwd: dir,
-    env: { ...process.env, CLAUDE_CONFIG_DIR: dir, BROWSER: 'none', NoDefaultCurrentDirectoryInExePath: '1' },
+    env: { ...process.env, CLAUDE_CONFIG_DIR: dir, BROWSER: anota, NoDefaultCurrentDirectoryInExePath: '1' },
   });
   let saida = '';
   let fim = null;
   const terminou = new Promise((r) => proc.onExit(({ exitCode }) => r((fim = exitCode))));
+  terminou.then(() => fs.rm(ajuda, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }, () => {}));
+  const espera = () => Promise.race([terminou, new Promise((ok) => setTimeout(() => ok('tempo'), 30000))]).then((r) => r === 0);
+  let retorno = null;
   const url = new Promise((resolve, reject) => {
     const d = proc.onData((t) => {
       saida = (saida + t).slice(-20000);
@@ -245,12 +267,31 @@ export function loginConta(dir) {
   });
   return {
     url,
+    // sem a nota em 3 s (um Claude Code antigo, por exemplo), fica so o caminho do codigo
+    async direto() {
+      for (let i = 0; i < 30 && fim === null && !retorno; i++) {
+        try {
+          const t = fs.readFileSync(nota, 'utf8');
+          if (t.endsWith('\n')) retorno = lerRetorno(t);
+        } catch {
+          /* ainda nao anotou */
+        }
+        if (!retorno) await new Promise((ok) => setTimeout(ok, 100));
+      }
+      return retorno && { url: retorno.url, porta: retorno.porta };
+    },
     async codigo(c) {
       if (fim !== null) return false;
       proc.write(`${c}\r`);
-      const r = await Promise.race([terminou, new Promise((ok) => setTimeout(() => ok('tempo'), 30000))]);
-      return r === 0;
+      return espera();
     },
+    // o celular recebeu a volta da pagina no lugar do Claude Code: entrega a ele
+    async volta(code, state) {
+      if (fim !== null || !retorno || state !== retorno.estado) return false;
+      const r = await fetch(`http://localhost:${retorno.porta}/callback?${new URLSearchParams({ code, state })}`, { redirect: 'manual', signal: AbortSignal.timeout(30000) }).catch(() => null);
+      return !!r && r.status < 400 && espera();
+    },
+    terminou,
     fechar: () => {
       try {
         proc.kill();
