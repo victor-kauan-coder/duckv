@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const ok = (c, m) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m.replace(/\n|\r/g, ' ')}`); if (!c) process.exitCode = 1; };
+const ok = (c, m) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m}`); if (!c) process.exitCode = 1; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ate = async (f, ms = 15000) => { for (const fim = Date.now() + ms; Date.now() < fim; await sleep(50)) { const v = await f(); if (v) return v; } return null; };
 const PORTA = 18801;
@@ -106,7 +106,7 @@ try {
   hub = await ligarHub();
   cel = await ligar(chaveCel, true);
   pc = await ligar(CHAVE_APP, false);
-  ok(cel.estado.retomaveis.length >= 1 && pc.estado.retomaveis.length === 0 && pc.estado.prefs.avisos.particular, `depois de reiniciar, so o celular ve o que da para retomar (${cel.estado.retomaveis.length})`);
+  ok(cel.estado.retomaveis.length >= 1 && pc.estado.retomaveis.length === 0 && pc.estado.prefs.avisos.particular, 'depois de reiniciar, so o celular ve o que da para retomar');
   const sid = novo;
   const projetos = path.join(TMP, 'c1', 'projects', 'p');
   fs.mkdirSync(projetos, { recursive: true });
