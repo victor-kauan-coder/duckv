@@ -116,15 +116,16 @@ await ask({ t: 'verdict', instance: id, request_id: inst.perms[0].id, behavior: 
 ok(/"behavior":"allow"/.test(text().replace(/\n/g, '')), 'aceitar no celular devolve a decisao ao Claude Code');
 ok(state.host.folders[0] === fs.realpathSync(proj), 'pasta usada vira sugestao');
 // opcoes guardadas no computador
+ok(state.accounts.find((a) => a.id === 'conta1').padroes.mode === 'auto', 'sessao nova comeca no automatico, sem ninguem escolher');
 ok((await ask({ t: 'prefs', op: 'conta', id: 'conta1', nome: 'Trabalho', cor: '#C4420A', padroes: { model: 'opus', effort: 'high', mode: 'plan', cwd: proj } })).t === 'ack', 'opcoes da conta sao aceitas');
 await sleep(300);
 const c1 = state.accounts.find((a) => a.id === 'conta1');
 ok(c1.nome === 'Trabalho' && c1.cor === '#c4420a' && c1.padroes.model === 'opus' && c1.padroes.mode === 'plan', 'nome, cor e padroes da conta aparecem no app');
 ok((await ask({ t: 'prefs', op: 'conta', id: 'conta1', padroes: { mode: 'bypassPermissions' } })).t === 'err', 'padrao com modo sem permissoes e recusado');
 ok((await ask({ t: 'prefs', op: 'conta', id: 'conta1', cor: 'red' })).t === 'err', 'cor invalida e recusada');
-await ask({ t: 'prefs', op: 'avisos', fim: false, limiar: 95 });
+await ask({ t: 'prefs', op: 'avisos', fim: false, limiar: 95, soCelular: true });
 await ask({ t: 'prefs', op: 'rapidas', lista: ['Pode continuar.', '', 'x'.repeat(500)] }); await sleep(300);
-ok(state.prefs.avisos.fim === false && state.prefs.avisos.limiar === 95 && state.prefs.avisos.perm === true, 'opcoes de aviso guardadas');
+ok(state.prefs.avisos.fim === false && state.prefs.avisos.limiar === 95 && state.prefs.avisos.perm === true && state.prefs.avisos.soCelular === true, 'opcoes de aviso guardadas');
 ok(state.prefs.rapidas.length === 2 && state.prefs.rapidas[1].length === 200, 'mensagens rapidas guardadas, vazias fora e longas cortadas');
 // Primeira mensagem ao abrir: passa pelo filtro antes de abrir e espera a caixa de mensagem aparecer.
 const quantas = state.instances.length;

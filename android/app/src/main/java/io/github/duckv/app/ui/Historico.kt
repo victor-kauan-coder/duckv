@@ -208,7 +208,7 @@ private fun LinhaConversa(cv: Conversa, abrindo: Boolean, aoTocar: () -> Unit) {
 fun Vazio(desenho: List<String>, texto: String) {
     val c = cores
     Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        PixelArte(desenho, Modifier.size(96.dp), mapOf('#' to c.texto, 'o' to c.elevada, 'b' to c.apoio, 'm' to Laranja))
+        PixelArte(desenho, Modifier.size(96.dp), mapOf('#' to c.texto, 'o' to c.elevada, 'b' to c.apoio, 'm' to c.primario))
         Text(texto, style = Texto.apoio, color = c.apoio, textAlign = TextAlign.Center)
     }
 }

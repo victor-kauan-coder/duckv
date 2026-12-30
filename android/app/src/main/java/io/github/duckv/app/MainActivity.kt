@@ -112,7 +112,7 @@ class MainActivity : ComponentActivity() {
         } else if (savedInstanceState == null) abrirDoAviso(intent)
         setContent {
             val opcoes by Hub.opcoes.collectAsState()
-            TemaClaudeV(opcoes.tema) {
+            TemaClaudeV(opcoes.tema, opcoes.cores) {
                 val c = cores
                 val claro = !c.escuro
                 // Disposable, e nao Launched: roda antes dos efeitos das telas, e a lagoa do inicio pode trocar a cor dos icones
@@ -188,7 +188,7 @@ class MainActivity : ComponentActivity() {
                                         aoConectar = { pilha.add(Rota.Conectar) },
                                     )
                                     Rota.Conectar -> TelaParear(opcoes.pato) { voltar() }
-                                    is Rota.Sessao -> TelaSessao(e, rota.id, opcoes.pato, opcoes.ferramentas, { voltar() }, { pilha.add(Rota.Computador) }, { id ->
+                                    is Rota.Sessao -> TelaSessao(e, rota.id, opcoes.ferramentas, { voltar() }, { pilha.add(Rota.Computador) }, { id ->
                                         pilha.removeAt(pilha.lastIndex)
                                         pilha.add(Rota.Sessao(id))
                                     }) { pilha.add(Rota.Nova(it)) }

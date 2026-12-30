@@ -190,7 +190,7 @@ private fun Acao(etapa: Etapa, v: VersaoApp, podeInstalar: Boolean, aviso: (Stri
                 val casas = 24
                 val cheias = (f * casas).toInt()
                 // casas em pixels, a proxima piscando de leve
-                Celulas(casas, cheias, Laranja, quenteDe = null, agora = if (cheias < casas) cheias else -1, altura = 6.dp)
+                Celulas(casas, cheias, c.primario, quenteDe = null, agora = if (cheias < casas) cheias else -1, altura = 6.dp)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         if (etapa == Etapa.Conferindo) "Conferindo o arquivo…" else "Baixando do computador, ${(f * 100).toInt()}%",
@@ -229,7 +229,7 @@ private fun Notas(md: String) {
         val texto = rico(if (item) linha.trimStart().drop(2) else linha.trimStart('#', ' '), c)
         if (item) {
             Row {
-                Box(Modifier.padding(top = 8.dp, end = 12.dp).size(6.dp).background(Laranja))
+                Box(Modifier.padding(top = 8.dp, end = 12.dp).size(6.dp).background(c.primario))
                 Text(texto, style = Texto.apoio, color = c.texto)
             }
         } else Text(texto, style = Texto.apoio, color = c.apoio)

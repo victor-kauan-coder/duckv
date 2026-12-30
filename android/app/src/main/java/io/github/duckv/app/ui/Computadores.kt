@@ -105,7 +105,7 @@ fun OutrosQuePedem(modifier: Modifier = Modifier) {
                 "${p.nome}: ${resumoDoPc(situacoes[p.id])}", style = Texto.rotulo, color = c.invTexto, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
             )
-            Text("Ver", style = Texto.rotulo, color = Laranja)
+            Text("Ver", style = Texto.rotulo, color = c.invRealce)
         }
     }
 }

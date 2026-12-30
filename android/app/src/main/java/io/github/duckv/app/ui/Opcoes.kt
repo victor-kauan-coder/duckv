@@ -91,6 +91,10 @@ fun TelaOpcoes(e: Estado?, aoAutomacoes: () -> Unit, aoConectar: () -> Unit, aoV
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((v, t) in listOf("sistema" to "Igual ao do celular", "claro" to "Claro", "escuro" to "Escuro")) Escolha(t, local.tema == v, { Hub.guardar(local.copy(tema = v)) })
                 }
+                Text("Cores", style = Texto.rotulo, color = c.texto)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((v, t) in listOf("claude" to "Claude", "lagoa" to "Lagoa")) Escolha(t, local.cores == v, { Hub.guardar(local.copy(cores = v)) })
+                }
                 Text("Pato", style = Texto.rotulo, color = c.texto)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((v, t) in listOf("animado" to "Animado, com gracinhas", "calmo" to "Sem gracinhas", "parado" to "Parado", "nenhum" to "Sem pato")) Escolha(t, local.pato == v, { Hub.guardar(local.copy(pato = v)) })
@@ -153,6 +157,7 @@ fun TelaOpcoes(e: Estado?, aoAutomacoes: () -> Unit, aoConectar: () -> Unit, aoV
                     val a = e.prefs.avisos
                     TituloSecao("Quais avisos chegam")
                     Text("Valem para todos os celulares pareados.", style = Texto.apoio, color = c.apoio)
+                    Chave("Avisar só no celular", a.soCelular, "O computador não mostra o cartão no canto da tela nem notificações.") { salvar(JSONObject().put("op", "avisos").put("soCelular", it)) }
                     Chave("Quando uma conta pedir permissão", a.perm) { salvar(JSONObject().put("op", "avisos").put("perm", it)) }
                     Chave("Quando uma sessão terminar a vez", a.fim) { salvar(JSONObject().put("op", "avisos").put("fim", it)) }
                     Chave("Quando um limite reiniciar", a.reset) { salvar(JSONObject().put("op", "avisos").put("reset", it)) }

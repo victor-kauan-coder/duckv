@@ -373,7 +373,7 @@ private fun LinhaRapida(s: Sessao, conta: Conta, comConta: Boolean, aoTocar: () 
 private fun NaoPareado(aoAbrir: () -> Unit) {
     val c = cores
     Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        PixelArte(CELULAR, Modifier.size(width = 40.dp, height = 46.dp), mapOf('#' to c.texto, 'o' to Laranja))
+        PixelArte(CELULAR, Modifier.size(width = 40.dp, height = 46.dp), mapOf('#' to c.texto, 'o' to c.primario))
         Text("Este celular ainda não está pareado", style = Texto.conta, color = c.texto, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 16.dp))
         Text(
             "Abra o duckV e escaneie o código da janela do duckV no computador. Depois, esta folha abre sessões em um toque.",

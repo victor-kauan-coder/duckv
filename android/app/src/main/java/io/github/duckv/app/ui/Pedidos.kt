@@ -154,7 +154,7 @@ fun CartaoPedido(conta: Conta, s: Sessao, p: Perm, aoAbrir: ((String) -> Unit)?)
                 Text(
                     p.preview, style = Texto.codigo, color = c.invTexto,
                     modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp)
-                        .drawBehind { drawRect(Laranja, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)) }
+                        .drawBehind { drawRect(c.invRealce, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)) }
                         .padding(start = 3.dp).verticalScroll(rememberScrollState())
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
@@ -181,7 +181,7 @@ fun CartaoPedido(conta: Conta, s: Sessao, p: Perm, aoAbrir: ((String) -> Unit)?)
                     placeholder = { Text("Diga o que ele deve fazer no lugar", color = c.invApoio) },
                     textStyle = Texto.corpo.copy(color = c.invTexto), minLines = 2,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Laranja, unfocusedBorderColor = c.invLinha, cursorColor = Laranja,
+                        focusedBorderColor = c.invRealce, unfocusedBorderColor = c.invLinha, cursorColor = c.invRealce,
                         focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                     ),
                     shape = FormaBotao,
@@ -214,7 +214,7 @@ fun CartaoPergunta(conta: Conta, s: Sessao, aoAbrir: ((String) -> Unit)?, aoVerT
     var verTela by remember(p) { mutableStateOf(arriscado) }
     CartaoInvertido {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            PixelArte(BALAO, Modifier.size(28.dp), mapOf('#' to c.invTexto, 'o' to Laranja))
+            PixelArte(BALAO, Modifier.size(28.dp), mapOf('#' to c.invTexto, 'o' to c.invRealce))
             EspacoLargo(10.dp)
             Column(Modifier.weight(1f)) {
                 Text(if (s.agente == "claude") "O Claude pergunta" else "O agente pergunta", style = Texto.rotulo.copy(fontWeight = FontWeight.SemiBold), color = c.invTexto)
@@ -259,7 +259,7 @@ private fun OpcaoDaPergunta(o: io.github.duckv.app.Opcao, ocupado: Boolean, aoEs
     LaunchedEffect(armado) { if (armado) { kotlinx.coroutines.delay(3500); armado = false } }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp)
-            .background(if (armado) Laranja.copy(alpha = 0.35f) else Color.Transparent)
+            .background(if (armado) c.invRealce.copy(alpha = 0.35f) else Color.Transparent)
             .clickable(enabled = !ocupado, role = Role.Button) {
                 // Opcao que vale para sempre pede um segundo toque.
                 if (o.confirmar && !armado) armado = true else aoEscolher()
@@ -291,7 +291,7 @@ private fun RespostaLivre(s: Sessao, o: io.github.duckv.app.Opcao, ocupado: Bool
                 placeholder = { Text("Sua resposta", color = c.invApoio) },
                 textStyle = Texto.corpo.copy(color = c.invTexto), maxLines = 4,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Laranja, unfocusedBorderColor = c.invLinha, cursorColor = Laranja,
+                    focusedBorderColor = c.invRealce, unfocusedBorderColor = c.invLinha, cursorColor = c.invRealce,
                     focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                 ),
                 shape = FormaBotao,
@@ -299,7 +299,7 @@ private fun RespostaLivre(s: Sessao, o: io.github.duckv.app.Opcao, ocupado: Bool
             EspacoLargo(8.dp)
             val pode = texto.isNotBlank() && !ocupado
             Box(
-                Modifier.padding(bottom = 4.dp).size(48.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (pode) Laranja else c.invLinha)
+                Modifier.padding(bottom = 4.dp).size(48.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (pode) c.primario else c.invLinha)
                     .clickable(enabled = pode, role = Role.Button, onClickLabel = "Enviar resposta") {
                         aoEnviar()
                         Hub.mandar(org.json.JSONObject().put("t", "responder").put("instance", s.id).put("tecla", o.tecla).put("texto", texto.trim())) { erro, _ ->
@@ -307,7 +307,7 @@ private fun RespostaLivre(s: Sessao, o: io.github.duckv.app.Opcao, ocupado: Bool
                         }
                     },
                 contentAlignment = Alignment.Center,
-            ) { androidx.compose.material3.Icon(Icons.AutoMirrored.Rounded.Send, "Enviar resposta", tint = if (pode) Tinta else c.invApoio, modifier = Modifier.size(20.dp)) }
+            ) { androidx.compose.material3.Icon(Icons.AutoMirrored.Rounded.Send, "Enviar resposta", tint = if (pode) c.noPrimario else c.invApoio, modifier = Modifier.size(20.dp)) }
         }
     }
 }
