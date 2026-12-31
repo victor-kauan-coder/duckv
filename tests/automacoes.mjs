@@ -67,9 +67,9 @@ ok(A.listar().length === 1 && A.listar()[0].quandoTexto === 'Todo dia às 10:05'
 
 t = em(16, 10, 5, 30) + 30_000;
 A.conferir();
-ok(abertas.length === 1 && abertas[0].texto === base.texto && abertas[0].cwd === 'C:/projetos/loja' && abertas[0].conta === 'conta1', 'na hora, abre a sessão com o texto, a pasta e a conta');
+ok(abertas.length === 1 && abertas[0].texto === base.texto && abertas[0].cwd === 'C:/projetos/loja' && abertas[0].conta === 'conta1', 'na hora, abre a conversa com o texto, a pasta e a conta');
 const h1 = A.historico(id).historico;
-ok(h1.length === 1 && h1[0].instancia === 'sessao-1', 'a execução entra no histórico com a sessão aberta');
+ok(h1.length === 1 && h1[0].instancia === 'sessao-1', 'a execução entra no histórico com a conversa aberta');
 ok(A.listar()[0].proxima === em(17, 10, 5), 'e a próxima passa para amanhã');
 
 // computador desligado na hora: não roda atrasado, entra como perdida
@@ -150,11 +150,11 @@ ok(r1.t === 'ack' && r1.automacao.proxima > Date.now(), 'pelo servidor: criar re
 await sleep(300);
 ok(estado.automacoes?.some((a) => a.id === r1.automacao.id), 'a automação aparece no estado para todos os aparelhos');
 const r2 = await pedir({ t: 'automacaoRodar', id: r1.automacao.id });
-ok(r2.t === 'ack' && r2.instance, `rodar agora abre a sessão (conta automática) (${r2.instance || r2.msg})`);
+ok(r2.t === 'ack' && r2.instance, `rodar agora abre a conversa (conta automática) (${r2.instance || r2.msg})`);
 await sleep(400);
-ok(estado.instances.some((i) => i.id === r2.instance && i.hosted && i.cwd === proj), 'a sessão aberta pela automação está no estado, na pasta certa');
+ok(estado.instances.some((i) => i.id === r2.instance && i.hosted && i.cwd === proj), 'a conversa aberta pela automação está no estado, na pasta certa');
 const r3 = await pedir({ t: 'automacaoHistorico', id: r1.automacao.id });
-ok(r3.t === 'ack' && r3.historico[0].instancia === r2.instance, 'o histórico mostra a sessão aberta');
+ok(r3.t === 'ack' && r3.historico[0].instancia === r2.instance, 'o histórico mostra a conversa aberta');
 ok((await pedir({ t: 'automacaoCriar', automacao: { nome: 'x', quando: { tipo: 'diario', hora: '25:00' }, pasta: proj, texto: 'abc def' } })).campo === 'quando', 'hora impossível é recusada pelo servidor');
 await pedir({ t: 'stop', instance: r2.instance });
 ws.close();

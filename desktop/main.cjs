@@ -9,6 +9,8 @@
 //  - a janela roda isolada (contextIsolation, sandbox, sem Node), so navega no duckV e so abre
 //    links https fora dele, no navegador do sistema;
 //  - so a permissao de avisos e a de area de transferencia sao concedidas, e so para o duckV.
+// No Windows, um node.exe plantado na pasta de onde o app foi aberto seria achado antes do verdadeiro.
+process.env.NoDefaultCurrentDirectoryInExePath = '1';
 const { app, BrowserWindow, Tray, Menu, nativeImage, shell, ipcMain, dialog, Notification, nativeTheme, screen, globalShortcut } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');

@@ -162,7 +162,7 @@ fun EsperaDaResposta(s: Sessao, enviando: Boolean, aoTentarDeNovo: (() -> Unit)?
     val passou = turno?.takeIf { trabalha && it.fim == null }?.let { agora - (Hub.estado.value?.desvio ?: 0) - it.em } ?: 0
     val (titulo, detalhe) = when {
         !s.viva -> return
-        s.precisa -> "Esperando você responder" to if (s.podeEnviar || s.perms.isNotEmpty()) "O pedido está logo abaixo." else "Responda na janela da sessão, no computador."
+        s.precisa -> "Esperando você responder" to if (s.podeEnviar || s.perms.isNotEmpty()) "O pedido está logo abaixo." else "Responda na janela da conversa, no computador."
         s.status == "error" -> "A resposta parou no meio" to s.atividade.ifBlank { "O agente terminou com erro." }
         s.status == "working" && s.atividade == "Recebendo sua mensagem" -> "Mensagem entregue" to ""
         s.status == "working" -> atividadeDe(s)

@@ -5,6 +5,16 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  # A janela do computador: o Electron traz as correcoes do Chromium.
+  - package-ecosystem: npm
+    directory: /desktop
+    schedule:
+      interval: weekly
+  # O Tailscale embutido: atualizou aqui, falta montar de novo (tools/montar-rede.mjs) na proxima versao.
+  - package-ecosystem: gomod
+    directory: /rede
+    schedule:
+      interval: weekly
   - package-ecosystem: github-actions
     directory: /
     schedule:

@@ -21,7 +21,7 @@ ok(s.mtime === Date.parse('2026-10-16T11:00:00Z'), 'data da ultima mudanca');
 const p = nv.sessaoDaApi({ id: 'session_02', worker_status: 'requires_action', external_metadata: { pending_action: { tool_name: 'Bash' } } });
 ok(p.estado === 'waiting' && p.pendente === 'Bash', 'sessao que pede permissao fica "pedindo", com o que ela pede');
 ok(nv.sessaoDaApi({ id: 'session_03', status: 'archived', worker_status: 'idle' }).estado === 'ended', 'arquivada conta como encerrada');
-ok(nv.sessaoDaApi({ id: 'session_04', title: '' }).titulo === 'Sessão na nuvem', 'sem titulo ganha um nome');
+ok(nv.sessaoDaApi({ id: 'session_04', title: '' }).titulo === 'Conversa na nuvem', 'sem titulo ganha um nome');
 const cw = nv.sessaoDaApi({ id: 'session_05', title: 'Notas' }, { pastas: ['C:\\Notas'] });
 ok(cw.origem === 'cowork' && cw.link === null && cw.cwd === 'C:\\Notas', 'sessao do Cowork: sem link do claude.ai, com a pasta');
 ok(nv.sessaoDaApi({ id: '../../etc' }) === null && nv.sessaoDaApi({ id: 'a/b' }) === null, 'id com barra ou ponto e recusado');

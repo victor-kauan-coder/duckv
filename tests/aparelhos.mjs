@@ -104,13 +104,19 @@ try {
   // ------------------------------------------------------------ tirar um
   await app.pedir({ t: 'telaPermissao', aparelho: idDe('Trabalho'), celular: 'controlar' });
   const feitas = ordens().length;
+  // uma mensagem mandada pela metade: o resto so chega depois de o aparelho ser tirado
+  const meia = http.request(`${base}/api/verdict`, { method: 'POST', headers: { ...b.headers, 'content-length': 2 } });
+  const meiaFim = new Promise((r) => { meia.on('error', () => r('cortada')); meia.on('response', (x) => r(x.statusCode)); });
+  meia.write('{');
   // uma foto segurada esperando a tela mudar, no momento em que o aparelho e tirado
-  const segurada = b.http('/api/tela?h=0123456789abcdef').then((r) => r.status);
+  const segurada = b.http('/api/tela?h=0123456789abcdef').then((r) => r.status, () => 'cortada');
   await sleep(400);
   await app.pedir({ t: 'aparelhoTirar', id: idDe('Trabalho') });
   try { for (let i = 0; i < 20; i++) b.ws.send(JSON.stringify(clicar)); } catch { /* ja fechou */ }
-  ok((await segurada) === 403, 'a foto que estava a caminho nao sai');
+  ok((await segurada) !== 200, 'a foto que estava a caminho nao sai');
   ok(!!(await ate(() => b.fechou === 4001)), 'a ligacao dele cai na hora');
+  meia.end('}');
+  ok((await meiaFim) === 'cortada', 'o que ele tinha mandado pela metade tambem cai');
   await sleep(300);
   ok(ordens().length === feitas, 'nada do que ele mandou depois disso foi feito');
   ok((await b.http('/api/state')).status === 401 && (await ligar(kb)).fechou, 'a chave dele nao entra mais');
@@ -135,7 +141,17 @@ try {
   const [r1, r2] = await Promise.all([a.pedir({ t: 'verdict', instance: 's1', request_id: 'abcde', behavior: 'allow' }), c.pedir({ t: 'verdict', instance: 's1', request_id: 'abcde', behavior: 'deny' })]);
   ok([r1, r2].filter((r) => r?.t === 'ack').length === 1 && [r1, r2].some((r) => /já foi respondido/.test(r?.msg || '')), 'dois celulares respondem ao mesmo pedido: so o primeiro vale');
   ok(!!(await ate(() => !tem(a) && !tem(c))), 'o pedido some dos dois');
-  ok(!!(await ate(() => msgs.some((m) => /^Você (aceitou \(Pixel\)|recusou \(Tablet\)): Bash/.test(m.text)))), 'a conversa diz de qual aparelho veio a resposta');
+  ok(!!(await ate(() => msgs.some((m) => /^Você (aceitou \(Pixel\)|recusou \(Tablet\)): rodar um comando/.test(m.text)))), 'a conversa diz de qual aparelho veio a resposta');
+  // 401 faz o app esquecer o computador: um nome que o duckV ainda nao reconhece tem de dar outra resposta
+  const recusa = (headers) => new Promise((r) => {
+    const w = new WebSocket(`ws://127.0.0.1:${PORTA}/ws`, { headers });
+    w.on('unexpected-response', (_q, res) => (res.resume(), r(res.statusCode)));
+    w.on('open', () => (w.close(), r(101)));
+    w.on('error', () => {});
+  });
+  ok((await recusa({ ...a.headers, host: 'duckv-pc.rede.ts.net' })) === 421, 'nome da rede ainda desconhecido nao desconecta o celular (421)');
+  ok((await recusa({ cookie: 'painel=inventada', 'x-forwarded-for': '100.64.0.9' })) === 401, 'chave invalida continua dando 401');
+
   // ------------------------------------------------------------ tunel da previa
   const site = http.createServer((q, r) => r.writeHead(200, { 'content-type': 'text/plain' }).end(`site ${q.url}`)).listen(0, '127.0.0.1');
   await new Promise((r) => site.once('listening', r));
@@ -162,6 +178,37 @@ try {
   ok(!!(await ate(() => tu.readyState === 3)), 'desconectar o celular corta o tunel aberto');
   site.closeAllConnections();
   site.close();
+
+  // ------------------------------------------------------------ app fechado: so o que vira aviso sai na hora
+  {
+    let chegou = 0;
+    a.ws.on('message', (r) => JSON.parse(r).t === 'state' && chegou++);
+    const gancho = (event) => fetch(`${base}/ingest/hook`, { method: 'POST', headers: { 'x-painel-secret': segredo }, body: JSON.stringify({ account: 'conta1', instance: 's1', event }) });
+    a.ws.send(JSON.stringify({ t: 'vis', visible: false }));
+    ag.send(JSON.stringify({ t: 'perm', request_id: 'antes', tool_name: 'Bash', description: 'Primeiro', input_preview: '{}' }));
+    await ate(() => tem(a) === 1);
+    await sleep(600);
+    chegou = 0;
+    for (const f of ['a.js', 'b.js', 'c.js']) {
+      await gancho({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: f }, tool_use_id: f });
+      await sleep(400);
+    }
+    ok(chegou <= 1, `com o app fechado, o passo a passo do agente nao gasta a bateria do celular (${chegou} envios)`);
+    ag.send(JSON.stringify({ t: 'perm', request_id: 'fghij', tool_name: 'Bash', description: 'Testa', input_preview: '{"command":"npm test"}' }));
+    ok(!!(await ate(() => tem(a) === 2, 2000)), 'mas um pedido de permissao chega na hora');
+    a.ws.send(JSON.stringify({ t: 'vis', visible: true }));
+    await a.pedir({ t: 'verdict', instance: 's1', request_id: 'fghij', behavior: 'deny' });
+  }
+
+  // uma conversa longa abre so com o fim dela, e diz quanto falta
+  let hist = null;
+  a.ws.on('message', (r) => { const m = JSON.parse(r); if (m.t === 'history' && m.instance === 's1') hist = m; });
+  a.ws.send(JSON.stringify({ t: 'open', instance: 's1' }));
+  const inteira = (await ate(() => hist)).items.length;
+  hist = null;
+  a.ws.send(JSON.stringify({ t: 'open', instance: 's1', ultimas: 1 }));
+  await ate(() => hist);
+  ok(inteira >= 2 && hist?.items.length === 1 && hist.faltam === inteira - 1, `conversa longa abre pelo fim (${hist?.items.length} de ${inteira}, faltam ${hist?.faltam})`);
 
   // ------------------------------------------------------------ tirar todos
   const antigo = link();

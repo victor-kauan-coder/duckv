@@ -64,11 +64,11 @@ fun estadoDaConta(e: Estado, conta: Conta, agora: Long): EstadoConta {
     }
     val festa = conta.reinicio != null && agora - conta.reinicio.em < 90_000
     val trabalhando = ss.count { it.status == "working" }
-    if (trabalhando > 0) return EstadoConta(if (festa) "festa" else "trabalha", true, "Trabalhando em ${plural(trabalhando, "sessão", "sessões")}")
+    if (trabalhando > 0) return EstadoConta(if (festa) "festa" else "trabalha", true, "Trabalhando em ${plural(trabalhando, "conversa", "conversas")}")
     if (festa) return EstadoConta("festa", true, "Limite reiniciado agora")
-    if (ss.any { it.status == "error" }) return EstadoConta("parado", true, "Uma sessão parou com erro")
+    if (ss.any { it.status == "error" }) return EstadoConta("parado", true, "Uma conversa parou com erro")
     if (ss.isNotEmpty()) return EstadoConta("parado", true, "Esperando sua mensagem")
-    return EstadoConta("dorme", false, "Nenhuma sessão aberta")
+    return EstadoConta("dorme", false, "Nenhuma conversa aberta")
 }
 
 fun oQueFaz(s: Sessao): String = when {
@@ -96,7 +96,7 @@ val MODOS = mapOf(
     "manual" to ("Perguntar sempre" to "O Claude pede sua permissão antes de editar arquivos e rodar comandos."),
     "acceptEdits" to ("Aceitar edições" to "Edita arquivos sem perguntar. Comandos ainda pedem permissão."),
     "plan" to ("Planejar antes" to "Só lê e monta um plano. Não altera nada até você aprovar."),
-    "auto" to ("Automático" to "Um classificador avalia cada ação no seu lugar e só barra o que parecer arriscado."),
+    "auto" to ("Automático" to "Trabalha sem perguntar. Uma verificação automática olha cada ação e barra o que parecer arriscado."),
 )
 fun nomeDoModo(m: String?) = MODOS[if (m == "default") "manual" else m]?.first ?: m ?: "não informado"
 
@@ -127,6 +127,8 @@ private fun DeQuem(conta: Conta, s: Sessao, aoAbrir: ((String) -> Unit)?) {
     }
 }
 
+private var ultimaResposta = 0L
+
 @Composable
 fun CartaoPedido(conta: Conta, s: Sessao, p: Perm, aoAbrir: ((String) -> Unit)?) {
     val c = cores
@@ -134,7 +136,13 @@ fun CartaoPedido(conta: Conta, s: Sessao, p: Perm, aoAbrir: ((String) -> Unit)?)
     var ocupado by remember(p.id) { mutableStateOf(false) }
     var comRecado by rememberSaveable(p.id) { mutableStateOf(false) }
     var recado by rememberSaveable(p.id) { mutableStateOf("") }
+    // o computador corta o que passa de 4000 letras: a parte que falta pode ser a que importa
+    val cortado = p.preview.endsWith("…")
     fun responder(aceitar: Boolean, nota: String? = null) {
+        // respondido um, o proximo cartao sobe para o mesmo lugar: o segundo toque de um toque duplo nao vale para ele
+        val agora = android.os.SystemClock.elapsedRealtime()
+        if (agora - ultimaResposta < 700) return
+        ultimaResposta = agora
         ocupado = true
         Hub.veredito(s.id, p.id, aceitar, nota) { erro, _ ->
             if (erro != null) {
@@ -146,7 +154,7 @@ fun CartaoPedido(conta: Conta, s: Sessao, p: Perm, aoAbrir: ((String) -> Unit)?)
     CartaoInvertido {
         DeQuem(conta, s, aoAbrir)
         Text(
-            buildString { append(p.tool); if (p.desc.isNotBlank()) append(": ").append(p.desc) },
+            buildString { append(querFazer(p.tool)); if (p.desc.isNotBlank()) append(": ").append(p.desc) },
             style = Texto.rotulo.copy(fontSize = Texto.titulo.fontSize, fontWeight = FontWeight.SemiBold), color = c.invTexto,
         )
         if (p.preview.isNotBlank()) {
@@ -160,9 +168,11 @@ fun CartaoPedido(conta: Conta, s: Sessao, p: Perm, aoAbrir: ((String) -> Unit)?)
                 )
             }
         }
+        if (cortado) Text("O pedido é maior do que cabe aqui e chegou cortado. Confira o resto no computador antes de aceitar.", style = Texto.apoio, color = c.invTexto)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Botao("Recusar", { responder(false) }, Modifier.weight(1f), Icons.Rounded.Close, Peso.Invertido, !ocupado, altura = 52.dp)
-            Botao("Aceitar", { responder(true) }, Modifier.weight(1f), Icons.Rounded.Check, Peso.Principal, !ocupado, altura = 52.dp)
+            if (cortado) BotaoConfirma("Aceitar", Icons.Rounded.Check, { if (!ocupado) responder(true) }, Modifier.weight(1f), Peso.Invertido)
+            else Botao("Aceitar", { responder(true) }, Modifier.weight(1f), Icons.Rounded.Check, Peso.Principal, !ocupado, altura = 52.dp)
         }
         // botao de texto do Material (no lugar de um link sublinhado)
         androidx.compose.material3.TextButton(
@@ -330,7 +340,7 @@ fun CartaoLocal(conta: Conta, s: Sessao, aoAbrir: ((String) -> Unit)?, aoVerTela
                     style = Texto.rotulo.copy(fontWeight = FontWeight.SemiBold), color = c.texto, modifier = Modifier.padding(start = 10.dp),
                 )
             }
-            Text(s.atividade.ifBlank { "A sessão parou e espera uma resposta sua." }, style = Texto.apoio, color = c.apoio)
+            Text(s.atividade.ifBlank { "A conversa parou e espera uma resposta sua." }, style = Texto.apoio, color = c.apoio)
             val link = s.link
             if (link != null) Botao("Responder no claude.ai", { abrirLink(ctx, link) }, icone = Icons.AutoMirrored.Rounded.OpenInNew, peso = Peso.Principal)
             else Text("Responda pelo app Claude do computador.", style = Texto.pequeno, color = c.apoio)
@@ -343,12 +353,12 @@ fun CartaoLocal(conta: Conta, s: Sessao, aoAbrir: ((String) -> Unit)?, aoVerTela
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (aoAbrir != null) Text(s.titulo, style = Texto.pequeno, color = c.apoio, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        Text("${conta.nome} espera uma resposta ${if (s.hospedada) "na tela da sessão" else "no computador"}", style = Texto.rotulo.copy(fontWeight = FontWeight.SemiBold), color = c.texto)
+        Text("${conta.nome} espera uma resposta ${if (s.hospedada) "na tela da conversa" else "no computador"}", style = Texto.rotulo.copy(fontWeight = FontWeight.SemiBold), color = c.texto)
         Text(
             when {
-                s.hospedada -> "O pedido está no terminal desta sessão."
-                s.pedidoLocal?.tool != null -> "${s.pedidoLocal.tool} ${s.pedidoLocal.texto}".trim()
-                else -> "Esse pedido não chegou ao celular. Responda na janela da sessão."
+                s.hospedada -> "O pedido está no terminal desta conversa."
+                s.pedidoLocal?.tool != null -> "${querFazer(s.pedidoLocal.tool)}: ${s.pedidoLocal.texto}".trimEnd(':', ' ')
+                else -> "Esse pedido não chegou ao celular. Responda na janela da conversa."
             },
             style = Texto.apoio, color = c.apoio,
         )

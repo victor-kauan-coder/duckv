@@ -16,7 +16,9 @@ const ICONE_FERRAMENTA = (nome = '') =>
             : /^(WebFetch|WebSearch)$/.test(nome) || nome.startsWith('mcp__') ? 'globe'
               : /^(Task|Agent|Skill|Workflow)$/.test(nome) ? 'sparkle'
                 : 'wrench';
-const nomeFerramenta = (nome = '') => (nome.startsWith('mcp__') ? nome.split('__').slice(1).join(': ') : nome);
+// O que o agente fez, em portugues; ferramenta que nao esta aqui aparece com o proprio nome.
+const FEZ = { Bash: 'Rodou', PowerShell: 'Rodou', Read: 'Leu', Write: 'Escreveu', Edit: 'Editou', MultiEdit: 'Editou', NotebookEdit: 'Editou', Grep: 'Procurou', Glob: 'Procurou', WebSearch: 'Pesquisou', WebFetch: 'Abriu a página', Task: 'Ajudante', Agent: 'Ajudante', TodoWrite: 'Tarefas', TaskCreate: 'Nova tarefa', TaskUpdate: 'Tarefa', AskUserQuestion: 'Perguntou' };
+const nomeFerramenta = (nome = '') => (Object.hasOwn(FEZ, nome) ? FEZ[nome] : nome.startsWith('mcp__') ? nome.split('__').slice(1).join(': ') : nome);
 
 // "12 s", "3 min 4 s", "1 h 20 min": o tempo de um turno, do jeito que se le em voz alta.
 function duracao(ms) {
@@ -141,7 +143,7 @@ function fimDaConversa(conversa, { reenviar, curto = false }) {
     if (!s || s.status === 'ended') return null;
     // sem a ligacao nada disto e de agora: "trabalhando" ficaria contando sozinho
     if (S.ligado === false) return { como: 'erro', titulo: 'Sem conexão com o computador', detalhe: 'Reconectando. O que você escrever fica guardado.' };
-    if (precisa(s)) return { como: 'pede', titulo: 'Esperando você responder', detalhe: s.canSend || s.perms.length ? 'O pedido está logo abaixo.' : 'Responda na janela da sessão, no computador.' };
+    if (precisa(s)) return { como: 'pede', titulo: 'Esperando você responder', detalhe: s.canSend || s.perms.length ? 'O pedido está logo abaixo.' : 'Responda na janela da conversa, no computador.' };
     if (s.status === 'error') return { como: 'erro', titulo: 'A resposta parou no meio', detalhe: s.activity || 'O agente terminou com erro.', tentar: s.canSend };
     if (s.status === 'working') {
       const a = s.activity === 'Recebendo sua mensagem' ? { titulo: 'Mensagem entregue', detalhe: '' } : atividadeDe(s);

@@ -92,7 +92,7 @@ fun quandoRelativo(ms: Long?): String {
 fun textoDaExecucao(e: Estado, x: Execucao): String = when {
     x.perdida -> "Perdida ${quandoRelativo(x.marcada ?: x.em)}: o computador estava desligado"
     x.erro != null -> "Não abriu ${quandoRelativo(x.em)}: ${x.erro}"
-    else -> "Abriu a sessão ${quandoRelativo(x.em)}" + (x.conta?.let { " em ${e.conta(it).nome}" } ?: "") + (if (x.manual) " (rodada à mão)" else "")
+    else -> "Abriu a conversa ${quandoRelativo(x.em)}" + (x.conta?.let { " em ${e.conta(it).nome}" } ?: "") + (if (x.manual) " (rodada à mão)" else "")
 }
 
 /** A lista das automacoes: nome, quando, proxima execucao e como foi a ultima. */
@@ -100,7 +100,7 @@ fun textoDaExecucao(e: Estado, x: Execucao): String = when {
 fun TelaAutomacoes(e: Estado?, aoVoltar: () -> Unit, aoAbrir: (String?) -> Unit) {
     val c = cores
     Column(Modifier.fillMaxSize().background(c.fundo)) {
-        Topo("Automações", "O computador abre a sessão na hora marcada.", aoVoltar)
+        Topo("Automações", "O computador abre a conversa na hora marcada.", aoVoltar)
         val lista = e?.automacoes.orEmpty()
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (e == null) {
@@ -271,7 +271,7 @@ fun TelaAutomacao(e: Estado?, id: String?, aoVoltar: () -> Unit, aoAbriuSessao: 
                     }
                 }
                 OutlinedTextField(
-                    texto, { texto = it.take(8000) }, Modifier.fillMaxWidth(), label = { Text("Primeira mensagem da sessão") },
+                    texto, { texto = it.take(8000) }, Modifier.fillMaxWidth(), label = { Text("Primeira mensagem da conversa") },
                     placeholder = { Text("Ex.: rode os testes e corrija o que estiver falhando", color = c.apoio) },
                     isError = erroDoCampo("texto") != null,
                     supportingText = erroDoCampo("texto")?.let { { Text(it, color = c.perigo) } },
@@ -319,7 +319,7 @@ fun TelaAutomacao(e: Estado?, id: String?, aoVoltar: () -> Unit, aoAbriuSessao: 
                 Botao("Rodar agora", {
                     Hub.mandar(JSONObject().put("t", "automacaoRodar").put("id", atual.id)) { er, r ->
                         if (er != null) return@mandar aviso(er)
-                        aviso("${atual.nome}: sessão aberta")
+                        aviso("${atual.nome}: conversa aberta")
                         lerOHistorico()
                         r?.optString("instance")?.takeIf { it.isNotEmpty() }?.let(aoAbriuSessao)
                     }

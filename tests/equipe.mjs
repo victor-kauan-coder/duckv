@@ -104,7 +104,7 @@ ok((await ask({ t: 'equipe', cwd: proj, texto: 'Divida a tarefa entre voces', co
 // Sem a lista, entram as nove contas instaladas: passa do limite de 8 e nada e aberto.
 const demais = await ask({ t: 'equipe', cwd: proj, texto: 'Divida a tarefa entre voces' });
 await sleep(400);
-ok(demais.t === 'err' && /8 sess/.test(demais.msg || '') && hospedadas() === 0, 'equipe maior que o limite de 8 e recusada antes de abrir qualquer sessao');
+ok(demais.t === 'err' && /8 conversas/.test(demais.msg || '') && hospedadas() === 0, 'equipe maior que o limite de 8 e recusada antes de abrir qualquer sessao');
 
 const tarefa = 'Divida esta tarefa entre voces e me avise';
 const eq = await ask({ t: 'equipe', cwd: proj, texto: tarefa, contas: ['conta1', 'conta2', 'conta3'], cols: 120, rows: 40 });

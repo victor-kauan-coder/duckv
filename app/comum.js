@@ -82,7 +82,7 @@ const semMovimento = window.matchMedia('(prefers-reduced-motion: reduce)');
 const precisa = (s) => s.status !== 'ended' && (s.status === 'waiting' || s.perms.length > 0 || (s.hosted && !!s.pergunta));
 const sessaoPorId = (id) => S.sessoes.find((s) => s.id === id);
 const vivas = (contaId) => S.sessoes.filter((s) => s.account === contaId && s.status !== 'ended');
-const nomeDaSessao = (s) => s.name || pasta(s.cwd) || 'Sessão';
+const nomeDaSessao = (s) => s.name || pasta(s.cwd) || 'Conversa';
 const estadoDoPato = (s) => (s.status === 'ended' ? 'dorme' : precisa(s) ? 'pede' : s.status === 'working' ? 'trabalha' : 'parado');
 const agenteDaConta = (c) => S.host.agentes?.find((a) => a.id === (c?.agente || 'claude')) || { id: 'claude', nome: 'Claude Code', curto: 'Claude', cor: '#d97757', modelos: [], esforcos: [], modos: [] };
 // "claude-opus-5-5" vira "Opus 5.5"; os nomes curtos e os dos outros agentes ficam como vieram.
@@ -121,7 +121,7 @@ function textoDaExecucao(x) {
   if (x.perdida) return `Perdida ${quandoRelativo(x.marcada || x.em)}: o computador estava desligado`;
   if (x.erro) return `Não abriu ${quandoRelativo(x.em)}: ${x.erro}`;
   const conta = x.conta ? S.contas.find((c) => c.id === x.conta)?.nome : null;
-  return `Abriu a sessão ${quandoRelativo(x.em)}${conta ? ` em ${conta}` : ''}${x.manual ? ' (rodada à mão)' : ''}`;
+  return `Abriu a conversa ${quandoRelativo(x.em)}${conta ? ` em ${conta}` : ''}${x.manual ? ' (rodada à mão)' : ''}`;
 }
 // A aba "Mudancas" da sessao: a lista de arquivos com as linhas somadas e tiradas e, abaixo, o diff de
 // cada um. Tocar numa linha abre um campo de comentario; os comentarios juntados vao para a sessao numa

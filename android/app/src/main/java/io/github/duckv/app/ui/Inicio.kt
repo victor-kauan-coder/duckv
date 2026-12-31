@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.runtime.collectAsState
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -139,6 +140,7 @@ fun Inicio(
     aoHistorico: (String) -> Unit = {},
     aoComputador: () -> Unit = {},
     aoConectar: () -> Unit = {},
+    aoAjuda: () -> Unit = {},
 ) {
     val c = cores
     val agora = relogio(e)
@@ -212,6 +214,7 @@ fun Inicio(
                 IconButton(aoOpcoes) { Icon(Icons.Outlined.Settings, "Opções", tint = ceu.texto) }
             }
             val margem = Modifier.widthIn(max = 632.dp).fillMaxWidth().padding(horizontal = 16.dp)
+            val rede by io.github.duckv.app.RedePropria.rede.collectAsState()
             OutrosQuePedem(margem.padding(vertical = 4.dp))
             if (ligado != true) Box(margem.padding(vertical = 4.dp)) {
                 Aviso(
@@ -222,6 +225,8 @@ fun Inicio(
                     erro = ligado == false,
                 )
             }
+            // sem conexao, entrar no Tailscale fica a um toque, para quem ainda nao entrou por aqui
+            if (ligado == false && rede.passo != "ligada") RedeNoCelular(margem.padding(vertical = 4.dp))
             // versao nova do app, trazida pelo computador; "Depois" esconde ate a proxima
             val nova = Atualizacao.disponivel(ctx, e)
             var adiou by remember(nova?.versao) { mutableStateOf(nova?.let { Atualizacao.adiada(ctx, it) } ?: true) }
@@ -237,6 +242,14 @@ fun Inicio(
                 if (ligado != false) Box(margem.padding(vertical = 12.dp)) { Esqueleto() }
                 return@Column
             }
+            if (!temPedidos(e.sessoes)) Dica(
+                "inicio", "O que tem nesta tela", listOfNotNull(
+                    Icons.Rounded.WaterDrop to "A água é o seu limite de uso: quanto mais baixa, menos resta. Toque num pato para ver só aquela conta.",
+                    (Icons.Outlined.DesktopWindows to "Ver e controlar a tela do computador.").takeIf { e.computador?.ok == true },
+                    Icons.Outlined.Download to "Arquivos que o agente mandou para você.",
+                    Icons.Outlined.Settings to "Opções: cores, avisos, contas e o guia Como usar.",
+                ), margem.padding(top = 8.dp, bottom = 8.dp), aoAjuda,
+            )
             if (e.computador?.uso != null) FaixaTela(e, aoComputador, margem.padding(bottom = 8.dp))
 
             if (conta != null) {
@@ -314,7 +327,7 @@ fun Inicio(
                     TextButton({ if (Build.VERSION.SDK_INT >= 33) pedir.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Ativar avisos", style = Texto.rotulo, color = c.realce) }
                 }
             }
-            if (!e.host.disponivel) Text("Abrir sessões pelo celular está desligado: o computador não conseguiu carregar o terminal virtual. Rode a instalação de novo.", style = Texto.apoio, color = c.apoio, modifier = margem.padding(vertical = 16.dp))
+            if (!e.host.disponivel) Text("Abrir conversas pelo celular está desligado: o computador não conseguiu carregar o terminal virtual. Rode a instalação de novo.", style = Texto.apoio, color = c.apoio, modifier = margem.padding(vertical = 16.dp))
             if (e.demo) Text("Modo demonstração: as contas, as conversas e os números são de mentira.", style = Texto.pequeno, color = c.apoio, modifier = margem.padding(top = 16.dp))
         }
         if (!noCeu) Box(Modifier.fillMaxWidth().height(barraDeStatus).background(c.fundo))
@@ -330,7 +343,7 @@ fun Inicio(
             ) {
                 Row(
                     Modifier.widthIn(max = 600.dp).fillMaxWidth().clip(forma).background(c.superficie).border(2.dp, c.linha, forma)
-                        .clickable(role = Role.Button, onClickLabel = "Abrir sessão") { escrevendo = true }
+                        .clickable(role = Role.Button, onClickLabel = "Nova conversa") { escrevendo = true }
                         .heightIn(min = 60.dp).padding(start = 20.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -484,9 +497,9 @@ private fun AcoesDaSessao(e: Estado, s: Sessao, aoAbrir: (String) -> Unit, aoFec
             if (s.hospedada && s.viva) {
                 if (s.status == "working") LinhaMais(Icons.Rounded.Stop, "Interromper") { aoFechar(); Hub.tecla(s.id, "esc") { erro, _ -> aviso(erro ?: "Interrompido") } }
                 else LinhaMais(Icons.Rounded.CloseFullscreen, "Compactar a conversa") { manda(comandoCompactar(s.agente), "Compactação pedida") }
-                BotaoConfirma("Encerrar sessão", Icons.Rounded.PowerSettingsNew, {
+                BotaoConfirma("Encerrar conversa", Icons.Rounded.PowerSettingsNew, {
                     aoFechar()
-                    Hub.mandar(JSONObject().put("t", "stop").put("instance", s.id)) { erro, _ -> aviso(erro ?: "Sessão encerrada") }
+                    Hub.mandar(JSONObject().put("t", "stop").put("instance", s.id)) { erro, _ -> aviso(erro ?: "Conversa encerrada") }
                 }, Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp), Peso.Perigo)
             }
         }

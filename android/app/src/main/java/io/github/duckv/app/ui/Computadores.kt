@@ -129,6 +129,7 @@ fun FolhaComputadores(aoConectar: () -> Unit, aoFechar: () -> Unit) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp).navigationBarsPadding()) {
             Text("Computadores", style = Texto.tela, color = c.texto, modifier = Modifier.padding(start = 4.dp, bottom = 12.dp))
             ListaDeComputadores({ aoFechar(); aoConectar() }, aoTirar = aoFechar) { Hub.escolher(it); aoFechar() }
+            RedeNoCelular(Modifier.padding(top = 12.dp))
         }
     }
 }

@@ -13,7 +13,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
@@ -36,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -61,6 +61,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CleaningServices
@@ -148,6 +149,7 @@ private var telaNoChat by mutableStateOf<String?>(null)
 private val textoGuardado = HashMap<String, String>()
 private val anexosGuardados = HashMap<String, androidx.compose.runtime.snapshots.SnapshotStateList<AnexoPronto>>()
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun TelaSessao(e: Estado?, id: String, ferramentas: Boolean, aoVoltar: () -> Unit, aoVerComputador: () -> Unit, aoIrPara: (String) -> Unit = {}, aoNova: (String) -> Unit) {
     val c = cores
@@ -157,7 +159,7 @@ fun TelaSessao(e: Estado?, id: String, ferramentas: Boolean, aoVoltar: () -> Uni
     // A tela do computador dentro da conversa. Deitado nao sobra altura: o botao abre a tela cheia. Com o
     // teclado aberto ela espera, para a caixa de mensagem nunca ficar escondida.
     val deitado = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    val teclado = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val teclado = WindowInsets.isImeVisible // so muda ao abrir e fechar; a altura mudaria a cada quadro
     val telaAberta = telaNoChat == id && !deitado
     val abrirTela = {
         aba = "conversa"
@@ -182,7 +184,7 @@ fun TelaSessao(e: Estado?, id: String, ferramentas: Boolean, aoVoltar: () -> Uni
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 4.dp, end = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton({ if (aba == "conversa") aoVoltar() else aba = if (aba == "terminal") "controles" else "conversa" }, Modifier.size(52.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar", tint = c.texto) }
             Column(Modifier.weight(1f)) {
-                Text(if (s != null) TITULO_DA_ABA[aba] ?: s.titulo else if (e == null) "Carregando" else "Sessão encerrada", style = Texto.titulo, color = c.texto, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (s != null) TITULO_DA_ABA[aba] ?: s.titulo else if (e == null) "Carregando" else "Conversa encerrada", style = Texto.titulo, color = c.texto, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (s != null && conta != null) {
                     val pcs by Hub.pcs.collectAsState()
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -223,16 +225,16 @@ fun TelaSessao(e: Estado?, id: String, ferramentas: Boolean, aoVoltar: () -> Uni
                             )
                         }
                         item("Buscar na conversa", Icons.Rounded.Search) { buscaAberta = true }
-                        item("Controles da sessão", Icons.Rounded.Tune) { aba = "controles" }
+                        item("Controles: parar, compactar, encerrar", Icons.Rounded.Tune) { aba = "controles" }
                         if (s.hospedada) item("Ver o terminal", Icons.Rounded.Terminal) { aba = "terminal" }
-                        item("Nova sessão nesta conta", Icons.Rounded.Add) { aoNova(s.conta) }
+                        item("Nova conversa nesta conta", Icons.Rounded.Add) { aoNova(s.conta) }
                     }
                 }
             }
         }
         if (s == null) {
             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                Text(if (e == null) "Buscando a sessão no computador." else "Essa sessão não está mais aberta no computador.", style = Texto.corpo, color = c.apoio, textAlign = TextAlign.Center)
+                Text(if (e == null) "Buscando a conversa no computador." else "Essa conversa não está mais aberta no computador.", style = Texto.corpo, color = c.apoio, textAlign = TextAlign.Center)
             }
             return@Column
         }
@@ -240,6 +242,15 @@ fun TelaSessao(e: Estado?, id: String, ferramentas: Boolean, aoVoltar: () -> Uni
             // outra sessao parada esperando voce: um toque leva ate ela
             e?.sessoes?.firstOrNull { it.id != s.id && it.viva && !it.remota && it.precisa }?.let { o -> FaixaPede("${o.titulo} precisa de você", Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { aoIrPara(o.id) } }
             if (e?.computador?.uso?.sessao == s.id) FaixaTela(e, if (telaAberta && aba == "conversa") null else abrirTela, Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 2.dp))
+            if (aba == "conversa" && s.hospedada && !teclado && !temPedidos(listOf(s))) Dica(
+                "conversa", "O que tem nesta tela", listOf(
+                    Icons.Rounded.Add to "Anexar foto, arquivo ou print, e usar mensagens prontas.",
+                    Icons.Rounded.Mic to "Segure para falar. Ao soltar, o texto aparece para você conferir.",
+                    Icons.Rounded.Tune to "Toque no nome do modelo para trocar o modelo, o esforço e as permissões.",
+                    Icons.Rounded.Difference to "O que ele mudou nos arquivos.",
+                    Icons.Rounded.MoreVert to "Buscar, parar, compactar e encerrar.",
+                ), Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
             if (telaAberta && aba == "conversa" && !teclado) TelaNoChat(e, s.id, s.viva && s.podeEnviar, aoVerComputador, Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp))
         }
         // A caixa de mensagem mede primeiro e nunca perde espaco: a conversa e os pedidos dividem o que sobra.
@@ -296,6 +307,8 @@ private fun Conversa(s: Sessao, cor: Color, ferramentas: Boolean, buscaAberta: B
     val acaminho = pend.filter { m -> m.sessao == s.id && s.fila.none { io.github.duckv.app.mesmoTexto(it.texto, m.texto) } }
     // Busca: cada achado aponta para a mensagem (grupo) onde esta; o atual ganha contorno.
     var busca by rememberSaveable(s.id) { mutableStateOf("") }
+    val faltam by Hub.anteriores.collectAsState()
+    LaunchedEffect(buscaAberta, faltam) { if (buscaAberta) Hub.carregarAnteriores() } // a busca vale para a conversa toda
     var achado by remember(s.id) { androidx.compose.runtime.mutableIntStateOf(0) }
     val q = if (buscaAberta) busca.trim() else ""
     val achados = remember(msgs, q) { if (q.isEmpty()) emptyList() else msgs.flatMapIndexed { i, g -> if (g.first().papel == "user" || g.first().papel == "assistant") List(ocorrencias(g.first().texto, q)) { i } else emptyList() } }
@@ -375,11 +388,16 @@ private fun Conversa(s: Sessao, cor: Color, ferramentas: Boolean, buscaAberta: B
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item { InfoSessao(s, cor) }
+        if (faltam > 0) item(key = "anteriores") {
+            androidx.compose.material3.TextButton({ Hub.carregarAnteriores() }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(if (faltam == 1) "Ver a mensagem anterior" else "Ver as $faltam mensagens anteriores", style = Texto.rotulo, color = c.realce)
+            }
+        }
         if (msgs.isEmpty() && acaminho.isEmpty()) item {
             PixelArte(FAISCA, Modifier.fillMaxWidth().height(40.dp).padding(top = 20.dp), mapOf('o' to cor))
             Text(
                 if (s.hospedada) "A conversa aparece aqui depois da sua primeira mensagem. Se o agente perguntar algo ao abrir, a pergunta surge logo abaixo, com botões."
-                else "A conversa aparece aqui assim que a sessão trocar mensagens.",
+                else "As mensagens aparecem aqui assim que a conversa começar.",
                 style = Texto.apoio, color = c.apoio, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
             )
         }
@@ -490,7 +508,7 @@ private fun ContextoDetalhado(s: Sessao, cor: Color, sempreAberto: Boolean = fal
     val ctx = s.ctx
     val u = s.ultima
     if (ctx == null && u == null && s.respostas == 0) {
-        if (sempreAberto) Text("O contexto aparece depois da primeira resposta nesta sessão.", style = Texto.apoio, color = c.apoio)
+        if (sempreAberto) Text("O contexto aparece depois da primeira resposta nesta conversa.", style = Texto.apoio, color = c.apoio)
         return
     }
     // fechado ao abrir a conversa: as mensagens vem primeiro; o detalhe abre num toque
@@ -539,6 +557,7 @@ private fun ContextoDetalhado(s: Sessao, cor: Color, sempreAberto: Boolean = fal
                     Triple("Resposta", u.saida, c.vazio),
                 )
                 val soma = partes.sumOf { it.second }.coerceAtLeast(1)
+                Text("Contexto é quanto da conversa ele consegue lembrar de uma vez. Quando enche, o começo é resumido.", style = Texto.apoio, color = c.apoio)
                 Text("Do que é feita a última resposta", style = Texto.pequeno, color = c.apoio)
                 Row(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(3.dp)).background(c.linha)) {
                     for ((_, v, corParte) in partes) if (v > 0) Box(Modifier.weight(v.toFloat() / soma).fillMaxSize().background(corParte))
@@ -556,7 +575,7 @@ private fun ContextoDetalhado(s: Sessao, cor: Color, sempreAberto: Boolean = fal
             if (s.respostas > 0) {
                 val t = s.tokens
                 Divisoria()
-                Text("Nesta sessão", style = Texto.pequeno, color = c.apoio)
+                Text("Nesta conversa", style = Texto.pequeno, color = c.apoio)
                 Text(
                     "${plural(s.respostas, "resposta", "respostas")}, ${compacto(t.novos + t.cr)} tokens processados",
                     style = Texto.rotulo, color = c.texto,
@@ -955,7 +974,7 @@ private fun Doca(conteudo: @Composable () -> Unit) {
 private fun EstadoDaDoca(s: Sessao, modifier: Modifier = Modifier) {
     val c = cores
     val texto = when {
-        !s.viva -> "Sessão encerrada"
+        !s.viva -> "Conversa encerrada"
         s.arquivada -> "Arquivada na nuvem"
         s.precisa -> oQueFaz(s)
         s.status == "working" -> atividadeDe(s).first
@@ -991,8 +1010,8 @@ private fun LeituraDaSessao(s: Sessao, aoIrPara: (String) -> Unit) {
             Text(
                 when {
                     s.origem == "cowork" -> "Tarefa do Cowork. Por aqui você acompanha; para responder, use o app Claude do computador."
-                    s.arquivada -> "Esta sessão rodou na nuvem e foi arquivada. Dá para ler tudo por aqui."
-                    else -> "Esta sessão roda na nuvem da Anthropic. Por aqui você acompanha; para responder, abra no claude.ai."
+                    s.arquivada -> "Esta conversa rodou na nuvem e foi arquivada. Dá para ler tudo por aqui."
+                    else -> "Esta conversa roda na nuvem da Anthropic. Por aqui você acompanha; para responder, abra no claude.ai."
                 },
                 style = Texto.apoio, color = c.apoio,
             )
@@ -1001,7 +1020,7 @@ private fun LeituraDaSessao(s: Sessao, aoIrPara: (String) -> Unit) {
         }
         s.desktop -> ContinuarDoDesktop(s, aoIrPara)
         else -> Text(
-            if (!s.viva) "Sessão encerrada." else "Esta sessão não recebe mensagens do celular. Abra-a pelo atalho da conta, com o duckV ligado.",
+            if (!s.viva) "Conversa encerrada." else "Esta conversa não recebe mensagens do celular. Abra-a pelo atalho da conta, com o duckV ligado.",
             style = Texto.apoio, color = c.apoio, modifier = Modifier.padding(16.dp),
         )
     }
@@ -1035,9 +1054,11 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, aoIrPara: (String) -> Uni
     var subindo by remember { mutableStateOf(0) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val subir = { uris: List<android.net.Uri> ->
-        for (u in uris.take((10 - anexos.size).coerceAtLeast(0))) {
-            subindo++
-            kotlin.concurrent.thread {
+        val vao = uris.take((10 - anexos.size).coerceAtLeast(0))
+        subindo += vao.size
+        // um de cada vez: dez fotos grandes juntas nao cabem na memoria
+        kotlin.concurrent.thread {
+            for (u in vao) {
                 val r = Hub.anexar(ctx, u)
                 val tipo = runCatching { ctx.contentResolver.getType(u) }.getOrNull().orEmpty()
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -1191,14 +1212,14 @@ private fun Escrever(e: Estado, s: Sessao, cor: Color, aoIrPara: (String) -> Uni
     var verContexto by remember { mutableStateOf(false) }
     var verAjustes by remember { mutableStateOf(false) }
     var verHistorico by remember { mutableStateOf(false) }
+    var verMais by remember { mutableStateOf(false) }
     val todasMsgs by Hub.conversa.collectAsState()
-    val historico = remember(todasMsgs) {
+    val historico = if (!verMais && !verHistorico) emptyList() else remember(todasMsgs) {
         todasMsgs.filter { it.papel == "user" }.map { anexosDoTexto(semMarcaVoz(it.texto)).first.trim() }.filter { it.isNotEmpty() }
             .fold(mutableListOf<String>()) { l, t -> if (l.lastOrNull() != t) l += t; l }.reversed()
     }
     if (verHistorico) FolhaHistorico(historico, { t -> verHistorico = false; mudarTexto(t); runCatching { foco.requestFocus() } }) { verHistorico = false }
     // O + junta o que nao precisa ficar a vista: anexar, mensagens prontas e o que voce ja mandou.
-    var verMais by remember { mutableStateOf(false) }
     if (verMais) {
         androidx.compose.material3.ModalBottomSheet({ verMais = false }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.fundo) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
@@ -1407,7 +1428,7 @@ private fun ListaComandos(itens: List<io.github.duckv.app.Comando>, hospedada: B
         Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().clip(FormaCartao).background(c.cartao),
     ) {
         Text(
-            if (hospedada) "Comandos e skills" else "Skills, os comandos do $agente só valem nas sessões abertas pelo celular",
+            if (hospedada) "Comandos e skills" else "Skills, os comandos do $agente só valem nas conversas abertas pelo celular",
             style = Texto.pequeno, color = c.apoio, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 2.dp),
         )
         LazyColumn(Modifier.heightIn(max = 264.dp)) {
@@ -1443,9 +1464,9 @@ fun ContinuarDoDesktop(s: Sessao, aoAbriu: (String) -> Unit) {
     var abrindo by remember { mutableStateOf(false) }
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            if (s.status == "working") "Esta sessão está trabalhando no Claude desktop. Espere ela terminar para continuar por aqui."
+            if (s.status == "working") "Esta conversa está trabalhando no Claude desktop. Espere ela terminar para continuar por aqui."
             else if (s.agente != "claude") "Conversa salva. Para mandar mensagens, continue a mesma conversa pelo celular. Se ela estiver aberta no computador, feche lá antes, para as duas não escreverem juntas."
-            else "Sessão do Claude desktop. Para mandar mensagens, continue a mesma conversa pelo celular. Feche-a no desktop antes, para as duas não escreverem juntas.",
+            else "Conversa do Claude desktop. Para mandar mensagens, continue a mesma conversa pelo celular. Feche-a no desktop antes, para as duas não escreverem juntas.",
             style = Texto.apoio, color = c.apoio,
         )
         Botao(
@@ -1487,11 +1508,11 @@ private fun Controles(e: Estado, s: Sessao, cor: Color, aoTerminal: () -> Unit, 
                     Text("Daqui você acompanha a conversa. Para comandar, toque em Continuar pelo celular, na aba Conversa: a mesma conversa passa a rodar por aqui.", style = Texto.apoio, color = c.apoio)
                     return@Column
                 }
-                TituloSecao("Sessão aberta no computador")
-                Text("Daqui você conversa, usa as mensagens rápidas e responde pedidos de permissão. Para trocar modelo, esforço e modo, interromper ou encerrar pelo celular, abra a sessão por aqui.", style = Texto.apoio, color = c.apoio)
+                TituloSecao("Conversa aberta no computador")
+                Text("Daqui você conversa, usa as mensagens rápidas e responde pedidos de permissão. Para trocar modelo, esforço e modo, interromper ou encerrar pelo celular, abra a conversa por aqui.", style = Texto.apoio, color = c.apoio)
                 if (e.host.disponivel) {
                     Espaco(12.dp)
-                    Botao("Abrir sessão nesta conta", aoNova, Modifier.fillMaxWidth(), Icons.Rounded.Add, Peso.Principal)
+                    Botao("Nova conversa nesta conta", aoNova, Modifier.fillMaxWidth(), Icons.Rounded.Add, Peso.Principal)
                 }
             }
             return@Column
@@ -1499,32 +1520,31 @@ private fun Controles(e: Estado, s: Sessao, cor: Color, aoTerminal: () -> Unit, 
         val ag = e.agenteDa(s.conta)
         Column {
             TituloSecao("Ações")
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Botao("Interromper", { tecla("esc", "Interrompido") }, Modifier.weight(1f), Icons.Rounded.PanTool, vertical = true)
-                    // cada agente tem o seu comando para resumir a conversa e liberar contexto
-                    Botao("Compactar conversa", { enviar(comandoCompactar(ag.id), "Compactação pedida") }, Modifier.weight(1f), Icons.Rounded.CloseFullscreen, vertical = true)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    BotaoConfirma("Limpar conversa", Icons.Rounded.CleaningServices, { enviar(if (ag.id == "codex" || ag.id == "opencode") "/new" else "/clear", "Conversa limpa") }, Modifier.weight(1f), vertical = true)
-                    BotaoConfirma("Encerrar sessão", Icons.Rounded.PowerSettingsNew, {
-                        Hub.mandar(JSONObject().put("t", "stop").put("instance", s.id)) { erro, _ -> aviso(erro ?: "Sessão encerrada") }
-                    }, Modifier.weight(1f), Peso.Perigo, vertical = true)
-                }
+            Column(Modifier.clip(FormaCartao).background(c.cartao)) {
+                LinhaAcao(Icons.Rounded.PanTool, "Interromper", "Para o que ele está fazendo agora. A conversa continua aberta.", { tecla("esc", "Interrompido") })
+                Divisoria(Modifier.padding(start = 54.dp))
+                // cada agente tem o seu comando para resumir a conversa e liberar contexto
+                LinhaAcao(Icons.Rounded.CloseFullscreen, "Compactar", "Resume o que já foi dito para sobrar espaço. Ele continua sabendo do assunto.", { enviar(comandoCompactar(ag.id), "Compactação pedida") })
+                Divisoria(Modifier.padding(start = 54.dp))
+                LinhaAcao(Icons.Rounded.CleaningServices, "Começar do zero", "Ele esquece tudo o que foi dito aqui. Os arquivos não mudam.", { enviar(if (ag.id == "codex" || ag.id == "opencode") "/new" else "/clear", "Conversa limpa") }, confirmar = true)
+                Divisoria(Modifier.padding(start = 54.dp))
+                LinhaAcao(Icons.Rounded.PowerSettingsNew, "Encerrar", "Fecha o agente no computador. Dá para continuar depois, em Ver antigas.", {
+                    Hub.mandar(JSONObject().put("t", "stop").put("instance", s.id)) { erro, _ -> aviso(erro ?: "Conversa encerrada") }
+                }, confirmar = true)
             }
         }
         // Os outros agentes guardam o que foi escolhido ao abrir; para trocar, abre-se uma sessao nova.
         if (ag.id != "claude") Column {
-            TituloSecao("Ajustes desta sessão")
+            TituloSecao("Ajustes desta conversa")
             Column(Modifier.clip(FormaCartao).background(c.cartao)) {
                 Leitura(Icons.Rounded.Memory, "Modelo", s.model?.let { nomeDoModelo(ag, it) } ?: "Padrão da conta", Modifier)
                 Divisoria(Modifier.padding(start = 56.dp))
                 Leitura(Icons.Rounded.Shield, "Permissões", s.modo?.let { nomeDoModo(ag, it) } ?: ag.modos.firstOrNull()?.rotulo ?: "Perguntar", Modifier)
             }
-            Text("Para trocar o modelo ou o modo, abra uma sessão nova nesta conta.", style = Texto.pequeno, color = c.apoio, modifier = Modifier.padding(top = 8.dp))
+            Text("Para trocar o modelo ou o modo, abra uma conversa nova nesta conta.", style = Texto.pequeno, color = c.apoio, modifier = Modifier.padding(top = 8.dp))
         }
         if (ag.id == "claude") Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
-            TituloSecao("Ajustes desta sessão", Modifier.padding(bottom = 0.dp))
+            TituloSecao("Ajustes desta conversa", Modifier.padding(bottom = 0.dp))
             AjustesDaSessao(e, s, ag, cor)
             if (s.rodape.isNotBlank()) Text("O Claude Code mostra agora: ${s.rodape}", style = Texto.pequeno, color = c.apoio)
         }

@@ -122,7 +122,7 @@ function ligar() {
     }
     if (m.t === 'state') {
       S = { pronto: true, contas: m.accounts || [], sessoes: m.instances || [], host: m.host || S.host };
-      desenhar();
+      if (!document.hidden) desenhar(); // escondido, ele se redesenha ao abrir
     } else if (m.t === 'ack' || m.t === 'err') {
       const f = pendentes.get(m.ref);
       pendentes.delete(m.ref);
@@ -143,12 +143,12 @@ function ligar() {
 const precisa = (s) => s.status !== 'ended' && (s.status === 'waiting' || s.perms?.length > 0 || (s.hosted && !!s.pergunta));
 const vivas = (contaId) => S.sessoes.filter((s) => s.status !== 'ended' && (!contaId || s.account === contaId));
 const contaDe = (s) => S.contas.find((c) => c.id === s.account) || { id: s.account, nome: s.account, cor: '#ff7a1a' };
-const nomeDaSessao = (s) => s.name || pasta(s.cwd) || 'Sessão';
+const nomeDaSessao = (s) => s.name || pasta(s.cwd) || 'Conversa';
 const estadoDoPato = (s) => (s.status === 'ended' ? 'dorme' : precisa(s) ? 'pede' : s.status === 'working' ? 'trabalha' : 'parado');
 const disponiveis = () => S.contas.filter((c) => c.instalado !== false);
 const agenteDe = (c) => S.host.agentes?.find((a) => a.id === (c?.agente || 'claude')) || { modelos: [], modos: [] };
 function oQueFaz(s) {
-  if (s.perms?.length) return `Pede você: ${s.perms[0].tool}`;
+  if (s.perms?.length) return `Quer ${s.perms[0].quer}`;
   if (precisa(s)) return s.activity || 'Esperando você';
   if (s.status === 'working') return s.activity || 'Trabalhando';
   return 'Esperando mensagem';
@@ -209,7 +209,7 @@ const estadoGeral = el('div', { class: 'r-estado', hidden: true });
 const dicas = el(
   'div',
   { class: 'r-dicas', 'aria-hidden': 'true' },
-  el('span', null, el('kbd', { class: 'atalho', text: '↓' }), 'sessões'),
+  el('span', null, el('kbd', { class: 'atalho', text: '↓' }), 'conversas'),
   el('span', { class: 'r-dica-contas' }, el('kbd', { class: 'atalho' }), 'conta'),
   el('span', null, el('kbd', { class: 'atalho', text: 'Esc' }), 'fechar'),
 );
@@ -281,7 +281,7 @@ function desenharContas() {
     // replaceChildren escreveria "null" no lugar das partes ausentes
     contas.replaceChildren(
       ...[
-        botao('auto', 'Automática', auto ? auto.nome : 'nenhuma livre', auto ? `A conta com mais limite livre agora: ${auto.nome} (${dicaDoUso(auto)})` : 'Nenhuma conta pronta para abrir sessões', el('span', { class: 'r-ic' }, icone('sparkle', 18))),
+        botao('auto', 'Automática', auto ? auto.nome : 'nenhuma livre', auto ? `A conta com mais limite livre agora: ${auto.nome} (${dicaDoUso(auto)})` : 'Nenhuma conta pronta para abrir conversas', el('span', { class: 'r-ic' }, icone('sparkle', 18))),
         // as contas sem o agente instalado aparecem, mas nao podem ser escolhidas
         ...S.contas.map((c) => {
           const p = pct(c);
@@ -291,7 +291,7 @@ function desenharContas() {
           b.disabled = !instalada;
           return b;
         }),
-        lista.length >= 2 ? botao('todas', 'Todas', `${lista.length} contas juntas`, 'Cada conta abre uma sessão na mesma pasta e elas dividem a tarefa', el('span', { class: 'r-trio' }, ...lista.slice(0, 4).map((c) => miniPato(estadoConta(c), c)))) : null,
+        lista.length >= 2 ? botao('todas', 'Todas', `${lista.length} contas juntas`, 'Cada conta abre uma conversa na mesma pasta e elas dividem a tarefa', el('span', { class: 'r-trio' }, ...lista.slice(0, 4).map((c) => miniPato(estadoConta(c), c)))) : null,
       ].filter(Boolean),
     );
     const n = contas.querySelectorAll('[role=radio]').length;
@@ -333,7 +333,7 @@ function desenharSessoes() {
   const times = filtro ? [] : equipes();
   itensSessao = [...times.map((g) => ({ equipe: g })), ...lista.map((s) => ({ s }))];
   const conta = filtro && S.contas.find((c) => c.id === filtro);
-  tituloSessoes.textContent = conta ? `Sessões de ${conta.nome}` : 'Sessões abertas';
+  tituloSessoes.textContent = conta ? `Conversas de ${conta.nome}` : 'Conversas abertas';
   const nova = JSON.stringify(itensSessao.map((x) => (x.s ? [x.s.id, x.s.name, x.s.cwd, estadoDoPato(x.s), oQueFaz(x.s)] : x.equipe.map((s) => [s.id, estadoDoPato(s), oQueFaz(s)]))));
   if (nova === marcaSessoes) return;
   marcaSessoes = nova;
@@ -393,9 +393,9 @@ function desenhar() {
       ? 'O agente das contas não está instalado neste computador. Rode a instalação do duckV de novo ou instale o Claude Code.'
       : 'Nenhuma conta no duckV ainda. Adicione uma nas Opções.';
   estadoGeral.replaceChildren(icone('warning-circle', 18), el('span', { text: motivo }));
-  rotuloTexto.textContent = todas ? 'O que as contas devem fazer juntas?' : 'O que a sessão deve fazer?';
+  rotuloTexto.textContent = todas ? 'O que as contas devem fazer juntas?' : 'O que a conversa deve fazer?';
   texto.placeholder = todas ? 'Obrigatório. Ex.: implemente a tela de pagamento e escreva os testes' : 'Opcional. Ex.: rode os testes e corrija o que estiver falhando';
-  abrir.replaceChildren(todas ? `Abrir com ${n} contas` : 'Abrir sessão', el('kbd', { class: 'atalho r-enter', text: 'Enter' }));
+  abrir.replaceChildren(todas ? `Abrir com ${n} contas` : 'Começar', el('kbd', { class: 'atalho r-enter', text: 'Enter' }));
   abrir.disabled = semTerminal || !n || enviando;
   // O pato ao lado do campo e o da conta que vai abrir (na automatica, a que ela escolheria agora).
   const c = contaReal();

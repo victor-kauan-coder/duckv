@@ -239,7 +239,7 @@ fun EntrarNaConta(conta: Conta, aoFechar: () -> Unit) {
         val d = r.second?.optJSONObject("direto")
         direto = d?.optString("url")?.takeIf { it.startsWith("https://") }
         val principal = Handler(Looper.getMainLooper())
-        if (direto != null) volta = withContext(Dispatchers.IO) { runCatching { Volta(d!!.optInt("porta")) { u -> principal.post { chegou = u } } }.getOrNull() }
+        if (direto != null) volta = withContext(Dispatchers.IO) { runCatching { Volta(d!!.optInt("porta")) { u -> if (u.getQueryParameter("state") == Uri.parse(direto).getQueryParameter("state")) principal.post { chegou = u } } }.getOrNull() }
         // duckV antigo no computador, ou a porta ja em uso no celular: sobra o caminho do codigo
         manual = volta == null
         abrir()

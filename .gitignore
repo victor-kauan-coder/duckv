@@ -13,3 +13,7 @@ desktop/dist/
 .claude/skills/
 # copias de trabalho de cada conta (git worktree)
 .worktrees/
+# Tailscale embutido: montado por tools/montar-rede.mjs, vai na versao do GitHub e dentro do APK
+rede/dist/
+android/app/src/*/jniLibs/
+android/app/src/main/assets/licencas-duckv-rede.txt

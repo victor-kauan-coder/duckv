@@ -27,9 +27,12 @@ import kotlin.concurrent.thread
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        RedePropria.iniciar(this)
         Hub.iniciar(this)
         Sons.iniciar(this)
         Avisos.iniciar(this)
+        // fotos ja mandadas ao computador nao ficam no celular
+        thread { java.io.File(cacheDir, "fotos").listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000 }?.forEach { it.delete() } }
         // o widget refaz o toque dele a cada vez que o app liga (um "forcar parada" cancela o anterior)
         WidgetRapido.atualizarTodos(this, 0)
         Hub.aoMudarEstado = { pc, e ->
@@ -106,7 +109,7 @@ object Avisos {
                     description = "Quando uma conta pede para rodar um comando ou editar um arquivo."
                 },
                 NotificationChannel(FIM, "Fim de tarefa", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                    description = "Quando uma sessão termina a vez e espera você."
+                    description = "Quando uma conversa termina a vez e espera você."
                 },
                 NotificationChannel(LIMITE, "Limite reiniciado", NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(VERSAO, "Versão nova do app", NotificationManager.IMPORTANCE_LOW).apply {
@@ -190,7 +193,7 @@ object Avisos {
             .setSmallIcon(R.drawable.ic_aviso)
             .setColor(p.cor)
             .setContentTitle("${p.conta} terminou em ${p.titulo}")
-            .setContentText(ultima?.text ?: "A sessão está esperando você.")
+            .setContentText(ultima?.text ?: "A conversa está esperando você.")
             .setStyle(estilo)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setContentIntent(abrirApp(pc, idDe(pc, "fim", sessao)) { putExtra("sessao", sessao) })
@@ -234,7 +237,7 @@ object Avisos {
             // Aceitar exige ver o comando inteiro: ele cabe na notificacao aberta (ate 15 linhas e 900 letras)
             // e nao chegou cortado. Comando maior so se aceita dentro do app.
             val daPraVer = p.preview.isNotBlank() && !p.preview.endsWith("…") && p.preview.length <= 900 && p.preview.count { it == '\n' } < 15
-            val titulo = "${conta.nome} pede permissão: ${p.tool}"
+            val titulo = "${conta.nome}: ${io.github.duckv.app.ui.querFazer(p.tool).replaceFirstChar { it.lowercase() }}"
             val b = NotificationCompat.Builder(ctx, PEDIDOS)
                 .setSmallIcon(R.drawable.ic_aviso)
                     .setColor(conta.cor.toInt())
@@ -347,7 +350,7 @@ object Avisos {
                     val aberta = ctx.getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == idDe(pc, "fim", s.id) }
                     val p = papos[s.id]?.takeIf { aberta } ?: Papo(s.titulo, conta.nome, conta.cor.toInt(), mutableListOf()).also { papos[s.id] = it }
                     p.falas += NotificationCompat.MessagingStyle.Message(
-                        s.ultimoTexto.ifBlank { "A sessão está esperando você." }, System.currentTimeMillis(), Person.Builder().setName(conta.nome).build(),
+                        s.ultimoTexto.ifBlank { "A conversa está esperando você." }, System.currentTimeMillis(), Person.Builder().setName(conta.nome).build(),
                     )
                     while (p.falas.size > 8) p.falas.removeAt(0)
                     mostrarPapo(pc, s.id, alertar = true, podeResponder = s.podeEnviar && !s.desktop)
@@ -420,6 +423,11 @@ private fun pcDo(i: Intent): Pc? = if (i.hasExtra("pc")) Hub.pc(i.getStringExtra
 
 /** Manda a resposta so para o computador que perguntou e conta como foi, na thread principal. */
 private fun BroadcastReceiver.responder(context: Context, intent: Intent, caminho: String, corpo: JSONObject, pronto: (Pc, String?) -> Unit) {
+    // setAuthenticationRequired so existe do Android 12 em diante; antes dele, a tela bloqueada e conferida aqui
+    if (Build.VERSION.SDK_INT < 31 && context.getSystemService(android.app.KeyguardManager::class.java).isDeviceLocked) {
+        Toast.makeText(context, "Desbloqueie o celular para responder.", Toast.LENGTH_LONG).show()
+        return
+    }
     val pc = pcDo(intent)
     if (pc == null) {
         Toast.makeText(context, "Esse computador não está mais ligado a este celular.", Toast.LENGTH_LONG).show()

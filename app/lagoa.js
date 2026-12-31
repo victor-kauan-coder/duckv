@@ -34,14 +34,17 @@ function ceuDeAgora(h = new Date().getHours(), escuro = temaEscuro()) {
 
 function pincel(g) {
   const r = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
-  const agua = (x0, x1, topo, fim, a, t, fase, onda) => {
+  const agua = (x0, x1, topo, fim, a) => {
     const fundo = Math.max(1, fim - topo - 1);
-    for (let x = x0; x < x1; x++) {
+    for (let x = x0; x < x1; x++)
       for (let y = topo; y < fim; y++) {
         const f = Math.min(1, (y - topo) / fundo) * 2;
         const k = 1 + Math.min(1, Math.floor(f));
         r(x, y, 1, 1, a[f - Math.floor(f) > pontoDe(x, y) ? k + 1 : k]);
       }
+  };
+  const crista = (x0, x1, topo, a, t, fase, onda) => {
+    for (let x = x0; x < x1; x++) {
       const o = Math.round(Math.sin(x * 0.5 + t * (onda ? 0.5 : 0.2) + fase) * (onda ? 1 : 0.6));
       r(x, topo + Math.min(o, 0), 1, 1, a[0]);
       if (o < 0) r(x, topo, 1, 1, a[1]);
@@ -78,21 +81,36 @@ function pincel(g) {
     r(x + 3, nivel + 3, 10, 1, a[2]);
     if (nada) for (let k = 0; k < 4; k++) { const d = 2 + k * 3 + ((t >> 1) % 3); const e = esquerda ? x + 14 + d : x - d; if (e >= de && e <= ate) r(e, nivel + (k % 2), 2, 1, brilho); }
   };
-  return { r, agua, pato, mergulhar };
+  return { r, agua, crista, pato, mergulhar };
 }
 const nadando = (e) => e === 'trabalha' || e === 'festa';
 const resto = (a, n) => ((a % n) + n) % n;
 
+/** O que nao se mexe e pintado uma vez, ponto por ponto, e reaproveitado enquanto [chave] nao mudar. */
+function camadaFixa(g, nome, chave, w, h, pintar) {
+  const fixas = (g.fixas ??= {});
+  if (fixas[nome]?.chave !== chave) {
+    const no = el('canvas');
+    no.width = w;
+    no.height = h;
+    pintar(pincel(no.getContext('2d')));
+    fixas[nome] = { chave, no };
+  }
+  g.drawImage(fixas[nome].no, 0, 0);
+}
+
 function pintarLagoa(g, w, h, p, contas, t, livre, comPato) {
-  const { r, agua, pato, mergulhar } = pincel(g);
+  const { r, crista, pato, mergulhar } = pincel(g);
   const cais = h - 32;
   const horizonte = cais - 3;
-  for (let y = 0; y < horizonte; y++) {
-    const f = (y / horizonte) * (p.ceu.length - 1);
-    const i = Math.min(Math.floor(f), p.ceu.length - 2);
-    const m = (f - i - 0.5) * 1.9 + 0.5;
-    for (let x = 0; x < w; x++) r(x, y, 1, 1, p.ceu[m > pontoDe(x, y) ? i + 1 : i]);
-  }
+  camadaFixa(g, 'ceu', `${w}x${h}|${p.ceu}`, w, h, ({ r: f1 }) => {
+    for (let y = 0; y < horizonte; y++) {
+      const f = (y / horizonte) * (p.ceu.length - 1);
+      const i = Math.min(Math.floor(f), p.ceu.length - 2);
+      const m = (f - i - 0.5) * 1.9 + 0.5;
+      for (let x = 0; x < w; x++) f1(x, y, 1, 1, p.ceu[m > pontoDe(x, y) ? i + 1 : i]);
+    }
+  });
   const ax = w - 20;
   const ay = horizonte - 21;
   if (p.noite)
@@ -123,17 +141,23 @@ function pintarLagoa(g, w, h, p, contas, t, livre, comPato) {
   const borda = (i) => Math.round((i * w) / n);
   const nivel = (c) => (c.uso >= 100 ? h - 4 : Math.round(cais + 6 + ((h - cais - 12) * Math.max(0, c.uso)) / 100));
   const limo = misturar(p.junta, p.mato, 0.45);
+  camadaFixa(g, 'muro', `${w}x${h}|${limo}|${p.junta}|${p.pedra}|${p.agua}|${contas.map(nivel)}`, w, h, ({ r: f1, agua }) =>
+    contas.forEach((c, i) => {
+      const nv = nivel(c);
+      for (let y = cais; y < h; y++)
+        for (let x = borda(i); x < borda(i + 1); x++) {
+          const fiada = Math.floor((y - cais) / 5);
+          f1(x, y, 1, 1, y >= cais + 4 && y < nv && pontoDe(x, y) < 0.22 ? limo : (y - cais) % 5 === 4 || (x + (fiada % 2) * 5) % 11 === 0 ? p.junta : p.pedra);
+        }
+      for (const q of [1, 2, 3]) f1(borda(i + 1) - 7, cais + 6 + Math.floor(((h - cais - 12) * q) / 4), 4, 1, '#e9e2c8');
+      agua(borda(i), borda(i + 1), nv, h, p.agua);
+    }),
+  );
   contas.forEach((c, i) => {
     const x0 = borda(i);
     const x1 = borda(i + 1);
     const nv = nivel(c);
-    for (let y = cais; y < h; y++)
-      for (let x = x0; x < x1; x++) {
-        const fiada = Math.floor((y - cais) / 5);
-        r(x, y, 1, 1, y >= cais + 4 && y < nv && pontoDe(x, y) < 0.22 ? limo : (y - cais) % 5 === 4 || (x + (fiada % 2) * 5) % 11 === 0 ? p.junta : p.pedra);
-      }
-    for (const q of [1, 2, 3]) r(x1 - 7, cais + 6 + Math.floor(((h - cais - 12) * q) / 4), 4, 1, '#e9e2c8');
-    agua(x0, x1, nv, h, p.agua, t, i * 2, nadando(c.estado));
+    crista(x0, x1, nv, p.agua, t, i * 2, nadando(c.estado));
     if (c.uso < 100) for (let k = 0; k < 4; k++) { const y = nv + 5 + k * 6; if (y < h - 2) r(x0 + 4 + resto(k * 13 + i * 7 + Math.floor(t / 5) * (k % 2 ? -1 : 1), Math.max(1, x1 - x0 - 11)), y, 3 + (k % 3), 1, p.agua[1]); }
   });
   const claro = misturar(p.madeira, '#ffffff', 0.25);

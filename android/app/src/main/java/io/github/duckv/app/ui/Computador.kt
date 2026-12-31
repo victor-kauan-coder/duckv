@@ -129,7 +129,7 @@ fun FaixaTela(e: Estado, aoVer: (() -> Unit)?, modifier: Modifier = Modifier) {
     val uso = pc.uso ?: return
     val c = cores
     val aviso = LocalAviso.current
-    val nome = e.sessoes.find { it.id == uso.sessao }?.titulo ?: "Uma sessão"
+    val nome = e.sessoes.find { it.id == uso.sessao }?.titulo ?: "Uma conversa"
     val resta = uso.ate - relogio(e)
     val mandar = { t: String, ok: String? -> Hub.mandar(pedido(t)) { er, _ -> (er ?: ok)?.let(aviso) } }
     Column(
@@ -650,7 +650,7 @@ private fun EscolherSessao(e: Estado, url: String, aoEscolher: (String) -> Unit)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         bmp?.let { Image(it, "Foto da tela que vai ser enviada", Modifier.fillMaxWidth().heightIn(max = 220.dp).clip(FormaBotao), contentScale = ContentScale.Fit) }
         Text(
-            if (vivas.isEmpty()) "Nenhuma sessão aberta para receber a foto. Abra uma e tente de novo." else "Escolha a sessão. A foto entra na mensagem e só vai quando você enviar.",
+            if (vivas.isEmpty()) "Nenhuma conversa aberta para receber a foto. Abra uma e tente de novo." else "Escolha a conversa. A foto entra na mensagem e só vai quando você enviar.",
             style = Texto.apoio, color = c.apoio,
         )
         if (vivas.isNotEmpty()) Column(Modifier.clip(FormaCartao).background(c.cartao)) {

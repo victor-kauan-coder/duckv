@@ -33,7 +33,7 @@ jobs:
           node-version: 22
       - name: dependencias do app
         working-directory: desktop
-        run: npm install --no-fund --no-audit
+        run: npm ci --no-fund --no-audit
       - name: gera o app
         working-directory: desktop
         run: npm run ${{ matrix.alvo }}

@@ -208,7 +208,7 @@ private fun Escolhas(e: Estado, contaInicial: String?, noApp: Boolean, ir: (Dest
         ) { er, r ->
             abrindo = false
             val id = r?.optString("instance")?.takeIf { it.isNotEmpty() }
-            if (er != null || id == null) erro = er ?: "O computador não abriu a sessão." else ir(Destino.Sessao(id))
+            if (er != null || id == null) erro = er ?: "O computador não abriu a conversa." else ir(Destino.Sessao(id))
         }
     }
 
@@ -305,9 +305,9 @@ private fun Escolhas(e: Estado, contaInicial: String?, noApp: Boolean, ir: (Dest
         val vivas = (if (todas) e.sessoes.filter { it.viva && !it.remota } else e.vivas(conta?.id.orEmpty()))
             .sortedWith(compareByDescending<Sessao> { it.precisa }.thenByDescending { it.status == "working" }.thenByDescending { it.inicio })
         if (!noApp) Column(margem) {
-            TituloSecao(if (todas) "Sessões das contas" else "Sessões de ${conta?.nome ?: "nenhuma conta"}")
+            TituloSecao(if (todas) "Conversas das contas" else "Conversas de ${conta?.nome ?: "nenhuma conta"}")
             if (vivas.isEmpty()) Text(
-                if (todas) "Nenhuma sessão aberta agora." else "Nenhuma sessão aberta em ${conta?.nome ?: "nenhuma conta"}.",
+                if (todas) "Nenhuma conversa aberta agora." else "Nenhuma conversa aberta em ${conta?.nome ?: "nenhuma conta"}.",
                 style = Texto.apoio, color = c.apoio,
             )
             else Column(Modifier.fillMaxWidth().clip(FormaCartao).background(c.cartao).padding(vertical = 4.dp)) {
@@ -319,7 +319,7 @@ private fun Escolhas(e: Estado, contaInicial: String?, noApp: Boolean, ir: (Dest
     }
         // a acao principal fica presa embaixo: com o teclado aberto, enviar continua a um toque
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val aviso = if (!e.host.disponivel) "O computador não conseguiu carregar o terminal virtual, então não dá para abrir sessões por aqui. Rode a instalação de novo." else erro
+            val aviso = if (!e.host.disponivel) "O computador não conseguiu carregar o terminal virtual, então não dá para abrir conversas por aqui. Rode a instalação de novo." else erro
             aviso?.let { Text(it, style = Texto.apoio, color = c.perigo) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // a tela completa de nova sessao, com o que ja foi escolhido e escrito
@@ -331,7 +331,7 @@ private fun Escolhas(e: Estado, contaInicial: String?, noApp: Boolean, ir: (Dest
                     when {
                         abrindo -> if (todas) "Abrindo as contas" else "Abrindo"
                         todas -> "Abrir com ${equipe.size}"
-                        texto.isBlank() -> "Abrir sessão"
+                        texto.isBlank() -> "Abrir em branco"
                         else -> "Começar"
                     },
                     ::abrir, Modifier.weight(1f).padding(start = 8.dp), if (abrindo || texto.isBlank()) Icons.Rounded.Add else Icons.AutoMirrored.Rounded.Send, Peso.Principal, altura = 56.dp,
@@ -427,7 +427,7 @@ private fun NaoPareado(aoAbrir: () -> Unit) {
         PixelArte(CELULAR, Modifier.size(width = 40.dp, height = 46.dp), mapOf('#' to c.texto, 'o' to c.primario))
         Text("Este celular ainda não está pareado", style = Texto.conta, color = c.texto, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 16.dp))
         Text(
-            "Abra o duckV e escaneie o código da janela do duckV no computador. Depois, esta folha abre sessões em um toque.",
+            "Abra o duckV e escaneie o código da janela do duckV no computador. Depois, esta folha abre conversas em um toque.",
             style = Texto.apoio, color = c.apoio, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp, bottom = 20.dp),
         )
         Botao("Abrir o duckV para parear", aoAbrir, Modifier.fillMaxWidth(), peso = Peso.Principal, altura = 48.dp)

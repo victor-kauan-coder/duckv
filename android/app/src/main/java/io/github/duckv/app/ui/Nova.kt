@@ -75,7 +75,7 @@ private data class Listagem(val caminho: String, val pai: String?, val pastas: L
 fun TelaNova(e: Estado?, contaInicial: String?, pastaInicial: String, tarefaInicial: String, aoVoltar: () -> Unit, aoAbriuEquipe: (String) -> Unit = {}, aoAbriu: (String) -> Unit) {
     val c = cores
     if (e == null) {
-        Column(Modifier.fillMaxSize().background(c.fundo)) { Topo("Abrir sessão", null, aoVoltar) }
+        Column(Modifier.fillMaxSize().background(c.fundo)) { Topo("Nova conversa", null, aoVoltar) }
         return
     }
     // "Todas as contas" (TODAS): uma sessao por conta, que dividem a mesma tarefa
@@ -151,7 +151,7 @@ fun TelaNova(e: Estado?, contaInicial: String?, pastaInicial: String, tarefaInic
     }
 
     Column(Modifier.fillMaxSize().background(c.fundo).imePadding()) {
-        Topo("Abrir sessão", if (naNuvem) "Roda na nuvem da Anthropic." else "Abre no computador, você comanda daqui.", aoVoltar)
+        Topo("Nova conversa", if (naNuvem) "Roda na nuvem da Anthropic." else "Abre no computador, você comanda daqui.", aoVoltar)
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(36.dp),
@@ -172,7 +172,7 @@ fun TelaNova(e: Estado?, contaInicial: String?, pastaInicial: String, tarefaInic
                     )
                 }
                 if (todas) Text(
-                    "${daEquipe.dropLast(1).joinToString(", ") { it.nome }} e ${daEquipe.last().nome} abrem uma sessão cada, nesta pasta, e dividem a tarefa entre si.",
+                    "${daEquipe.dropLast(1).joinToString(", ") { it.nome }} e ${daEquipe.last().nome} abrem uma conversa cada, nesta pasta, e dividem a tarefa entre si.",
                     style = Texto.apoio, color = c.apoio, modifier = Modifier.padding(top = 10.dp),
                 )
                 if (todas) Chave(
@@ -277,7 +277,7 @@ fun TelaNova(e: Estado?, contaInicial: String?, pastaInicial: String, tarefaInic
                 }
             }
             if (naNuvem || todas) OutlinedTextField(
-                tarefa, { tarefa = it.take(8000) }, Modifier.fillMaxWidth(), label = { Text(if (todas) "O que a equipe deve fazer" else "O que a sessão deve fazer") },
+                tarefa, { tarefa = it.take(8000) }, Modifier.fillMaxWidth(), label = { Text(if (todas) "O que a equipe deve fazer" else "O que a conversa deve fazer") },
                 placeholder = { Text("Ex.: corrija o teste que está falhando e abra um pull request", color = c.apoio) },
                 minLines = 3, maxLines = 8, shape = FormaBotao, colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
             )
@@ -287,13 +287,13 @@ fun TelaNova(e: Estado?, contaInicial: String?, pastaInicial: String, tarefaInic
                     OutlinedTextField(
                         tarefa, { tarefa = it.take(8000) }, Modifier.fillMaxWidth(),
                         placeholder = { Text("Opcional. Ex.: rode os testes e corrija o que falhar", color = c.apoio) },
-                        supportingText = { Text("Em branco, a sessão abre esperando você.", color = c.apoio) },
+                        supportingText = { Text("Em branco, a conversa abre esperando você.", color = c.apoio) },
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
                         minLines = 2, maxLines = 8, shape = FormaBotao, colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
                     )
                 }
                 OutlinedTextField(
-                    nome, { nome = it.take(50) }, Modifier.fillMaxWidth(), label = { Text("Nome da sessão (opcional)") },
+                    nome, { nome = it.take(50) }, Modifier.fillMaxWidth(), label = { Text("Nome da conversa (opcional)") },
                     singleLine = true, shape = FormaBotao, colors = campoCores(), textStyle = Texto.corpo.copy(color = c.texto),
                 )
             }
@@ -340,10 +340,10 @@ fun TelaNova(e: Estado?, contaInicial: String?, pastaInicial: String, tarefaInic
         Column(Modifier.fillMaxWidth().background(c.fundo).navigationBarsPadding()) {
             Divisoria()
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                val aviso = if (!e.host.disponivel && !naNuvem) "O computador não conseguiu carregar o terminal virtual, então não dá para abrir sessões por aqui. Rode a instalação de novo." else erro
+                val aviso = if (!e.host.disponivel && !naNuvem) "O computador não conseguiu carregar o terminal virtual, então não dá para abrir conversas por aqui. Rode a instalação de novo." else erro
                 aviso?.let { Text(it, style = Texto.apoio, color = c.perigo) }
                 Botao(
-                    if (abrindo) (if (naNuvem) "Criando na nuvem" else if (todas) "Abrindo as contas" else "Abrindo") else if (naNuvem) "Criar na nuvem" else if (todas) "Abrir com ${daEquipe.size} contas" else "Abrir sessão",
+                    if (abrindo) (if (naNuvem) "Criando na nuvem" else if (todas) "Abrindo as contas" else "Abrindo") else if (naNuvem) "Criar na nuvem" else if (todas) "Abrir com ${daEquipe.size} contas" else "Começar",
                     {
                         erro = null
                         if (todas) {
@@ -374,7 +374,7 @@ fun TelaNova(e: Estado?, contaInicial: String?, pastaInicial: String, tarefaInic
                                 return@Botao
                             }
                             if (tarefa.trim().length < 3) {
-                                erro = "Escreva o que a sessão deve fazer."
+                                erro = "Escreva o que a conversa deve fazer."
                                 return@Botao
                             }
                             abrindo = true

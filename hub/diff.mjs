@@ -14,7 +14,8 @@ const MAX_ARQUIVOS = 400;
 // A arvore vazia do git: o "antes" de um repositorio ainda sem nenhum commit.
 const VAZIA = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 // Ajustes do usuario que mudariam o formato da saida ficam desligados.
-const BASE = ['-c', 'core.quotepath=false', '-c', 'diff.noprefix=false', '-c', 'diff.mnemonicPrefix=false', '-c', 'color.ui=false'];
+// Com core.fsmonitor, o .git/config de um projeto baixado rodaria um programa so de abrir as mudancas.
+const BASE = ['-c', 'core.fsmonitor=false', '-c', 'core.quotepath=false', '-c', 'diff.noprefix=false', '-c', 'diff.mnemonicPrefix=false', '-c', 'color.ui=false'];
 
 function git(cwd, args, maxBuffer = LIMITE_TOTAL) {
   return new Promise((resolve) => {
@@ -115,7 +116,7 @@ function arquivoNovo(raiz, rel) {
   const f = { caminho: rel, somadas: 0, tiradas: 0, estado: 'novo', naoRastreado: true, trechos: [] };
   let st;
   try {
-    st = fs.statSync(path.join(raiz, rel));
+    st = fs.lstatSync(path.join(raiz, rel)); // um atalho para fora do projeto nao e seguido
   } catch {
     return f;
   }
@@ -139,7 +140,7 @@ function arquivoNovo(raiz, rel) {
 // O diff da pasta: o que mudou desde o ultimo commit, mais os arquivos novos nao rastreados.
 // Devolve { git: false, msg } fora de um repositorio, ou { git: true, raiz, ramo, arquivos, somadas, tiradas, grande? }.
 export async function lerDiff(cwd) {
-  if (!cwd) return { git: false, msg: 'Esta sessão não tem pasta.' };
+  if (!cwd) return { git: false, msg: 'Esta conversa não tem pasta.' };
   const topo = await git(cwd, ['rev-parse', '--show-toplevel']);
   if (!topo.ok) return { git: false, msg: 'Esta pasta não é um repositório git, então não dá para mostrar o que mudou.' };
   const raiz = path.resolve(topo.out.trim());

@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BatteryChargingFull
@@ -72,7 +73,7 @@ private val CORES = listOf(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TelaOpcoes(e: Estado?, aoAutomacoes: () -> Unit, aoConectar: () -> Unit, aoVoltar: () -> Unit) {
+fun TelaOpcoes(e: Estado?, aoAutomacoes: () -> Unit, aoConectar: () -> Unit, aoAjuda: () -> Unit, aoVoltar: () -> Unit) {
     val c = cores
     val aviso = LocalAviso.current
     val ctx = LocalContext.current
@@ -85,6 +86,8 @@ fun TelaOpcoes(e: Estado?, aoAutomacoes: () -> Unit, aoConectar: () -> Unit, aoV
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(30.dp),
         ) {
+            LinhaAcao(Icons.AutoMirrored.Rounded.HelpOutline, "Como usar", "O passo a passo de cada coisa que o duckV faz.", aoAjuda, Modifier.clip(FormaCartao).background(c.cartao))
+
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 TituloSecao("Aparência neste celular")
                 Text("Tema", style = Texto.rotulo, color = c.texto)
@@ -129,7 +132,7 @@ fun TelaOpcoes(e: Estado?, aoAutomacoes: () -> Unit, aoConectar: () -> Unit, aoV
             if (e != null) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     TituloSecao("Contas")
-                    Text("Nome, cor e como cada conta começa uma sessão aberta pelo celular.", style = Texto.apoio, color = c.apoio)
+                    Text("Nome, cor e como cada conta começa uma conversa aberta pelo celular.", style = Texto.apoio, color = c.apoio)
                     for (conta in e.contas) androidx.compose.runtime.key(conta.id) { BlocoConta(e, conta, salvar, e.contas.size > 1) }
                 }
 
@@ -137,8 +140,8 @@ fun TelaOpcoes(e: Estado?, aoAutomacoes: () -> Unit, aoConectar: () -> Unit, aoV
                     TituloSecao("Automações")
                     val ligadas = e.automacoes.count { it.ativa }
                     Text(
-                        if (e.automacoes.isEmpty()) "Na hora marcada, o computador abre uma sessão sozinho com a primeira mensagem que você escrever."
-                        else "${plural(ligadas, "automação ligada", "automações ligadas")} de ${e.automacoes.size}. Na hora marcada, o computador abre uma sessão sozinho.",
+                        if (e.automacoes.isEmpty()) "Na hora marcada, o computador abre uma conversa sozinho com a primeira mensagem que você escrever."
+                        else "${plural(ligadas, "automação ligada", "automações ligadas")} de ${e.automacoes.size}. Na hora marcada, o computador abre uma conversa sozinho.",
                         style = Texto.apoio, color = c.apoio,
                     )
                     Botao(
@@ -149,7 +152,7 @@ fun TelaOpcoes(e: Estado?, aoAutomacoes: () -> Unit, aoConectar: () -> Unit, aoV
 
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     TituloSecao("GitHub")
-                    Text("Para criar sessões na nuvem a partir dos seus repositórios.", style = Texto.apoio, color = c.apoio)
+                    Text("Para criar conversas na nuvem a partir dos seus repositórios.", style = Texto.apoio, color = c.apoio)
                     CartaoGithub(e.github)
                 }
 
@@ -160,7 +163,7 @@ fun TelaOpcoes(e: Estado?, aoAutomacoes: () -> Unit, aoConectar: () -> Unit, aoV
                     Chave("Avisar só no celular", a.soCelular, "O computador não mostra o cartão no canto da tela nem notificações.") { salvar(JSONObject().put("op", "avisos").put("soCelular", it)) }
                     Chave("Esconder do computador", a.particular, "As conversas que você abrir ou responder pelo celular somem da janela do duckV no computador. Desligue para elas voltarem.") { salvar(JSONObject().put("op", "avisos").put("particular", it)) }
                     Chave("Quando uma conta pedir permissão", a.perm) { salvar(JSONObject().put("op", "avisos").put("perm", it)) }
-                    Chave("Quando uma sessão terminar a vez", a.fim) { salvar(JSONObject().put("op", "avisos").put("fim", it)) }
+                    Chave("Quando uma conversa terminar a vez", a.fim) { salvar(JSONObject().put("op", "avisos").put("fim", it)) }
                     Chave("Quando um limite reiniciar", a.reset) { salvar(JSONObject().put("op", "avisos").put("reset", it)) }
                     Text("Avisar do reinício só se o uso tiver passado de", style = Texto.rotulo, color = c.texto)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -278,7 +281,7 @@ private fun Rapidas(rapidas: List<String>, salvar: (JSONObject) -> Unit) {
     val gravar = { l: List<String> -> salvar(JSONObject().put("op", "rapidas").put("lista", JSONArray(l))) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TituloSecao("Mensagens rápidas")
-        Text("Aparecem como botões acima da caixa de mensagem de cada sessão. Até 12.", style = Texto.apoio, color = c.apoio)
+        Text("Aparecem como botões acima da caixa de mensagem de cada conversa. Até 12.", style = Texto.apoio, color = c.apoio)
         val forma = FormaCartao
         Column(Modifier.fillMaxWidth().clip(forma).background(c.cartao)) {
             if (rapidas.isEmpty()) Text("Nenhuma mensagem rápida. Adicione uma abaixo.", style = Texto.apoio, color = c.apoio, modifier = Modifier.padding(14.dp))

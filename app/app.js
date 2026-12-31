@@ -381,12 +381,12 @@ function estadoDaConta(conta) {
   const festa = conta.lastReset && t - conta.lastReset.at < 90000;
   const trabalhando = ss.filter((s) => s.status === 'working').length;
   if (trabalhando) {
-    return { bicho: festa ? 'festa' : 'trabalha', vida: 'ativa', texto: `Trabalhando em ${plural(trabalhando, 'sessão', 'sessões')}` };
+    return { bicho: festa ? 'festa' : 'trabalha', vida: 'ativa', texto: `Trabalhando em ${plural(trabalhando, 'conversa', 'conversas')}` };
   }
   if (festa) return { bicho: 'festa', vida: 'ativa', texto: 'Limite reiniciado agora' };
-  if (ss.some((s) => s.status === 'error')) return { bicho: 'parado', vida: 'ativa', texto: 'Uma sessão parou com erro' };
+  if (ss.some((s) => s.status === 'error')) return { bicho: 'parado', vida: 'ativa', texto: 'Uma conversa parou com erro' };
   if (ss.length) return { bicho: 'parado', vida: 'ativa', texto: 'Esperando sua mensagem' };
-  return { bicho: 'dorme', vida: 'apagada', texto: 'Nenhuma sessão aberta' };
+  return { bicho: 'dorme', vida: 'apagada', texto: 'Nenhuma conversa aberta' };
 }
 
 function oQueFaz(s) {
@@ -447,11 +447,12 @@ const MODOS = {
   manual: ['Perguntar sempre', 'O Claude pede sua permissão antes de editar arquivos e rodar comandos.'],
   acceptEdits: ['Aceitar edições', 'Edita arquivos sem perguntar. Comandos ainda pedem permissão.'],
   plan: ['Planejar antes', 'Só lê e monta um plano. Não altera nada até você aprovar.'],
-  auto: ['Automático', 'Um classificador avalia cada ação no seu lugar e só barra o que parecer arriscado.'],
+  auto: ['Automático', 'Trabalha sem perguntar. Uma verificação automática olha cada ação e barra o que parecer arriscado.'],
 };
 const nomeDoModo = (m) => (MODOS[m === 'default' ? 'manual' : m] || [m || 'ainda não informado'])[0];
 
 // ------------------------------------------------------------ pedido de permissao
+let ultimaResposta = 0;
 function cartaoPedido(conta, sessao, perm) {
   const aceitar = el('button', { class: 'botao principal', type: 'button' }, icone('check', 18), 'Aceitar');
   const recusar = el('button', { class: 'botao', type: 'button' }, icone('x', 18), 'Recusar');
@@ -471,6 +472,9 @@ function cartaoPedido(conta, sessao, perm) {
   });
   const botoes = [aceitar, recusar, enviarRecado];
   const responder = (behavior, note) => {
+    // respondido um, o proximo cartao sobe para o mesmo lugar: o segundo clique de um clique duplo nao vale para ele
+    if (Date.now() - ultimaResposta < 700) return;
+    ultimaResposta = Date.now();
     for (const b of botoes) b.disabled = true;
     mandar({ t: 'verdict', instance: sessao.id, request_id: perm.id, behavior, note }, (erro) => {
       if (erro) {
@@ -479,7 +483,10 @@ function cartaoPedido(conta, sessao, perm) {
       } else avisar(behavior === 'allow' ? 'Aceito' : 'Recusado');
     });
   };
-  aceitar.addEventListener('click', () => responder('allow'));
+  // cortado em 4000 letras: a parte que falta pode ser a que importa
+  const cortado = perm.preview?.endsWith('…');
+  if (cortado) duasVezes(aceitar, 'Aceitar', () => responder('allow'));
+  else aceitar.addEventListener('click', () => responder('allow'));
   recusar.addEventListener('click', () => responder('deny'));
   enviarRecado.addEventListener('click', () => {
     if (!recado.value.trim()) return recado.focus();
@@ -489,8 +496,9 @@ function cartaoPedido(conta, sessao, perm) {
     'section',
     { class: 'pedido', 'aria-label': 'Pedido de permissão' },
     el('h2', { text: `${conta.nome} pede permissão em ${nomeDaSessao(sessao)}` }),
-    el('p', { class: 'oque' }, el('b', { text: perm.tool }), perm.desc ? ` ${perm.desc}` : ''),
+    el('p', { class: 'oque' }, el('b', { text: `Quer ${perm.quer}.` }), perm.desc ? ` ${perm.desc}` : ''),
     perm.preview ? el('pre', { text: perm.preview, tabIndex: 0 }) : null,
+    cortado ? el('p', { class: 'oque', text: 'O pedido é maior do que cabe aqui e chegou cortado. Confira o resto no terminal antes de aceitar.' }) : null,
     el('div', { class: 'botoes' }, recusar, aceitar),
     abrirRecado,
     caixaRecado,
@@ -548,16 +556,16 @@ function cartaoLocal(conta, sessao) {
   return el(
     'section',
     { class: 'pedido local' },
-    el('h2', { text: `${nomeDaSessao(sessao)} espera você ${sessao.hosted ? 'na tela da sessão' : sessao.origem === 'nuvem' || sessao.origem === 'cowork' ? 'na nuvem' : 'no computador'}` }),
+    el('h2', { text: `${nomeDaSessao(sessao)} espera você ${sessao.hosted ? 'na tela da conversa' : sessao.origem === 'nuvem' || sessao.origem === 'cowork' ? 'na nuvem' : 'no computador'}` }),
     el('p', {
       class: 'oque',
       text: sessao.hosted
-        ? 'O pedido está no terminal desta sessão.'
+        ? 'O pedido está no terminal desta conversa.'
         : sessao.origem === 'nuvem' || sessao.origem === 'cowork'
           ? sessao.activity || 'Responda no site ou no app do Claude.'
         : sessao.localAsk?.tool
           ? `${sessao.localAsk.tool} ${sessao.localAsk.text || ''}`.trim()
-          : 'Esse pedido não chegou ao celular. Responda na janela da sessão.',
+          : 'Esse pedido não chegou ao celular. Responda na janela da conversa.',
     }),
     sessao.hosted && el('button', { class: 'botao principal', type: 'button', onclick: () => (location.hash = `#/s/${encodeURIComponent(sessao.id)}/terminal`) }, 'Responder no terminal'),
   );
@@ -630,7 +638,7 @@ function blocoEquipe() {
         nome.textContent = c.nome;
         faz.textContent = fazNaEquipe(s);
         faz.classList.toggle('pede', precisa(s) && s.status !== 'ended');
-        botao.setAttribute('aria-label', `${c.nome}: ${fazNaEquipe(s)}. Abrir a sessão.`);
+        botao.setAttribute('aria-label', `${c.nome}: ${fazNaEquipe(s)}. Abrir a conversa.`);
       },
     };
   }
@@ -728,7 +736,7 @@ function resultadoDaEquipe() {
     limpar.addEventListener('click', async () => {
       const ok = await confirmarNoCelular({
         titulo: 'Limpar a equipe?',
-        texto: 'As cópias dos patos e os branches deles saem do computador. O que já foi juntado na pasta principal continua lá. As sessões da equipe precisam estar encerradas.',
+        texto: 'As cópias dos patos e os branches deles saem do computador. O que já foi juntado na pasta principal continua lá. As conversas da equipe precisam estar encerradas.',
         sim: 'Limpar a equipe',
         perigo: true,
       });
@@ -739,7 +747,7 @@ function resultadoDaEquipe() {
       ...[
         r.principalLimpa ? null : el('p', { class: 'equipe-aviso' }, icone('warning-circle', 18), el('span', { text: 'A pasta principal tem mudanças sem commit. Faça um commit (ou guarde as mudanças) antes de juntar um pato.' })),
         el('ul', { class: 'equipe-patos' }, ...linhas),
-        el('p', { class: 'sem', text: 'Juntar traz o branch do pato para a pasta principal com um merge. Limpar apaga as cópias e os branches, depois que as sessões terminam.' }),
+        el('p', { class: 'sem', text: 'Juntar traz o branch do pato para a pasta principal com um merge. Limpar apaga as cópias e os branches, depois que as conversas terminam.' }),
         limpar,
         el('button', { class: 'botao quieto cheio', type: 'button', onclick: ler }, icone('arrows-clockwise', 18), 'Ler de novo'),
       ].filter(Boolean),
@@ -971,7 +979,7 @@ function criarConversas() {
   const raiz = el(
     'div',
     { class: 'pagina' },
-    el('header', { class: 'barra' }, el('h1', { text: 'Conversas' }), el('div', { class: 'barra-acoes' }, el('button', { class: 'so-icone', type: 'button', 'aria-label': 'Ler de novo', onclick: () => (ler(true), desenharTudo()) }, icone('arrows-clockwise', 22)), el('button', { class: 'so-icone', type: 'button', 'aria-label': 'Abrir uma sessão nova', onclick: () => (location.hash = '#/nova/_') }, icone('plus', 24)))),
+    el('header', { class: 'barra' }, el('h1', { text: 'Conversas' }), el('div', { class: 'barra-acoes' }, el('button', { class: 'so-icone', type: 'button', 'aria-label': 'Ler de novo', onclick: () => (ler(true), desenharTudo()) }, icone('arrows-clockwise', 22)), el('button', { class: 'so-icone', type: 'button', 'aria-label': 'Abrir uma conversa nova', onclick: () => (location.hash = '#/nova/_') }, icone('plus', 24)))),
     el('div', { class: 'conversas' }, el('div', { class: 'busca-campo' }, icone('magnifying-glass', 20), campo), chips, aviso, abertas.raiz, lista, nada),
   );
   const daNuvem = (x) => x.origem === 'nuvem' || x.origem === 'cowork';
@@ -1080,7 +1088,7 @@ function criarUso() {
   const contas = el('div');
   const porId = new Map();
   const gastadoras = el('ol', { class: 'gastadoras' });
-  const blocoGasto = el('section', { class: 'uso-sessoes', hidden: true }, el('h2', { text: 'Sessões que mais gastaram' }), el('p', { class: 'nota-leve', text: 'Tokens novos de cada sessão aberta, sem contar o que foi relido do cache.' }), gastadoras);
+  const blocoGasto = el('section', { class: 'uso-sessoes', hidden: true }, el('h2', { text: 'Conversas que mais gastaram' }), el('p', { class: 'nota-leve', text: 'Tokens novos de cada conversa aberta, sem contar o que foi relido do cache.' }), gastadoras);
   const raiz = el('div', { class: 'pagina' }, el('header', { class: 'barra' }, el('h1', { text: 'Uso' })), contas, blocoGasto);
   return {
     raiz,
@@ -1124,7 +1132,7 @@ function sincronizarContas(caixa, porId) {
 // Tudo o que o computador sabe dela, numa folha que sobe do pe da tela e continua viva enquanto aberta.
 function folhaDeDetalhes(id) {
   const corpo = el('div', { class: 'detalhes' });
-  const d = el('dialog', { class: 'folha', 'aria-label': 'Detalhes da sessão' }, el('div', { class: 'folha-alca', 'aria-hidden': 'true' }), el('h2', { text: 'Detalhes da sessão', tabIndex: -1, autofocus: true }), corpo);
+  const d = el('dialog', { class: 'folha', 'aria-label': 'Detalhes da conversa' }, el('div', { class: 'folha-alca', 'aria-hidden': 'true' }), el('h2', { text: 'Detalhes da conversa', tabIndex: -1, autofocus: true }), corpo);
   d.addEventListener('click', (ev) => ev.target === d && d.close());
   d.addEventListener('close', () => setTimeout(() => d.remove(), 260));
   let marca = '';
@@ -1162,7 +1170,7 @@ function folhaDeDetalhes(id) {
           ? el('section', null, el('h3', { text: 'Contexto da conversa' }), el('p', { class: 'det-numero' }, el('b', { text: `${Math.round(ctx.pct || 0)}%` }), ` ${compacto.format(ctx.in)} de ${compacto.format(ctx.size)} tokens, cabem mais ${compacto.format(Math.max(0, ctx.size - ctx.in))}`), el('div', { class: 'det-ctx', 'data-alto': (ctx.pct || 0) >= 80 ? 'sim' : 'nao' }, enchimento), (ctx.pct || 0) >= 80 ? el('p', { class: 'nota-leve', text: 'Quase cheio. Em Controles, Compactar conversa libera espaço.' }) : null)
           : null,
         s.tasks.length ? el('section', null, el('h3', { text: `Tarefas: ${feitas} de ${s.tasks.length} feitas` }), el('ol', { class: 'det-tarefas' }, s.tasks.map((t) => el('li', { 'data-s': t.status }, icone(t.status === 'completed' ? 'check-circle' : t.status === 'in_progress' ? 'caret-right' : 'clock', 18), el('span', { text: t.subject }))))) : null,
-        soma ? el('section', null, el('h3', { text: 'Tokens da sessão' }), barra, legenda) : null,
+        soma ? el('section', null, el('h3', { text: 'Tokens da conversa' }), barra, legenda) : null,
         el(
           'section',
           null,
@@ -1222,7 +1230,7 @@ function manchete() {
 function criarInicio() {
   // A caixa do topo leva para a tela de abrir sessao, onde se escolhe a conta e a pasta.
   const saudacao = el('h2', { 'aria-live': 'polite' });
-  const abrir = el('button', { class: 'comecar', type: 'button', 'aria-label': 'Abrir uma sessão nova', onclick: () => (location.hash = '#/nova/_') }, el('span', { text: 'O que vamos fazer?' }), el('i', null, icone('arrow-up', 20)));
+  const abrir = el('button', { class: 'comecar', type: 'button', 'aria-label': 'Abrir uma conversa nova', onclick: () => (location.hash = '#/nova/_') }, el('span', { text: 'O que vamos fazer?' }), el('i', null, icone('arrow-up', 20)));
   // A lagoa: uma comporta por conta, com o nivel da agua no que resta do limite; embaixo, os numeros (o toque abre o uso).
   const comportas = () => (S.contas.length ? S.contas.map((c) => ({ uso: apertado(c)?.pct || 0, estado: S.ligado ? estadoDaConta(c).bicho : 'dorme', pato: c.pato })) : [{ uso: 0, estado: 'dorme' }]);
   const agua = telaDePixels('lagoa', (g, w, h, t) => pintarLagoa(g, w, h, ceuDeAgora(), comportas(), t, 92, LOCAL.pato !== 'nenhum'), () => LOCAL.pato !== 'parado' && !semMovimento.matches);
@@ -1234,7 +1242,7 @@ function criarInicio() {
     el('b', { text: 'Sem conexão com o computador' }),
     'Confira se ele está ligado, com o duckV aberto, e se o Tailscale está ativo neste celular. O app continua tentando.',
   );
-  const demo = el('div', { class: 'faixa-aviso neutra', hidden: true }, el('b', { text: 'Modo demonstração' }), 'As contas, as sessões e os números desta tela são de mentira.');
+  const demo = el('div', { class: 'faixa-aviso neutra', hidden: true }, el('b', { text: 'Modo demonstração' }), 'As contas, as conversas e os números desta tela são de mentira.');
   // Sessoes que estavam abertas quando o duckV desligou: Retomar continua cada conversa; nada abre sozinho.
   const retomarTitulo = el('b');
   const retomarQuais = el('span');
@@ -1248,7 +1256,7 @@ function criarInicio() {
       retomarOcupado(false);
       if (erro) return avisar(erro);
       const falhas = r.falhas?.length || 0;
-      avisar(`${plural(r.instances.length, 'sessão retomada', 'sessões retomadas')}${falhas ? `. ${falhas === 1 ? 'Uma não pôde' : `${falhas} não puderam`} voltar: a conversa não está mais no histórico.` : ''}`);
+      avisar(`${plural(r.instances.length, 'conversa retomada', 'conversas retomadas')}${falhas ? `. ${falhas === 1 ? 'Uma não pôde' : `${falhas} não puderam`} voltar: a conversa não está mais no histórico.` : ''}`);
     });
   });
   retomarNao.addEventListener('click', () => {
@@ -1318,8 +1326,8 @@ function criarInicio() {
     const rs = S.retomaveis || [];
     retomar.hidden = !rs.length;
     if (rs.length) {
-      retomarTitulo.textContent = `${rs.length === 1 ? 'Uma sessão estava aberta' : `${rs.length} sessões estavam abertas`} quando o duckV desligou`;
-      retomarQuais.textContent = `${rs.slice(0, 3).map((r) => `${r.name || pasta(r.cwd) || 'Sessão'} (${contaDe({ account: r.account }).nome})`).join(', ')}${rs.length > 3 ? ` e mais ${rs.length - 3}` : ''}. Retomar continua cada conversa de onde parou.`;
+      retomarTitulo.textContent = `${rs.length === 1 ? 'Uma conversa estava aberta' : `${rs.length} conversas estavam abertas`} quando o duckV desligou`;
+      retomarQuais.textContent = `${rs.slice(0, 3).map((r) => `${r.name || pasta(r.cwd) || 'Conversa'} (${contaDe({ account: r.account }).nome})`).join(', ')}${rs.length > 3 ? ` e mais ${rs.length - 3}` : ''}. Retomar continua cada conversa de onde parou.`;
     }
     esqueleto.hidden = S.pronto;
     inicio.hidden = !S.pronto || !S.host.available;
@@ -1342,11 +1350,11 @@ function criarInicio() {
     lista.atualizar(ss.slice(0, 6));
     todas.textContent = abertas.length > 6 ? `Ver todas (${abertas.length})` : 'Ver todas';
     vazio.hidden = !!abertas.length;
-    vazio.textContent = S.host.available ? 'Escreva acima o que precisa: o computador abre a sessão e o agente começa.' : 'Abra o atalho de uma conta no computador e a sessão aparece aqui.';
+    vazio.textContent = S.host.available ? 'Escreva acima o que precisa: o computador abre a conversa e o agente começa.' : 'Abra o atalho de uma conta no computador e a conversa aparece aqui.';
     desenharPlacas();
     avisos();
     semTerminal.hidden = !S.pronto || S.host.available;
-    semTerminal.textContent = 'Abrir sessões pelo celular está desligado: o computador não conseguiu carregar o terminal virtual. Rode a instalação de novo.';
+    semTerminal.textContent = 'Abrir conversas pelo celular está desligado: o computador não conseguiu carregar o terminal virtual. Rode a instalação de novo.';
   }
   return { raiz, atualizar };
 }
@@ -1510,7 +1518,7 @@ function vistaDeMudancas(id) {
     enviar.disabled = true;
     mandar({ t: 'send', instance: id, text: lista.map(linhaDoComentario).join('\n\n') }, (e) => {
       enviar.disabled = false;
-      avisar(e || 'Comentários enviados para a sessão');
+      avisar(e || 'Comentários enviados para a conversa');
       if (e) return;
       comentarios.clear();
       desenhar();
@@ -1612,7 +1620,7 @@ function vistaDeMudancas(id) {
     const n = comentarios.size;
     const s = S.sessoes.find((x) => x.id === id);
     rodape.hidden = !n;
-    contagem.textContent = s && !s.canSend ? 'Esta sessão não recebe mensagens agora.' : plural(n, 'comentário pronto', 'comentários prontos');
+    contagem.textContent = s && !s.canSend ? 'Esta conversa não recebe mensagens agora.' : plural(n, 'comentário pronto', 'comentários prontos');
     enviar.lastChild.textContent = n === 1 ? 'Enviar 1 comentário' : `Enviar ${n} comentários`;
     enviar.disabled = !s?.canSend;
   }
@@ -1629,7 +1637,7 @@ function vistaDeMudancas(id) {
       corpo.replaceChildren(
         erro
           ? vazio('warning', semRede ? 'Sem conexão com o computador' : 'Não deu para ler as mudanças', semRede ? 'Assim que o celular reconectar, tente de novo.' : erro, el('button', { class: 'botao', type: 'button', onclick: () => carregar() }, icone('arrows-clockwise', 20), 'Tentar de novo'))
-          : vazio('git-diff', 'Lendo as mudanças', 'Comparando a pasta da sessão com o último commit.'),
+          : vazio('git-diff', 'Lendo as mudanças', 'Comparando a pasta da conversa com o último commit.'),
       );
       return;
     }
@@ -1765,7 +1773,7 @@ function criarSessao(id, abaInicial) {
 
   // --- abas
   const botoesAba = {};
-  const abas = el('div', { class: 'abas', role: 'tablist', 'aria-label': 'Partes da sessão' });
+  const abas = el('div', { class: 'abas', role: 'tablist', 'aria-label': 'Partes da conversa' });
   for (const [chave, rotulo, ic] of [['conversa', 'Conversa', 'chat-text'], ['mudancas', 'Mudanças', 'git-diff'], ['controles', 'Controles', 'sliders-horizontal']]) {
     const b = el('button', { type: 'button', role: 'tab', id: `aba-${chave}`, 'aria-controls': 'painel-sessao', onclick: () => trocarAba(chave) }, icone(ic, 18), rotulo);
     botoesAba[chave] = b;
@@ -1775,7 +1783,7 @@ function criarSessao(id, abaInicial) {
   // --- conversa
   // O que mais se olha, numa linha; o toque abre tudo o que o computador sabe da sessao.
   const fichas = el('span', { class: 'fichas' });
-  const info = el('button', { class: 's-info', type: 'button', 'aria-label': 'Ver os detalhes da sessão', onclick: () => detalhes.abrir() }, fichas, icone('info', 20));
+  const info = el('button', { class: 's-info', type: 'button', 'aria-label': 'Ver os detalhes da conversa', onclick: () => detalhes.abrir() }, fichas, icone('info', 20));
   const detalhes = folhaDeDetalhes(id);
   const conversa = el('div', { class: 'conversa', role: 'log', 'aria-label': 'Conversa', tabIndex: 0 });
   const mandarDeNovo = (texto) => {
@@ -1811,7 +1819,7 @@ function criarSessao(id, abaInicial) {
   let statusAntes = null;
 
   // --- tela do terminal (recurso avancado, dentro de Controles)
-  const pre = el('pre', { class: 'terminal', 'aria-label': 'Tela do terminal da sessão', role: 'img' });
+  const pre = el('pre', { class: 'terminal', 'aria-label': 'Tela do terminal da conversa', role: 'img' });
   const cursor = el('div', { class: 'cursor', hidden: true });
   const caixaTerminal = el('div', { class: 'terminal-caixa' }, pre, cursor);
   const teclas = el(
@@ -1863,7 +1871,7 @@ function criarSessao(id, abaInicial) {
   const textoVazio = (s) =>
     s?.hosted
       ? 'A conversa aparece aqui depois da sua primeira mensagem. Se o Claude Code perguntar algo ao abrir, a pergunta surge logo abaixo, com botões.'
-      : 'A conversa aparece aqui assim que a sessão trocar mensagens.';
+      : 'As mensagens aparecem aqui assim que a conversa começar.';
   const enviarTexto = (texto, ok) => mandar({ t: 'send', instance: id, text: texto }, (erro) => avisar(erro || ok));
   // Modelo e esforco a um toque da caixa de mensagem, sem passar por Controles.
   function folhaDoModelo(s) {
@@ -2216,9 +2224,9 @@ function criarSessao(id, abaInicial) {
           { class: 'ajustes' },
           resumo,
           grupo(
-            'Sessão aberta no computador',
-            el('p', { class: 'ajuda', text: 'Daqui você conversa, usa as mensagens rápidas e responde pedidos de permissão. Para trocar modelo, esforço e modo, interromper ou encerrar pelo celular, abra a sessão por aqui.' }),
-            S.host.available ? el('button', { class: 'botao principal', type: 'button', onclick: () => (location.hash = `#/nova/${encodeURIComponent(conta.id)}`) }, icone('plus', 18), `Abrir sessão em ${conta.nome}`) : null,
+            'Conversa aberta no computador',
+            el('p', { class: 'ajuda', text: 'Daqui você conversa, usa as mensagens rápidas e responde pedidos de permissão. Para trocar modelo, esforço e modo, interromper ou encerrar pelo celular, abra a conversa por aqui.' }),
+            S.host.available ? el('button', { class: 'botao principal', type: 'button', onclick: () => (location.hash = `#/nova/${encodeURIComponent(conta.id)}`) }, icone('plus', 18), `Nova conversa em ${conta.nome}`) : null,
           ),
         ),
       );
@@ -2227,8 +2235,8 @@ function criarSessao(id, abaInicial) {
     const ag = agenteDaConta(conta);
     const claude = ag.id === 'claude';
     const modeloAtual = String(s.model || '').toLowerCase();
-    const encerrar = duasVezes(el('button', { class: 'botao bloco perigo', type: 'button' }, icone('power', 22), el('span', { text: 'Encerrar sessão' })), 'Encerrar sessão', () =>
-      mandar({ t: 'stop', instance: id }, (erro) => avisar(erro || 'Sessão encerrada')),
+    const encerrar = duasVezes(el('button', { class: 'botao bloco perigo', type: 'button' }, icone('power', 22), el('span', { text: 'Encerrar conversa' })), 'Encerrar conversa', () =>
+      mandar({ t: 'stop', instance: id }, (erro) => avisar(erro || 'Conversa encerrada')),
     );
     const limpar = duasVezes(el('button', { class: 'botao bloco', type: 'button' }, icone('broom', 22), el('span', { text: 'Limpar conversa' })), 'Limpar conversa', () => enviarTexto('/clear', 'Conversa limpa'));
     painelControles.replaceChildren(
@@ -2246,8 +2254,9 @@ function criarSessao(id, abaInicial) {
             limpar,
             encerrar,
           ),
+          el('p', { class: 'ajuda', text: 'Interromper para só o que ele está fazendo agora. Compactar resume a conversa para sobrar espaço, sem perder o assunto. Limpar faz ele esquecer tudo. Encerrar fecha o agente; dá para continuar depois, no histórico.' }),
         ),
-        !claude && grupo('Ajustes desta sessão', el('p', { class: 'ajuda', text: `Para trocar o modelo ou o modo do ${ag.curto}, abra uma sessão nova nesta conta.` })),
+        !claude && grupo('Ajustes desta conversa', el('p', { class: 'ajuda', text: `Para trocar o modelo ou o modo do ${ag.curto}, abra uma conversa nova nesta conta.` })),
         claude && grupo(
           'Modelo',
           escolha(
@@ -2293,10 +2302,10 @@ function criarSessao(id, abaInicial) {
       b.tabIndex = chave === abaMarcada ? 0 : -1;
     }
     if (!s) {
-      titulo.textContent = S.pronto ? 'Sessão encerrada' : 'Carregando';
+      titulo.textContent = S.pronto ? 'Conversa encerrada' : 'Carregando';
       onde.hidden = true;
       abas.hidden = true;
-      corpo.replaceChildren(el('div', { class: 'conversa' }, el('p', { class: 'vazio', text: S.pronto ? 'Essa sessão não está mais aberta no computador.' : 'Buscando a sessão no computador.' })));
+      corpo.replaceChildren(el('div', { class: 'conversa' }, el('p', { class: 'vazio', text: S.pronto ? 'Essa conversa não está mais aberta no computador.' : 'Buscando a conversa no computador.' })));
       baixo.hidden = true;
       tela.atualizar(false, false);
       return;
@@ -2307,7 +2316,7 @@ function criarSessao(id, abaInicial) {
     titulo.textContent = nomeDaSessao(s);
     onde.hidden = false;
     onde.firstChild.textContent = [conta.nome, pasta(s.cwd)].filter((x) => x && x !== nomeDaSessao(s)).join(', ');
-    onde.setAttribute('aria-label', `${onde.textContent}. Ver os detalhes da sessão`);
+    onde.setAttribute('aria-label', `${onde.textContent}. Ver os detalhes da conversa`);
     const viva = s.status !== 'ended';
     if (aba === 'terminal' && !s.hosted) return trocarAba('controles');
 
@@ -2347,7 +2356,7 @@ function criarSessao(id, abaInicial) {
     campo.disabled = anexar.disabled = !s.canSend;
     pintarEnviar();
     campo.placeholder = !s.canSend ? 'Só leitura' : s.status === 'working' ? 'Próxima mensagem' : `Mensagem para ${agenteDaConta(conta).curto || 'o agente'}`;
-    nota.textContent = !viva ? 'Sessão encerrada.' : s.canSend ? '' : 'Esta sessão não recebe mensagens do celular. Abra-a pelo atalho da conta, com o duckV ligado.';
+    nota.textContent = !viva ? 'Conversa encerrada.' : s.canSend ? '' : 'Esta conversa não recebe mensagens do celular. Abra-a pelo atalho da conta, com o duckV ligado.';
     nota.hidden = !nota.textContent || aba !== 'conversa';
   }
 
@@ -2411,7 +2420,7 @@ function criarNova(contaInicial) {
   const modo = folhaSeletor({ id: 'nova-modo', rotulo: 'Permissões' });
   const ajudaModo = el('p', { class: 'ajuda' });
   const erroGeral = el('p', { class: 'erro', role: 'alert', hidden: true });
-  const abrir = el('button', { class: 'botao principal cheio', type: 'submit', text: 'Abrir sessão' });
+  const abrir = el('button', { class: 'botao principal cheio', type: 'submit', text: 'Começar' });
 
   const campoDe = (rotulo, alvo, ...resto) => el('div', { class: 'campo' }, el('label', { for: alvo.id, text: rotulo }), alvo, ...resto);
   const campoConta = el('div', { class: 'campo' }, el('span', { class: 'rotulo', text: 'Conta' }), opcoesConta, ajudaEquipe);
@@ -2424,7 +2433,7 @@ function criarNova(contaInicial) {
     caixaMarcar(true, (v) => (isolar = v), 'Uma cópia por pato'),
     el('span', { class: 't' }, el('b', { text: 'Uma cópia por pato' }), el('span', { class: 'ajuda', text: 'Num repositório git, cada conta trabalha no seu branch, numa cópia da pasta, e você junta o melhor depois. Sem git, todas usam a mesma pasta.' })),
   );
-  const campoNome = campoDe('Nome da sessão (opcional)', nome);
+  const campoNome = campoDe('Nome da conversa (opcional)', nome);
   const camposDaConta = [campoDe('Modelo', modelo), campoDe('Esforço de raciocínio', esforco), campoDe('Modo de permissão', modo, ajudaModo)];
   const form = el(
     'form',
@@ -2451,7 +2460,7 @@ function criarNova(contaInicial) {
       'header',
       { class: 's-topo' },
       el('button', { class: 'so-icone', type: 'button', 'aria-label': 'Voltar para as contas', onclick: () => (location.hash = '') }, icone('arrow-left', 24)),
-      el('div', null, el('h1', { text: 'Abrir sessão' }), el('p', { class: 'onde', text: 'Abre no computador, você comanda daqui.' })),
+      el('div', null, el('h1', { text: 'Nova conversa' }), el('p', { class: 'onde', text: 'Abre no computador, você comanda daqui.' })),
       el('span'),
     ),
     form,
@@ -2532,7 +2541,7 @@ function criarNova(contaInicial) {
     const cols = Math.max(40, Math.floor((Math.min(window.innerWidth, 560) - 32) / 7.2));
     mandar({ t: 'start', account: contaId, cwd, name: nome.value.trim(), model: modelo.value, effort: esforco.value || null, mode: modo.value, cols, rows: 30 }, (erro, r) => {
       abrir.disabled = false;
-      abrir.textContent = 'Abrir sessão';
+      abrir.textContent = 'Começar';
       if (erro) {
         erroGeral.textContent = erro;
         erroGeral.hidden = false;
@@ -2554,7 +2563,7 @@ function criarNova(contaInicial) {
 
   // O botao diz quantas contas entram quando a escolha e a equipe.
   function rotularBotao() {
-    abrir.textContent = ehTime() ? `Abrir com ${contasDaEquipe().length} contas` : 'Abrir sessão';
+    abrir.textContent = ehTime() ? `Abrir com ${contasDaEquipe().length} contas` : 'Começar';
   }
 
   // Na equipe, a tarefa e obrigatoria e cada conta abre com os padroes dela: nome, modelo, esforco e
@@ -2568,7 +2577,7 @@ function criarNova(contaInicial) {
     const nomes = contasDaEquipe().map((c) => c.nome);
     ajudaEquipe.hidden = !time;
     ajudaEquipe.textContent = time
-      ? `${nomes.length > 1 ? `${nomes.slice(0, -1).join(', ')} e ${nomes.at(-1)}` : nomes.join('')} abrem uma sessão cada, nesta pasta do computador, e dividem a tarefa entre si. A divisão fica num arquivo da pasta, e cada conta começa com os padrões dela.`
+      ? `${nomes.length > 1 ? `${nomes.slice(0, -1).join(', ')} e ${nomes.at(-1)}` : nomes.join('')} abrem uma conversa cada, nesta pasta do computador, e dividem a tarefa entre si. A divisão fica num arquivo da pasta, e cada conta começa com os padrões dela.`
       : '';
     if (!abrir.textContent.startsWith('Abrindo')) rotularBotao();
   }
@@ -2639,7 +2648,7 @@ function criarNova(contaInicial) {
     mostrarCampos();
     abrir.disabled = !S.host.available || abrir.textContent.startsWith('Abrindo');
     if (!S.host.available) {
-      erroGeral.textContent = 'O computador não conseguiu carregar o terminal virtual, então não dá para abrir sessões por aqui. Rode a instalação de novo.';
+      erroGeral.textContent = 'O computador não conseguiu carregar o terminal virtual, então não dá para abrir conversas por aqui. Rode a instalação de novo.';
       erroGeral.hidden = false;
     }
   }
@@ -2740,7 +2749,7 @@ function criarOpcoes() {
         { class: 'dobra-corpo' },
         el('div', { class: 'campo' }, el('label', { for: nome.id, text: 'Nome' }), nome),
         el('div', { class: 'campo' }, el('span', { class: 'rotulo', text: 'Cor' }), cores),
-        el('p', { class: 'ajuda', text: 'Ao abrir uma sessão desta conta pelo celular, começar com:' }),
+        el('p', { class: 'ajuda', text: 'Ao abrir uma conversa desta conta pelo celular, começar com:' }),
         seletor(`op-modelo-${c.id}`, 'Modelo', S.host.models.map((m) => [m, MODELOS[m] || m]), p.model || 'default', (v) => salvar({ op: 'conta', id: c.id, padroes: { model: v } })),
         seletor(`op-esforco-${c.id}`, 'Esforço de raciocínio', [['', 'Padrão do modelo'], ...S.host.efforts.map((e) => [e, ESFORCOS[e] || e])], p.effort || '', (v) => salvar({ op: 'conta', id: c.id, padroes: { effort: v || null } })),
         seletor(`op-modo-${c.id}`, 'Modo de permissão', S.host.modes.map((m) => [m, MODOS[m]?.[0] || m]), p.mode || 'manual', (v) => salvar({ op: 'conta', id: c.id, padroes: { mode: v } })),
@@ -2755,11 +2764,11 @@ function criarOpcoes() {
   async function sairDaContaCelular(c) {
     const abertas = S.sessoes.filter((s) => s.account === c.id && s.status !== 'ended' && !s.login);
     if (abertas.some((s) => !s.hosted)) {
-      return confirmarNoCelular({ titulo: 'Feche as janelas desta conta antes', texto: 'Uma sessão desta conta roda numa janela de terminal do computador. Feche essa janela e tente de novo.', sim: 'Entendi' });
+      return confirmarNoCelular({ titulo: 'Feche as janelas desta conta antes', texto: 'Uma conversa desta conta roda numa janela de terminal do computador. Feche essa janela e tente de novo.', sim: 'Entendi' });
     }
     const ok = await confirmarNoCelular({
       titulo: `Sair de ${c.nome}?`,
-      texto: `O login de ${c.email} sai do computador${abertas.length ? ' e as sessões abertas nela fecham' : ''}. A conta e as conversas continuam: para usar de novo, é só entrar.`,
+      texto: `O login de ${c.email} sai do computador${abertas.length ? ' e as conversas abertas nela fecham' : ''}. A conta e as conversas continuam: para usar de novo, é só entrar.`,
       sim: 'Sair da conta',
       perigo: true,
     });
@@ -2834,10 +2843,10 @@ function criarOpcoes() {
         escolhaUnica('Pato', [['animado', 'Animado, com gracinhas'], ['calmo', 'Sem gracinhas'], ['parado', 'Parado'], ['nenhum', 'Sem pato']], LOCAL.pato, (v) => guardarLocal('pato', v)),
         caixinha('Mostrar na conversa as ferramentas que o Claude usa', LOCAL.ferramentas, (v) => guardarLocal('ferramentas', v)),
       ),
-      grupo('Contas', el('p', { class: 'ajuda', text: 'Nome, cor e como cada conta começa uma sessão aberta pelo celular.' }), ...S.contas.map(blocoConta)),
+      grupo('Contas', el('p', { class: 'ajuda', text: 'Nome, cor e como cada conta começa uma conversa aberta pelo celular.' }), ...S.contas.map(blocoConta)),
       grupo(
         'Automações',
-        el('p', { class: 'ajuda', text: ligadas ? `${plural(ligadas, 'automação ligada', 'automações ligadas')} de ${S.automacoes.length}. Na hora marcada, o computador abre uma sessão sozinho.` : 'Na hora marcada, o computador abre uma sessão sozinho com a primeira mensagem que você escrever.' }),
+        el('p', { class: 'ajuda', text: ligadas ? `${plural(ligadas, 'automação ligada', 'automações ligadas')} de ${S.automacoes.length}. Na hora marcada, o computador abre uma conversa sozinho.` : 'Na hora marcada, o computador abre uma conversa sozinho com a primeira mensagem que você escrever.' }),
         el('button', { class: 'botao cheio', type: 'button', onclick: () => (location.hash = '#/automacoes') }, icone('clock-counter-clockwise', 18), S.automacoes.length ? 'Ver as automações' : 'Criar uma automação'),
       ),
       grupo(
@@ -2846,16 +2855,16 @@ function criarOpcoes() {
         caixinha('Avisar só no celular, sem mostrar nada no computador', a.soCelular, (v) => salvar({ op: 'avisos', soCelular: v })),
         caixinha('Esconder do computador as conversas que você usar pelo celular. Elas voltam a aparecer lá quando você desligar', a.particular, (v) => salvar({ op: 'avisos', particular: v })),
         caixinha('Quando uma conta pedir permissão', a.perm, (v) => salvar({ op: 'avisos', perm: v })),
-        caixinha('Quando uma sessão terminar a vez', a.fim, (v) => salvar({ op: 'avisos', fim: v })),
+        caixinha('Quando uma conversa terminar a vez', a.fim, (v) => salvar({ op: 'avisos', fim: v })),
         caixinha('Quando um limite reiniciar', a.reset, (v) => salvar({ op: 'avisos', reset: v })),
         seletor('op-limiar', 'Avisar do reinício só se o uso tiver passado de', [[50, '50%'], [80, '80%'], [95, '95%']], a.limiar, (v) => salvar({ op: 'avisos', limiar: Number(v) })),
       ),
-      grupo('Mensagens rápidas', el('p', { class: 'ajuda', text: 'Aparecem como botões acima da caixa de mensagem de cada sessão.' }), caixaRapidas, formRapida),
+      grupo('Mensagens rápidas', el('p', { class: 'ajuda', text: 'Aparecem como botões acima da caixa de mensagem de cada conversa.' }), caixaRapidas, formRapida),
       grupo('Este celular', el('p', { class: 'ajuda', text: 'Desparear apaga o acesso deste celular. Para voltar, aponte a câmera para o código na janela do duckV.' }), desparear),
       window.duckvTrocarTela
         ? grupo(
             'Versão da tela',
-            el('p', { class: 'ajuda', text: 'Num tablet ou computador, a versão para computador mostra as contas na lateral e várias sessões lado a lado.' }),
+            el('p', { class: 'ajuda', text: 'Num tablet ou computador, a versão para computador mostra as contas na lateral e várias conversas lado a lado.' }),
             el('button', { class: 'botao', type: 'button', onclick: () => window.duckvTrocarTela('computador') }, icone('desktop', 18), 'Usar a versão para computador'),
           )
         : null,
@@ -2887,7 +2896,7 @@ function criarAutomacoesTela() {
       'header',
       { class: 's-topo' },
       el('button', { class: 'so-icone', type: 'button', 'aria-label': 'Voltar para as Opções', onclick: () => (location.hash = '#/opcoes') }, icone('arrow-left', 24)),
-      el('div', null, el('h1', { text: 'Automações' }), el('p', { class: 'onde', text: 'O computador abre a sessão na hora marcada.' })),
+      el('div', null, el('h1', { text: 'Automações' }), el('p', { class: 'onde', text: 'O computador abre a conversa na hora marcada.' })),
       el('span'),
     ),
     el('div', { class: 'formulario' }, lista),
@@ -2949,7 +2958,7 @@ function criarAutomacoesTela() {
 function criarAutomacao(id) {
   const atual = () => (id ? (S.automacoes || []).find((x) => x.id === id) : null);
   const titulo = el('h1', { text: id ? 'Automação' : 'Nova automação' });
-  const apoio = el('p', { class: 'onde', text: 'O computador abre a sessão na hora marcada.' });
+  const apoio = el('p', { class: 'onde', text: 'O computador abre a conversa na hora marcada.' });
   const corpo = el('div');
   const raiz = el(
     'div',
@@ -3029,7 +3038,7 @@ function criarAutomacao(id) {
       campoCron,
       el('div', { class: 'campo' }, el('label', { for: 'aut-conta', text: 'Conta' }), conta, erroDe('conta')),
       campoDe('Pasta do projeto', caminho, recentes, erroDe('pasta')),
-      campoDe('Primeira mensagem da sessão', texto, erroDe('texto')),
+      campoDe('Primeira mensagem da conversa', texto, erroDe('texto')),
       el('div', { class: 'campo' }, salvar),
     );
 
@@ -3068,7 +3077,7 @@ function criarAutomacao(id) {
         mandar({ t: 'automacaoRodar', id }, (erro, r) => {
           rodar.disabled = false;
           if (erro) return avisar(erro);
-          avisar(`${x.nome}: sessão aberta`);
+          avisar(`${x.nome}: conversa aberta`);
           lerHistorico();
           if (r.instance) location.hash = `#/s/${encodeURIComponent(r.instance)}`;
         });
@@ -3084,7 +3093,7 @@ function criarAutomacao(id) {
       });
       const apagar = el('button', { class: 'botao perigo cheio', type: 'button' }, icone('trash', 18), 'Apagar automação');
       apagar.addEventListener('click', async () => {
-        const ok = await confirmarNoCelular({ titulo: `Apagar ${x.nome}?`, texto: 'A automação e o histórico dela saem do computador. As sessões que ela já abriu continuam.', sim: 'Apagar', perigo: true });
+        const ok = await confirmarNoCelular({ titulo: `Apagar ${x.nome}?`, texto: 'A automação e o histórico dela saem do computador. As conversas que ela já abriu continuam.', sim: 'Apagar', perigo: true });
         if (!ok) return;
         mandar({ t: 'automacaoApagar', id }, (erro) => {
           if (erro) return avisar(erro);

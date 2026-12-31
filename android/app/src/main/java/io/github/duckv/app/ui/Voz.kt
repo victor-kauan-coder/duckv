@@ -399,7 +399,7 @@ fun BotaoMicrofone(aoApertar: () -> Unit, aoSoltar: (Gesto) -> Unit, modifier: M
             // leitor de tela: um toque abre a gravacao travada, sem precisar segurar
             .semantics {
                 role = Role.Button
-                contentDescription = "Gravar mensagem de voz. Segure para gravar e solte para enviar."
+                contentDescription = "Gravar mensagem de voz. Segure para gravar. Ao soltar, o texto vai para a caixa para você conferir."
                 onClick("Gravar sem segurar") { apertar(); soltar(Gesto.Travou); true }
             }
             .graphicsLayer { translationX = arrasto; scaleX = escala; scaleY = escala }

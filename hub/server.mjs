@@ -8,11 +8,12 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { pipeline } from 'node:stream';
 import { WebSocketServer } from 'ws';
 import webpush from 'web-push';
 import qrcode from 'qrcode-terminal';
 import { ROOT, DATA, CONFIG_FILE, ACCOUNTS_FILE, ensureConfig, loadAccounts, defaultAccounts, readJson, writeJson, DEFAULT_COLORS } from '../lib/config.mjs';
-import { Tail, parseEntry, TaskTracker, scanWindowTokens, nomeFerramenta } from './transcript.mjs';
+import { Tail, parseEntry, TaskTracker, scanWindowTokens, nomeFerramenta, historicosDe, conhecerHistorico } from './transcript.mjs';
 import { hostedAvailable, hostedError, startHosted, loginConta, folderAllowed, listFolders, readPrompt, readFooter } from './hosted.mjs';
 import * as previas from './previas.mjs';
 import * as nuvem from './nuvem.mjs';
@@ -21,11 +22,12 @@ import { agenteDe, ehAgente, catalogo, instalado, sairDaConta } from './agentes.
 import { listarComandos } from './comandos.mjs';
 import { criarAtualizacao } from './atualizacao.mjs';
 import { hostPermitido } from './rede.mjs';
+import { criarRede } from './rede-embutida.mjs';
 import { novoIdEquipe, briefingEquipe, criarArquivoDaEquipe, arquivoDaEquipe } from './equipe.mjs';
 import * as wt from './worktrees.mjs';
 import { criarAutomacoes } from './automacoes.mjs';
 import { semBlocos } from '../lib/texto.mjs';
-import { textoPerigoso as filtrarTexto, previaLegivel } from './filtro.mjs';
+import { textoPerigoso as filtrarTexto, previaLegivel, querFazer } from './filtro.mjs';
 import { terminalLinux, comandoMac } from '../lib/atalhos.mjs';
 import { lerDiff, buscarArquivos } from './diff.mjs';
 import { criarTela, MINUTOS as MINUTOS_TELA } from './tela.mjs';
@@ -47,6 +49,8 @@ if (Number(process.versions.node.split('.')[0]) < 22) {
   console.error(`O duckV precisa do Node.js 22 ou mais novo (este e o ${process.versions.node}). Baixe em https://nodejs.org`);
   process.exit(1);
 }
+// No Windows, um git.exe ou node.exe plantado na pasta do projeto seria achado antes do verdadeiro.
+process.env.NoDefaultCurrentDirectoryInExePath = '1';
 const argv = new Set(process.argv.slice(2));
 const cfg = ensureConfig(() => webpush.generateVAPIDKeys());
 const PORT = Number(process.env.PAINEL_PORT) || cfg.port;
@@ -259,7 +263,7 @@ function novaConta(nomePedido, agentePedido) {
 function removerConta(id) {
   if (!accounts.has(id)) return 'Conta não encontrada.';
   if (accounts.size <= 1) return 'O duckV precisa de pelo menos uma conta.';
-  if ([...instances.values()].some((i) => i.account === id && i.status !== 'ended')) return 'Encerre as sessões desta conta antes de removê-la.';
+  if ([...instances.values()].some((i) => i.account === id && i.status !== 'ended')) return 'Encerre as conversas desta conta antes de removê-la.';
   writeJson(ACCOUNTS_FILE, listaContas().filter((a) => a.id !== id));
   accounts.delete(id);
   delete prefs.contas[id];
@@ -276,7 +280,7 @@ async function sairConta(id) {
   const acc = accounts.get(id);
   if (!acc) return 'Conta não encontrada.';
   if (acc.padrao || !acc.dir) return 'Esta conta usa o login de sempre deste computador. Saia dela no próprio agente (no Claude Code, /logout).';
-  if ([...instances.values()].some((i) => i.account === id && i.status !== 'ended' && !i.login)) return 'Encerre as sessões desta conta antes de sair dela.';
+  if ([...instances.values()].some((i) => i.account === id && i.status !== 'ended' && !i.login)) return 'Encerre as conversas desta conta antes de sair dela.';
   if (contasSaindo.has(id)) return 'Já estou saindo desta conta.';
   contasSaindo.add(id);
   try {
@@ -399,6 +403,7 @@ function getInst(id, accountId) {
 function setTranscript(inst, file) {
   if (!file || inst.transcript === file) return;
   inst.transcript = file;
+  conhecerHistorico(file);
   inst.tail = new Tail(file);
   inst.usageById = new Map();
   inst.tokens = { in: 0, out: 0, cw: 0, cr: 0 };
@@ -437,7 +442,7 @@ function pubInst(i) {
     last: i.last || null,
     turns: i.turns || 0,
     tasks,
-    perms: i.perms.map((p) => ({ id: p.id, tool: p.tool, desc: p.desc, preview: p.preview, at: p.at, toolUseId: p.toolUseId })),
+    perms: i.perms.map((p) => ({ id: p.id, tool: p.tool, quer: querFazer(p.tool), desc: p.desc, preview: p.preview, at: p.at, toolUseId: p.toolUseId })),
     localAsk: i.localAsk,
     hosted: !!i.hosted,
     // a que voce acabou de responder pelo app ainda fica um instante na tela do terminal: nao volta a aparecer
@@ -551,8 +556,21 @@ function persistSoon() {
 
 const phones = new Set();
 const send = (c, obj) => {
-  if (c.ws.readyState === 1) c.ws.send(JSON.stringify(obj));
+  if (c.ws.readyState !== 1) return;
+  // Quem parou de receber (sem sinal) e desligado antes de encher a memoria; o app religa sozinho e recebe tudo de novo.
+  if (c.ws.bufferedAmount > 32 * 1024 * 1024) return c.ws.terminate();
+  c.ws.send(JSON.stringify(obj));
 };
+// Celular que sumiu sem se despedir: sem isto ele contaria como app aberto, e os avisos dele nao sairiam.
+setInterval(() => {
+  for (const c of phones) {
+    if (c.semResposta) c.ws.terminate();
+    else {
+      c.semResposta = true;
+      c.ws.ping();
+    }
+  }
+}, 30_000).unref();
 // A conversa que o aparelho tem aberta; o app do notebook pode ter varias, lado a lado.
 const olha = (c, id) => c.open === id || !!c.abertas?.has(id);
 // ---- "Esconder do computador": o que se faz pelo celular nao chega a janela do computador ate o celular liberar.
@@ -628,6 +646,11 @@ function avisarAppDaTela(uso) {
   if (process.connected) process.send({ t: 'tela', texto });
 }
 
+// Celular com o app fechado: o que vira aviso segue na hora; o resto (tokens, o que o agente esta fazendo) junta por
+// ate 15 segundos, para nao gastar a bateria e os dados dele com o que ninguem esta vendo.
+const FORA_DA_TELA = 15_000;
+const viraAviso = (e) =>
+  JSON.stringify([e.instances.map((i) => [i.id, i.status, i.perms.map((p) => p.id), i.pergunta, i.localAsk, i.name]), e.accounts.map((a) => [a.id, a.lastReset, a.nome]), (e.arquivos || []).map((a) => a.id), e.app, e.prefs]);
 let dirtyTimer = null;
 function dirty() {
   if (dirtyTimer) return;
@@ -641,6 +664,16 @@ function dirty() {
       const est = estadoPara(c, snap);
       const marca = JSON.stringify({ ...est, now: 0 });
       if (marca === c.marca) continue;
+      if (!c.visible && !naMaquina(c)) {
+        const aviso = viraAviso(est);
+        const falta = c.enviadoEm + FORA_DA_TELA - now();
+        if (aviso === c.aviso && falta > 0) {
+          c.depois ??= setTimeout(() => ((c.depois = null), dirty()), falta);
+          continue;
+        }
+        c.aviso = aviso;
+        c.enviadoEm = now();
+      }
       c.marca = marca;
       send(c, est);
     }
@@ -661,7 +694,8 @@ function pushMsgs(inst, items) {
     if (it.role === 'tool' && inst.turno && !inst.turno.fim && !(it.ts < inst.turno.em - 2000)) inst.turno.acoes++;
     if (it.role === 'assistant') inst.lastText = clip(semMarkdown(it.text), 200);
     // um localhost:porta ou um link de artefato na conversa vira algo para abrir no celular
-    if (previas.lerTexto(inst, it.text, PORT)) inst.previaMudou = true;
+    // (so do que o agente escreveu: pelo que o celular escreve, ele escolheria a porta do computador que quer alcancar)
+    if (it.role !== 'user' && previas.lerTexto(inst, it.text, PORT)) inst.previaMudou = true;
   }
   if (inst.previaMudou) {
     inst.previaMudou = false;
@@ -676,7 +710,7 @@ function pushMsgs(inst, items) {
 }
 
 const SEM_CANAL =
-  'A mensagem não chegou: o Claude Code desta conta recusou mensagens do celular (organizações Team/Enterprise costumam desligar os canais). Crie uma sessão pelo celular com esta conta — essas funcionam em qualquer plano.';
+  'A mensagem não chegou: o Claude Code desta conta recusou mensagens do celular (organizações Team/Enterprise costumam desligar os canais). Crie uma conversa pelo celular com esta conta — essas funcionam em qualquer plano.';
 
 function sysMsg(inst, text) {
   pushMsgs(inst, [{ id: `sys:${now()}:${Math.random().toString(36).slice(2, 7)}`, role: 'sys', text, ts: now() }]);
@@ -766,7 +800,7 @@ async function mensagemTela(c, m) {
       return {};
     case 'telaMais': {
       const i = tela.uso && instances.get(tela.uso.sessao);
-      if (!i) throw new Error('Nenhuma sessão está usando a tela.');
+      if (!i) throw new Error('Nenhuma conversa está usando a tela.');
       tela.liberar(i.id, i.account);
       return {};
     }
@@ -821,11 +855,11 @@ function pedirTela(inst, motivo, res) {
 
 async function telaDoAgente(b, res) {
   const inst = instances.get(b?.instancia);
-  if (!inst || inst.status === 'ended') return { erro: 'Esta sessão não está ligada ao duckV.' };
+  if (!inst || inst.status === 'ended') return { erro: 'Esta conversa não está ligada ao duckV.' };
   if (!prefs.tela.agentes) return { erro: 'A pessoa desligou o uso da tela por agentes, nas opções do duckV.' };
   if (!NOMES_TELA.has(b.ferramenta)) return { erro: 'Ferramenta desconhecida.' };
   if (b.ferramenta === 'largar_tela') return tela.ativa(inst.id) ? (tela.parar('O agente terminou de usar a tela'), { texto: 'Tela liberada.' }) : { texto: 'Você não estava usando a tela.' };
-  if (tela.uso && !tela.ativa(inst.id)) return { erro: 'Outra sessão está usando a tela agora. Tente mais tarde.' };
+  if (tela.uso && !tela.ativa(inst.id)) return { erro: 'Outra conversa está usando a tela agora. Tente mais tarde.' };
   if (!tela.ativa(inst.id)) {
     const nao = await pedirTela(inst, b.motivo, res);
     if (nao) return { erro: nao };
@@ -961,12 +995,12 @@ async function pushNotify(payload, sempre = false) {
 function applyVerdict(instId, requestId, behavior, recado, aparelho) {
   const nota = behavior === 'deny' ? texto(recado, 1000) : '';
   const inst = instances.get(instId);
-  if (!inst) return 'Sessão não encontrada.';
+  if (!inst) return 'Conversa não encontrada.';
   if (behavior !== 'allow' && behavior !== 'deny') return 'Resposta inválida.';
   const idx = inst.perms.findIndex((p) => p.id === requestId);
   if (idx < 0) return 'Esse pedido já foi respondido.';
   const waiting = inst.perms[idx];
-  if (!waiting.resolve && (!inst.agent || inst.agent.readyState !== 1)) return 'A sessão não está conectada ao duckV.';
+  if (!waiting.resolve && (!inst.agent || inst.agent.readyState !== 1)) return 'A conversa não está conectada ao duckV.';
   const [perm] = inst.perms.splice(idx, 1);
   if (perm.naTela && inst.pergunta) {
     inst.respondida = JSON.stringify(inst.pergunta);
@@ -985,7 +1019,7 @@ function applyVerdict(instId, requestId, behavior, recado, aparelho) {
   if (nota) pushMsgs(inst, [{ id: `tel:${now()}:${Math.random().toString(36).slice(2, 7)}`, role: 'user', via: 'celular', text: nota, ts: now() }]);
   // com mais de um aparelho, a conversa diz de qual veio a resposta
   const de = aparelhos.length > 1 ? ` (${nomeAparelho(aparelho)})` : '';
-  sysMsg(inst, `${behavior === 'allow' ? 'Você aceitou' : 'Você recusou'}${de}: ${perm.tool}${perm.desc ? `, ${perm.desc}` : ''}`);
+  sysMsg(inst, `${behavior === 'allow' ? 'Você aceitou' : 'Você recusou'}${de}: ${querFazer(perm.tool)}${perm.desc ? `, ${perm.desc}` : ''}`);
   if (!inst.perms.length) {
     inst.localAsk = null;
     inst.status = 'working';
@@ -1045,10 +1079,10 @@ function conferirRespondidos(inst) {
 // Mensagem do celular para uma sessao, pela ligacao do app ou pela resposta da notificacao. Devolve o erro, se houver.
 function enviarMensagem(inst, text) {
   let err = null;
-  if (!inst) err = 'Sessão não encontrada.';
+  if (!inst) err = 'Conversa não encontrada.';
   else if (!text) err = 'Mensagem vazia.';
   else if (text.length > 8000) err = 'Mensagem longa demais (máximo de 8000 caracteres).';
-  else if (!inst.hosted && (!inst.agent || inst.agent.readyState !== 1)) err = 'Essa sessão não está conectada ao duckV.';
+  else if (!inst.hosted && (!inst.agent || inst.agent.readyState !== 1)) err = 'Essa conversa não está conectada ao duckV.';
   else if (!inst.hosted && inst.semCanal) err = SEM_CANAL;
   else if (inst.hosted) err = textoPerigoso(text, agenteDe(getAccount(inst.account).agente), comandosDe(inst));
   if (err) return err;
@@ -1113,7 +1147,9 @@ async function onPhoneMessage(c, m) {
         if (c.abertas.size >= 8 && !c.abertas.has(inst.id)) c.abertas.delete(c.abertas.values().next().value);
         c.abertas.add(inst.id);
       } else c.open = inst ? inst.id : null;
-      if (inst) send(c, { t: 'history', instance: inst.id, items: inst.messages });
+      // "ultimas": o celular pede so o fim da conversa; o resto vem se a pessoa quiser ver.
+      const ultimas = Number.isInteger(m.ultimas) && m.ultimas > 0 ? m.ultimas : Infinity;
+      if (inst) send(c, { t: 'history', instance: inst.id, items: inst.messages.slice(-ultimas), faltam: Math.max(0, inst.messages.length - ultimas) });
       if (inst?.nuvem) carregarNuvem(inst);
       break;
     }
@@ -1123,6 +1159,7 @@ async function onPhoneMessage(c, m) {
       break;
     case 'vis':
       c.visible = !!m.visible;
+      if (c.visible) dirty(); // o que ficou guardado enquanto o app estava fechado
       break;
     case 'send': {
       const err = enviarMensagem(instances.get(m.instance), typeof m.text === 'string' ? m.text.trim() : '');
@@ -1138,7 +1175,7 @@ async function onPhoneMessage(c, m) {
     // Lista para o "/" da caixa de mensagem: comandos do agente, skills e comandos personalizados.
     case 'comandos': {
       const inst = instances.get(m.instance);
-      if (!inst) send(c, { t: 'err', ref: m.ref, msg: 'Sessão não encontrada.' });
+      if (!inst) send(c, { t: 'err', ref: m.ref, msg: 'Conversa não encontrada.' });
       else send(c, { t: 'ack', ref: m.ref, itens: comandosDe(inst, true) });
       break;
     }
@@ -1163,7 +1200,7 @@ async function onPhoneMessage(c, m) {
     case 'filaEditar': {
       const inst = instances.get(m.instance);
       const txt = typeof m.text === 'string' ? m.text.trim() : '';
-      const err = !inst?.hosted ? 'Só as sessões abertas pelo duckV têm fila.' : !txt ? 'Mensagem vazia.' : txt.length > 8000 ? 'Mensagem longa demais (máximo de 8000 caracteres).' : textoPerigoso(txt, agenteDe(getAccount(inst.account).agente), comandosDe(inst));
+      const err = !inst?.hosted ? 'Só as conversas abertas pelo duckV têm fila.' : !txt ? 'Mensagem vazia.' : txt.length > 8000 ? 'Mensagem longa demais (máximo de 8000 caracteres).' : textoPerigoso(txt, agenteDe(getAccount(inst.account).agente), comandosDe(inst));
       if (err) send(c, { t: 'err', ref: m.ref, msg: err });
       else if (!inst.hosted.editarFila(String(m.id || ''), txt)) send(c, { t: 'err', ref: m.ref, msg: 'Essa mensagem já saiu da fila.' });
       else send(c, { t: 'ack', ref: m.ref });
@@ -1193,16 +1230,16 @@ async function onPhoneMessage(c, m) {
     // A pasta nunca vem do app: um "cwd" diferente do da sessao e recusado.
     case 'diff': {
       const inst = instances.get(m.instance);
-      if (!inst) send(c, { t: 'err', ref: m.ref, msg: 'Sessão não encontrada.' });
-      else if (!inst.cwd) send(c, { t: 'err', ref: m.ref, msg: 'Esta sessão não tem pasta.' });
-      else if (m.cwd != null && path.resolve(String(m.cwd)) !== path.resolve(inst.cwd)) send(c, { t: 'err', ref: m.ref, msg: 'Só dá para ver as mudanças da pasta da própria sessão.' });
+      if (!inst) send(c, { t: 'err', ref: m.ref, msg: 'Conversa não encontrada.' });
+      else if (!inst.cwd) send(c, { t: 'err', ref: m.ref, msg: 'Esta conversa não tem pasta.' });
+      else if (m.cwd != null && path.resolve(String(m.cwd)) !== path.resolve(inst.cwd)) send(c, { t: 'err', ref: m.ref, msg: 'Só dá para ver as mudanças da pasta da própria conversa.' });
       else send(c, { t: 'ack', ref: m.ref, instance: inst.id, ...(await lerDiff(inst.cwd)) });
       break;
     }
     // "@" da caixa de mensagem: { t: 'arquivos', instance, q } busca arquivos na pasta da sessao.
     case 'arquivos': {
       const inst = instances.get(m.instance);
-      if (!inst?.cwd) send(c, { t: 'err', ref: m.ref, msg: 'Esta sessão não tem pasta.' });
+      if (!inst?.cwd) send(c, { t: 'err', ref: m.ref, msg: 'Esta conversa não tem pasta.' });
       else send(c, { t: 'ack', ref: m.ref, ...(await buscarArquivos(inst.cwd, typeof m.q === 'string' ? m.q : '')) });
       break;
     }
@@ -1214,7 +1251,7 @@ async function onPhoneMessage(c, m) {
     }
     case 'key': {
       const inst = instances.get(m.instance);
-      if (!inst?.hosted) send(c, { t: 'err', ref: m.ref, msg: 'Teclas só funcionam em sessões abertas pelo celular.' });
+      if (!inst?.hosted) send(c, { t: 'err', ref: m.ref, msg: 'Teclas só funcionam em conversas abertas pelo celular.' });
       else if (!inst.hosted.key(String(m.key || ''))) send(c, { t: 'err', ref: m.ref, msg: 'Tecla desconhecida.' });
       else {
         // Interromper nao avisa o fim do turno: a fila segue assim que a caixa voltar.
@@ -1228,7 +1265,7 @@ async function onPhoneMessage(c, m) {
       const inst = instances.get(m.instance);
       const ag = inst && agenteDe(getAccount(inst.account).agente);
       const alvo = String(m.mode || '');
-      if (!inst?.hosted) send(c, { t: 'err', ref: m.ref, msg: 'O modo só muda nas sessões abertas pelo celular.' });
+      if (!inst?.hosted) send(c, { t: 'err', ref: m.ref, msg: 'O modo só muda nas conversas abertas pelo celular.' });
       else if (ag.id !== 'claude') send(c, { t: 'err', ref: m.ref, msg: 'Este agente não troca de modo pelo celular.' });
       else if (!temOpcao(ag.modos, alvo)) send(c, { t: 'err', ref: m.ref, msg: 'Modo de permissão inválido.' });
       else
@@ -1244,7 +1281,7 @@ async function onPhoneMessage(c, m) {
     case 'digitar': {
       const inst = instances.get(m.instance);
       const txt = typeof m.text === 'string' ? m.text.trim() : '';
-      const err = !inst?.hosted ? 'Só dá para digitar nas sessões abertas pelo celular.' : !txt ? 'Escreva o texto.' : textoPerigoso(txt, agenteDe(getAccount(inst.account).agente), comandosDe(inst));
+      const err = !inst?.hosted ? 'Só dá para digitar nas conversas abertas pelo celular.' : !txt ? 'Escreva o texto.' : textoPerigoso(txt, agenteDe(getAccount(inst.account).agente), comandosDe(inst));
       if (err) send(c, { t: 'err', ref: m.ref, msg: err });
       else {
         inst.hosted.digitar(txt);
@@ -1255,7 +1292,8 @@ async function onPhoneMessage(c, m) {
     case 'responder': {
       // Resposta escrita para uma pergunta do Claude (a opcao "Type something.").
       const inst = instances.get(m.instance);
-      if (!inst?.hosted) send(c, { t: 'err', ref: m.ref, msg: 'Só dá para responder por aqui nas sessões abertas pelo celular.' });
+      if (!inst?.hosted) send(c, { t: 'err', ref: m.ref, msg: 'Só dá para responder por aqui nas conversas abertas pelo celular.' });
+      else if (textoPerigoso(String(m.texto || ''), agenteDe(getAccount(inst.account).agente), comandosDe(inst))) send(c, { t: 'err', ref: m.ref, msg: 'Uma resposta não pode começar com ! nem com um comando de barra.' });
       else if (!inst.hosted.responder(String(m.tecla || ''), typeof m.texto === 'string' ? m.texto : '')) send(c, { t: 'err', ref: m.ref, msg: 'Escreva a resposta.' });
       else send(c, { t: 'ack', ref: m.ref });
       break;
@@ -1309,7 +1347,7 @@ async function onPhoneMessage(c, m) {
         send(c, {
           t: 'err',
           ref: m.ref,
-          msg: `Encerre ${vivas.length === 1 ? 'a sessão' : `as ${vivas.length} sessões`} desta equipe antes de limpar: as pastas delas vão sair.`,
+          msg: `Encerre ${vivas.length === 1 ? 'a conversa' : `as ${vivas.length} conversas`} desta equipe antes de limpar: as pastas delas vão sair.`,
         });
         break;
       }
@@ -1342,7 +1380,7 @@ async function onPhoneMessage(c, m) {
     }
     case 'stop': {
       const inst = instances.get(m.instance);
-      if (!inst?.hosted) send(c, { t: 'err', ref: m.ref, msg: 'Só dá para encerrar daqui as sessões abertas pelo celular.' });
+      if (!inst?.hosted) send(c, { t: 'err', ref: m.ref, msg: 'Só dá para encerrar daqui as conversas abertas pelo celular.' });
       else {
         inst.hosted.kill();
         send(c, { t: 'ack', ref: m.ref });
@@ -1579,6 +1617,16 @@ function onDesktopMessage(c, m) {
         })
         .catch(() => erro('Não consegui consultar o Tailscale.'));
       return true;
+    // "Entrar com Tailscale", na tela Celulares: liga o Tailscale embutido; o link de login chega pelo estado.
+    case 'redeLigar':
+      if (!rede) return erro('Indisponível nesta cópia de teste do duckV.'), true;
+      rede.ligar();
+      ok();
+      return true;
+    case 'redeDesligar':
+      if (!rede) return erro('Indisponível nesta cópia de teste do duckV.'), true;
+      rede.desligar(m.sair === true).then(() => ok(), () => erro('Não consegui desligar o Tailscale embutido.'));
+      return true;
     // Tirar todos tambem troca o codigo: quem fotografou o QR nem abre um pedido.
     case 'aparelhoTirarTodos':
       for (const a of [...aparelhos]) esquecerAparelho(a.id);
@@ -1705,6 +1753,7 @@ function extrasDesktop() {
     plataforma: process.platform,
     // Na demonstracao (capturas de tela) o nome do computador no Tailscale nao aparece.
     tailnet: process.env.PAINEL_DEMO === '1' ? null : tailnetHost,
+    rede: rede?.publico() || null,
   };
 }
 function matrizQr(texto) {
@@ -1733,7 +1782,7 @@ function addPerm(inst, perm) {
     const acc = pubAccount(inst.account);
     pushNotify({
       title: `${acc.nome} pede permissão`,
-      body: clip(`${perm.tool}: ${perm.preview || perm.desc}`, 180),
+      body: clip(`${querFazer(perm.tool)}: ${perm.preview || perm.desc}`, 180),
       tag: `perm-${perm.id}`,
       url: `/#/s/${encodeURIComponent(inst.id)}`,
       perm: { instance: inst.id, request_id: perm.id },
@@ -1861,7 +1910,7 @@ function startSession(m) {
   if (!testCommand && !instalado(ag)) return { err: `O ${ag.nome} não está instalado neste computador. Rode o instalador do duckV de novo ou instale com: npm install -g ${ag.pacote}` };
   const cwd = folderAllowed(String(desk ? desk.cwd : m.cwd || ''), cfg.pastasPermitidas || [], desk ? [...folders, desk.cwd] : folders);
   if (!cwd) {
-    return { err: 'Pasta não encontrada ou fora das pastas permitidas. Abra uma sessão nela pelo computador uma vez, ou inclua a pasta em "pastasPermitidas" no arquivo data/config.json.' };
+    return { err: 'Pasta não encontrada ou fora das pastas permitidas. Abra uma conversa nela pelo computador uma vez, ou inclua a pasta em "pastasPermitidas" no arquivo data/config.json.' };
   }
   const model = String(m.model || 'default');
   if (!temOpcao(ag.modelos, model) && !(ag.id === 'claude' && /^claude-[a-z0-9.\-]{1,60}(\[1m\])?$/.test(model))) return { err: 'Modelo inválido.' };
@@ -1880,7 +1929,7 @@ function startSession(m) {
   }
   // Sem nome escolhido, a sessao se chama pela primeira mensagem, como as conversas do computador.
   if (!name && primeira) name = cortar(primeira.replace(/[^\p{L}\p{N} _.-]/gu, ' ').replace(/\s+/g, ' ').trim(), 40) || null;
-  if ([...instances.values()].filter((i) => i.hosted).length >= 8) return { err: 'Já existem 8 sessões abertas pelo celular. Encerre uma antes de abrir outra.' };
+  if ([...instances.values()].filter((i) => i.hosted).length >= 8) return { err: 'Já existem 8 conversas abertas pelo celular. Encerre uma antes de abrir outra.' };
 
   const id = `${acc.id}-c${crypto.randomBytes(4).toString('hex')}`;
   const inst = getInst(id, acc.id);
@@ -2000,14 +2049,14 @@ async function abrirEquipe(m) {
     return {
       err:
         cabem <= 0
-          ? 'O duckV já está com as 8 sessões que ele mantém abertas. Encerre alguma antes de abrir uma equipe.'
-          : `Só cabe${cabem === 1 ? '' : 'm'} mais ${cabem} ${cabem === 1 ? 'sessão' : 'sessões'} agora, e esta equipe precisa de ${ids.length}. Encerre algumas sessões ou escolha menos contas.`,
+          ? 'O duckV já está com as 8 conversas que ele mantém abertas. Encerre alguma antes de abrir uma equipe.'
+          : `Só cabe${cabem === 1 ? '' : 'm'} mais ${cabem} ${cabem === 1 ? 'conversa' : 'conversas'} agora, e esta equipe precisa de ${ids.length}. Encerre algumas conversas ou escolha menos contas.`,
     };
   }
   // A pasta e conferida aqui, antes de qualquer sessao, porque o arquivo da equipe nasce dentro dela.
   const cwd = folderAllowed(String(m.cwd || ''), cfg.pastasPermitidas || [], folders);
   if (!cwd) {
-    return { err: 'Pasta não encontrada ou fora das pastas permitidas. Abra uma sessão nela pelo computador uma vez, ou inclua a pasta em "pastasPermitidas" no arquivo data/config.json.' };
+    return { err: 'Pasta não encontrada ou fora das pastas permitidas. Abra uma conversa nela pelo computador uma vez, ou inclua a pasta em "pastasPermitidas" no arquivo data/config.json.' };
   }
   const id = novoIdEquipe();
   const nomes = ids.map((x) => (accounts.has(x) ? pubAccount(x).nome : x));
@@ -2045,7 +2094,7 @@ async function abrirEquipe(m) {
     instancias.push(r.id);
     ordens.push(i + 1);
   }
-  if (!instancias.length) return { err: falhas[0]?.erro || 'Não consegui abrir nenhuma sessão da equipe.' };
+  if (!instancias.length) return { err: falhas[0]?.erro || 'Não consegui abrir nenhuma conversa da equipe.' };
   // O briefing vai depois de todas abrirem: assim ele diz quem abriu de verdade e quem propoe a divisao.
   // Ele e a primeira mensagem de cada sessao, digitada quando a caixa de mensagem do agente aparecer.
   for (const [k, inst] of instancias.map((x) => instances.get(x)).entries()) {
@@ -2081,7 +2130,7 @@ async function abrirEquipe(m) {
 }
 
 // ---------------------------------------------------------------- automacoes agendadas
-// A hora marcada chega e o duckV abre uma sessao como a tela "Nova sessão" abriria, com o texto da
+// A hora marcada chega e o duckV abre uma sessao como a tela "Nova conversa" abriria, com o texto da
 // automacao como primeira mensagem. Quem conta as horas e guarda o historico e o hub/automacoes.mjs.
 
 // A conta que uma automacao em "Automática" pega: a de mais limite livre, a mesma regra do app.
@@ -2105,7 +2154,7 @@ const automacoes = criarAutomacoes({
   aoMudar: () => dirty(),
   abrir: ({ conta, cwd, texto, nome }) => {
     const account = conta || contaDaVez();
-    if (!account) return { err: 'Nenhuma conta deste computador está pronta para abrir sessão.' };
+    if (!account) return { err: 'Nenhuma conta deste computador está pronta para abrir conversa.' };
     const r = startSession({ account, cwd, texto, name: nome, cols: 100, rows: 32 });
     return r.err ? { err: r.err } : { id: r.id, conta: account };
   },
@@ -2157,7 +2206,7 @@ function telaDe(inst, snap) {
       if (status === 'waiting' && prefs.avisos.perm && !inst.login) {
         pushNotify({ title: `${nome} precisa de você`, body: clip(pergunta.titulo || 'Uma pergunta espera sua resposta.', 160), tag: `perg-${inst.id}`, url });
       } else if (antes === 'working' && status === 'idle' && prefs.avisos.fim) {
-        pushNotify({ title: `${nome} terminou`, body: clip(inst.lastText || 'A sessão está esperando você.', 160), tag: `fim-${inst.id}`, url });
+        pushNotify({ title: `${nome} terminou`, body: clip(inst.lastText || 'A conversa está esperando você.', 160), tag: `fim-${inst.id}`, url });
       }
     }
   }
@@ -2294,7 +2343,7 @@ function linkPerms(inst) {
 
 function markEnded(inst) {
   if (inst.status === 'ended') return;
-  if (tela.uso?.sessao === inst.id) tela.parar('A sessão terminou');
+  if (tela.uso?.sessao === inst.id) tela.parar('A conversa terminou');
   inst.status = 'ended';
   inst.activity = '';
   inst.endedAt = now();
@@ -2387,7 +2436,7 @@ function onHook(body) {
       if (prefs.avisos.fim) {
         pushNotify({
           title: `${pubAccount(inst.account).nome} terminou`,
-          body: clip(ev.last_assistant_message || 'A sessão está esperando você.', 160),
+          body: clip(ev.last_assistant_message || 'A conversa está esperando você.', 160),
           tag: `fim-${inst.id}`,
           url: `/#/s/${encodeURIComponent(inst.id)}`,
         });
@@ -2560,6 +2609,14 @@ function tick() {
       instances.delete(inst.id);
       changed = true;
     }
+    // Conversa antiga aberta para ler: sai da memoria dez minutos depois de o ultimo aparelho a fechar.
+    if (inst.historico && !inst.hosted && !inst.agent) {
+      if (!inst.vistaEm || [...phones].some((c) => olha(c, inst.id))) inst.vistaEm = t;
+      else if (t - inst.vistaEm > 10 * 60 * 1000) {
+        instances.delete(inst.id);
+        changed = true;
+      }
+    }
     const before = inst.perms.length;
     inst.perms = inst.perms.filter((p) => t - p.at < 30 * 60 * 1000);
     if (inst.perms.length !== before) changed = true;
@@ -2621,14 +2678,18 @@ const lerDir = (d) => {
     return [];
   }
 };
+const cachePasta = new Map();
 function pastaDaSessao(file) {
+  if (cachePasta.has(file)) return cachePasta.get(file); // a primeira pasta de uma conversa nao muda
   try {
     const fd = fs.openSync(file, 'r');
     const buf = Buffer.alloc(65536);
     const n = fs.readSync(fd, buf, 0, buf.length, 0);
     fs.closeSync(fd);
     const m = /"cwd":"((?:[^"\\]|\\.)*)"/.exec(buf.subarray(0, n).toString('utf8'));
-    return m ? JSON.parse(`"${m[1]}"`) : null;
+    const pasta = m ? JSON.parse(`"${m[1]}"`) : null;
+    if (pasta) cachePasta.set(file, pasta);
+    return pasta;
   } catch {
     return null;
   }
@@ -2686,18 +2747,9 @@ function sessoesDoDesktop() {
   if (!accounts.size) return;
   const desde = now() - 12 * 3600 * 1000;
   const achadas = [];
-  for (const proj of lerDir(PROJETOS_DESKTOP)) {
-    if (!proj.isDirectory()) continue;
-    for (const f of lerDir(path.join(PROJETOS_DESKTOP, proj.name))) {
-      if (!f.isFile() || !/^[0-9a-f-]{36}\.jsonl$/.test(f.name)) continue;
-      const full = path.join(PROJETOS_DESKTOP, proj.name, f.name);
-      try {
-        const st = fs.statSync(full);
-        if (st.mtimeMs > desde) achadas.push({ full, sid: f.name.slice(0, 36), mtime: st.mtimeMs });
-      } catch {
-        /* sumiu */
-      }
-    }
+  for (const { full, mtimeMs } of historicosDe(PROJETOS_DESKTOP)) {
+    const nome = path.basename(full);
+    if (mtimeMs > desde && /^[0-9a-f-]{36}\.jsonl$/.test(nome) && path.dirname(path.dirname(full)) === PROJETOS_DESKTOP) achadas.push({ full, sid: nome.slice(0, 36), mtime: mtimeMs });
   }
   achadas.sort((a, b) => b.mtime - a.mtime);
   const vivas = new Set();
@@ -3083,9 +3135,9 @@ async function pastaParaRepo(repo) {
 // A tarefa nasce de um repositorio do GitHub (m.repo) ou, como antes, de uma pasta do computador (m.cwd).
 async function criarNaNuvem(m) {
   const acc = accounts.get(m.account);
-  if (!acc || (acc.agente || 'claude') !== 'claude') return { err: 'Sessões na nuvem são só para contas do Claude Code.' };
+  if (!acc || (acc.agente || 'claude') !== 'claude') return { err: 'Conversas na nuvem são só para contas do Claude Code.' };
   const texto = nuvem.textoDaTarefa(m.texto);
-  if (!texto) return { err: 'Escreva o que a sessão deve fazer.' };
+  if (!texto) return { err: 'Escreva o que a conversa deve fazer.' };
   let cwd;
   if (m.repo) {
     const p = await pastaParaRepo(String(m.repo));
@@ -3150,13 +3202,13 @@ async function nuvemDa(a, forcar = false) {
       if (a.id === [...accounts.keys()][0]) itens = DEMO_NUVEM.sessoes.map((s) => nuvem.sessaoDaApi(s, DEMO_NUVEM.cowork.get(s.id))).filter((s) => s && !s.ponte);
     } else {
       const token = await tokenDe(a);
-      if (token === null) erro = 'Entre nesta conta para ver as sessões da nuvem.';
+      if (token === null) erro = 'Entre nesta conta para ver as conversas da nuvem.';
       else if (token === undefined) erro = 'Sem conexão com a Anthropic agora.';
       else {
         try {
           itens = await nuvem.listar({ token, org: orgDe(a), conta: a.uuid || null, cowork: nuvem.sessoesDoCowork(nuvem.pastaDoAppClaude()) });
         } catch (e) {
-          erro = e.codigo === 401 ? 'O login desta conta venceu. Entre de novo para ver a nuvem.' : e.codigo === 403 || e.codigo === 404 ? 'Esta conta não tem sessões na nuvem liberadas.' : e.message || 'Não consegui ler a nuvem.';
+          erro = e.codigo === 401 ? 'O login desta conta venceu. Entre de novo para ver a nuvem.' : e.codigo === 403 || e.codigo === 404 ? 'Esta conta não tem conversas na nuvem liberadas.' : e.message || 'Não consegui ler a nuvem.';
           itens = a.nuvem?.itens || [];
         }
       }
@@ -3219,7 +3271,7 @@ async function carregarNuvem(inst) {
     pollInst(inst);
     inst.nuvemErro = null;
   } catch (e) {
-    if (!inst.nuvemErro) sysMsg(inst, `Não consegui ler as mensagens desta sessão na nuvem (${e.message}).`);
+    if (!inst.nuvemErro) sysMsg(inst, `Não consegui ler as mensagens desta conversa na nuvem (${e.message}).`);
     inst.nuvemErro = e.message;
   } finally {
     inst.nuvemCarregando = false;
@@ -3402,7 +3454,13 @@ function aparelhoVisto(id) {
   if (!a) return;
   const antes = a.visto || 0;
   a.visto = now();
-  if (a.visto - antes > 60_000) writeJson(APARELHOS_FILE, aparelhos); // ligacao que cai e volta nao fica gravando
+  // ligacao que cai e volta nao fica gravando
+  if (a.visto - antes > 60_000)
+    try {
+      writeJson(APARELHOS_FILE, aparelhos);
+    } catch (e) {
+      console.error('Nao consegui gravar a lista de aparelhos:', e.message);
+    }
   dirty();
 }
 
@@ -3418,6 +3476,7 @@ function esquecerAparelho(id) {
   pushSubs = pushSubs.filter((s) => (s.aparelho || 'antigo') !== id);
   writeJson(PUSH_FILE, pushSubs);
   vendo.delete(id);
+  for (const s of conexoes) if (s.aparelho === id) s.destroy(); // mensagem ou download pela metade
   for (const t of wssTunel.clients) if (t.aparelho === id) t.terminate();
   for (const p of phones) {
     if (p.aparelho !== id) continue;
@@ -3435,7 +3494,7 @@ const isAgent = (req) => {
 };
 
 // So nomes que um site de fora nao controla (contra DNS rebinding): veja rede.mjs.
-const hostOk = (req) => hostPermitido(req.headers.host, { tailnet: tailnetHost, lan: HOST === '0.0.0.0' });
+const hostOk = (req) => [tailnetHost, rede?.host].some((tailnet) => hostPermitido(req.headers.host, { tailnet, lan: HOST === '0.0.0.0' }));
 
 // Recusa pedidos vindos de outros sites (o navegador manda o cabecalho Origin).
 function originOk(req) {
@@ -3450,7 +3509,7 @@ function originOk(req) {
   const ok = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
   if (req.headers.host) ok.add(String(req.headers.host).toLowerCase());
   if (req.headers['x-forwarded-host']) ok.add(String(req.headers['x-forwarded-host']).toLowerCase());
-  if (tailnetHost) ok.add(tailnetHost);
+  for (const h of [tailnetHost, rede?.host]) if (h) ok.add(h);
   return ok.has(host);
 }
 
@@ -3499,11 +3558,15 @@ const VENDOR = {
 // O xterm.js cria um <style> com as medidas do terminal: so a pagina do notebook aceita estilo criado pelo script.
 const CSP_DESKTOP = SEC_HEADERS['Content-Security-Policy'].replace("style-src 'self'", "style-src 'self' 'unsafe-inline'");
 
+// Sem tratar o erro, um arquivo que nao abre derrubaria o servidor.
+// Quem desiste no meio tambem fecha o arquivo.
+const mandarArquivo = (f, res) => pipeline(fs.createReadStream(f), res, () => {});
+
 function serveStatic(req, res, pathname) {
   if (VENDOR[pathname] && fs.existsSync(VENDOR[pathname])) {
     res.writeHead(200, { ...SEC_HEADERS, 'Content-Type': MIME[path.extname(pathname)], 'Cache-Control': 'no-cache' });
     if (req.method === 'HEAD') return res.end();
-    return fs.createReadStream(VENDOR[pathname]).pipe(res);
+    return mandarArquivo(VENDOR[pathname], res);
   }
   if (pathname === '/') pathname = '/index.html';
   let rel;
@@ -3525,7 +3588,7 @@ function serveStatic(req, res, pathname) {
     'Cache-Control': 'no-cache',
   });
   if (req.method === 'HEAD') res.end();
-  else fs.createReadStream(file).pipe(res);
+  else mandarArquivo(file, res);
 }
 
 const server = http.createServer(async (req, res) => {
@@ -3606,6 +3669,10 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith('/api/')) {
       const aparelho = aparelhoDe(req);
       if (!aparelho) return json(res, 401, { erro: 'nao pareado' });
+      // de quem e o pedido em andamento, para corta-lo se o aparelho for desconectado no meio
+      const ligacao = req.socket;
+      ligacao.aparelho = aparelho.id;
+      res.on('close', () => (ligacao.aparelho = null));
       if (!originOk(req)) return json(res, 403, { erro: 'origem' });
       if (p === '/api/state' && req.method === 'GET') return json(res, 200, estadoPara({ aparelho: aparelho.id, local: local(req) }));
       if (p === '/api/tela' && req.method === 'GET') return servirTela(req, res, url, aparelho);
@@ -3621,8 +3688,8 @@ const server = http.createServer(async (req, res) => {
         const previa = p.startsWith('/api/previa/');
         const partes = p.slice(previa ? 12 : 11).split('/');
         const inst = sessaoDaPrevia(partes.shift(), req, aparelho);
-        if (!inst) return json(res, 404, { erro: 'Sessão não encontrada.' });
-        if (!previa) return previas.servirDaPasta(req, res, inst, partes.join('/'), SEC_HEADERS);
+        if (!inst) return json(res, 404, { erro: 'Conversa não encontrada.' });
+        if (!previa) return previas.servirDaPasta(req, res, inst, partes.join('/'), SEC_HEADERS, pastasReservadas());
         const porta = Number(partes.shift());
         return previas.repassar(req, res, inst, porta, '/' + partes.join('/') + url.search, SEC_HEADERS);
       }
@@ -3670,7 +3737,7 @@ const server = http.createServer(async (req, res) => {
           'Cache-Control': 'private, max-age=86400',
         });
         if (req.method === 'HEAD') return res.end();
-        return fs.createReadStream(f).pipe(res);
+        return mandarArquivo(f, res);
       }
       if (p === '/api/push/key' && req.method === 'GET') return json(res, 200, { key: cfg.vapid.publicKey });
       if (p === '/api/push/subscribe' && req.method === 'POST') {
@@ -3687,6 +3754,7 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, { ok: true });
       }
       if (p === '/api/desparear' && req.method === 'POST') {
+        req.socket.aparelho = null; // este pedido ainda recebe a resposta
         esquecerAparelho(aparelho.id);
         res.writeHead(200, { ...SEC_HEADERS, 'Content-Type': MIME['.json'], 'Set-Cookie': 'painel=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0' });
         res.end('{"ok":true}');
@@ -3721,14 +3789,27 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' || req.method === 'HEAD') return serveStatic(req, res, p);
     res.writeHead(405, SEC_HEADERS).end();
   } catch (e) {
-    json(res, 400, { erro: 'pedido invalido' });
+    if (res.headersSent) res.destroy();
+    else json(res, 400, { erro: 'pedido invalido' });
   }
+});
+const conexoes = new Set();
+server.on('connection', (s) => {
+  conexoes.add(s);
+  s.on('close', () => conexoes.delete(s));
 });
 
 // O estado se repete quase igual a cada envio: comprimido com a memoria do anterior, vira uma fracao no 4G.
 const wssPhone = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024, perMessageDeflate: { threshold: 1024 } });
 const wssTunel = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 const TUNEIS = 128;
+
+// Onde ficam o login das contas dos agentes e as chaves do duckV.
+const pastasReservadas = () => [
+  DATA,
+  ...[...accounts.values()].map((a) => a.dir).filter(Boolean),
+  ...['.claude', '.claude-contas', '.codex', '.gemini', '.cline', '.config/opencode', '.local/share/opencode', '.ssh'].map((d) => path.join(os.homedir(), d)),
+];
 
 // A sessao de uma previa, se este aparelho pode ve-la.
 function sessaoDaPrevia(id, req, aparelho) {
@@ -3749,8 +3830,14 @@ server.on('upgrade', (req, socket, head) => {
   } catch {
     /* cai no destroy abaixo */
   }
+  // 401 faz o celular esquecer este computador. Nome que o duckV ainda nao reconhece (o Tailscale nem terminou de
+  // ligar) nao e celular removido: 421, e ele tenta de novo.
+  if (p !== '/agent' && !hostOk(req)) {
+    socket.write('HTTP/1.1 421 Misdirected Request\r\nConnection: close\r\n\r\n');
+    return socket.destroy();
+  }
   // Tunel da previa: so para o app, de um aparelho pareado, e so ate uma porta que apareceu naquela sessao.
-  if (p.startsWith('/api/tunel/') && req.headers['x-duckv-previa'] === '1' && hostOk(req) && originOk(req)) {
+  if (p.startsWith('/api/tunel/') && req.headers['x-duckv-previa'] === '1' && originOk(req)) {
     const quem = aparelhoDe(req);
     const [id, porta] = p.slice(11).split('/');
     const inst = quem && sessaoDaPrevia(id, req, quem);
@@ -3763,7 +3850,7 @@ server.on('upgrade', (req, socket, head) => {
     socket.write(`HTTP/1.1 ${quem ? '404 Not Found' : '401 Unauthorized'}\r\nConnection: close\r\n\r\n`);
     return socket.destroy();
   }
-  const aparelho = p === '/ws' && hostOk(req) ? aparelhoDe(req) : null;
+  const aparelho = p === '/ws' ? aparelhoDe(req) : null;
   if (aparelho && originOk(req)) {
     wssPhone.handleUpgrade(req, socket, head, (ws) => wssPhone.emit('connection', ws, req, aparelho));
   } else if (p === '/agent' && isAgent(req)) {
@@ -3778,6 +3865,7 @@ wssPhone.on('connection', (ws, req, aparelho) => {
   const c = { ws, open: null, term: null, visible: true, aparelho: aparelho.id, local: local(req) };
   if (aparelho.desktop) Object.assign(c, { desktop: true, abertas: new Set(), crus: new Set() });
   phones.add(c);
+  for (const e of ['pong', 'message', 'ping']) ws.on(e, () => (c.semResposta = false));
   if (!c.desktop) aparelhoVisto(c.aparelho);
   send(c, estadoPara(c));
   ws.on('message', (raw) => {
@@ -3900,7 +3988,7 @@ function publicarNoTailscale() {
   return serve(['--https=443']).then((ok) => (ok ? 'https' : serve(['--http=80']).then((ok2) => (ok2 ? 'http' : null))));
 }
 
-let basePareamento = `http://localhost:${PORT}`;
+let basePareamento = `http://127.0.0.1:${PORT}`;
 const linkPareamento = () => `${basePareamento}/parear?k=${CODIGO}`;
 function mostrarPareamento() {
   const link = linkPareamento();
@@ -3915,16 +4003,18 @@ function mostrarPareamento() {
 // O Tailscale pode ser ligado (ou cair) com o duckV ja aberto: ele e conferido de novo a cada
 // 20 segundos enquanto nao aparece, e a cada minuto depois. Quando o endereco muda, o QR e o link
 // de pareamento mudam junto, no terminal e na janela do app.
-const baseLocal = () => (HOST === '0.0.0.0' && lanAddresses().length ? `http://${lanAddresses()[0]}:${PORT}` : `http://localhost:${PORT}`);
+const baseLocal = () => (HOST === '0.0.0.0' && lanAddresses().length ? `http://${lanAddresses()[0]}:${PORT}` : `http://127.0.0.1:${PORT}`);
 let esquemaTailscale = null;
 let conferindoTailscale = null;
 function conferirTailscale() {
   if (conferindoTailscale) return conferindoTailscale;
   conferindoTailscale = (async () => {
-    const host = await detectTailnet();
+    let host = await detectTailnet();
     // Hub de teste (pasta de dados propria) nao mexe no Tailscale de verdade.
     const pode = !TESTE_PAREAMENTO && !process.env.PAINEL_DATA;
-    const esquema = host && pode ? (host === tailnetHost && esquemaTailscale ? esquemaTailscale : await publicarNoTailscale()) : null;
+    let esquema = host && pode ? (host === tailnetHost && esquemaTailscale ? esquemaTailscale : await publicarNoTailscale()) : null;
+    // O Tailscale instalado vem primeiro (e o endereco que os celulares ja pareados conhecem); sem ele, vale o embutido.
+    if (!esquema && rede?.host) ({ host, esquema } = rede);
     const antes = basePareamento;
     tailnetHost = host;
     esquemaTailscale = esquema;
@@ -3932,6 +4022,15 @@ function conferirTailscale() {
     return { mudou: antes !== basePareamento, host, esquema };
   })().finally(() => (conferindoTailscale = null));
   return conferindoTailscale;
+}
+// O Tailscale embutido (rede-embutida.mjs) ligou, caiu ou pediu login: o QR e a janela acompanham.
+const rede = TESTE_PAREAMENTO || process.env.PAINEL_DATA ? null : criarRede({ dados: DATA, porta: PORT, maquina: os.hostname(), aoMudar: () => setImmediate(aoMudarRede) });
+async function aoMudarRede() {
+  dirty();
+  await conferindoTailscale?.catch(() => {});
+  const r = await conferirTailscale().catch(() => null);
+  if (r?.mudou) mostrarPareamento();
+  dirty();
 }
 function vigiarTailscale() {
   setTimeout(async () => {
@@ -3946,6 +4045,9 @@ function vigiarTailscale() {
 }
 
 server.listen(PORT, HOST, async () => {
+  // Daqui em diante ha sessoes abertas: um erro que ninguem esperava vai para o registro, sem fechar todas elas.
+  process.on('uncaughtException', (e) => console.error('Erro inesperado (o duckV continua):', e));
+  process.on('unhandledRejection', (e) => console.error('Erro inesperado (o duckV continua):', e));
   const { host: achado, esquema } = await conferirTailscale();
   vigiarTailscale();
   console.log('\nduckV ligado.\n');
@@ -3963,7 +4065,9 @@ server.listen(PORT, HOST, async () => {
 // Vai pelo link de pareamento: na primeira vez, o navegador mostra 4 numeros para digitar nesta janela;
 // depois disso ele ja tem a chave e o link so leva direto para a tela do duckV.
 function abrirNoNavegador() {
-  const link = `http://localhost:${PORT}/parear?k=${CODIGO}`;
+  // 127.0.0.1, e nao localhost: o cookie vale para o nome inteiro, em qualquer porta, e um site de teste que um agente
+  // sobe em localhost:5173 receberia a chave deste navegador.
+  const link = `http://127.0.0.1:${PORT}/parear?k=${CODIGO}`;
   const [bin, args] = process.platform === 'darwin' ? ['open', [link]] : process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', link]] : ['xdg-open', [link]];
   execFile(bin, args, { windowsHide: true }, (e) => {
     if (e) console.log(`Nao consegui abrir o navegador. Abra este link nele:\n${link}\n`);

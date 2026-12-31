@@ -39,6 +39,7 @@ import io.github.duckv.app.ui.TelaComputador
 import io.github.duckv.app.ui.TelaHistorico
 import io.github.duckv.app.ui.LocalAviso
 import io.github.duckv.app.ui.TelaNova
+import io.github.duckv.app.ui.TelaAjuda
 import io.github.duckv.app.ui.TelaOpcoes
 import io.github.duckv.app.ui.TelaParear
 import io.github.duckv.app.ui.TelaSessao
@@ -61,6 +62,9 @@ sealed interface Rota {
     /** Conectar mais um computador (o primeiro nao e uma rota: sem nenhum, a tela de parear e a unica). */
     data object Conectar : Rota
 
+    /** O guia "Como usar". */
+    data object Ajuda : Rota
+
     companion object {
         // A pilha vai para o estado salvo da Activity como lista de textos: trocar o tema do sistema (ou
         // girar a tela) recria a Activity, e quem estava na tela Nova ou numa conversa volta para ela.
@@ -76,6 +80,7 @@ sealed interface Rota {
                 Automacoes -> "a"
                 is UmaAutomacao -> "u$SEP${it.id.orEmpty()}"
                 Conectar -> "p"
+                Ajuda -> "g"
             }
         })
         fun ler(lista: List<String>?): List<Rota> = lista.orEmpty().mapNotNull {
@@ -89,6 +94,7 @@ sealed interface Rota {
                 "h" -> p.getOrNull(1)?.let(::Historico)
                 "a" -> Automacoes
                 "p" -> Conectar
+                "g" -> Ajuda
                 "u" -> UmaAutomacao(p.getOrNull(1)?.ifEmpty { null })
                 else -> null
             }
@@ -105,6 +111,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.decorView.filterTouchesWhenObscured = true // outro app desenhado por cima nao faz a pessoa aceitar um pedido sem ver
         pcDaPilha = Hub.ativo.value
         if (savedInstanceState != null && savedInstanceState.getString("pc") == pcDaPilha) {
             pilha.clear()
@@ -186,6 +193,7 @@ class MainActivity : ComponentActivity() {
                                         aoVerTela = { pilha.add(Rota.Sessao(it.id)) },
                                         aoComputador = { pilha.add(Rota.Computador) },
                                         aoConectar = { pilha.add(Rota.Conectar) },
+                                        aoAjuda = { pilha.add(Rota.Ajuda) },
                                     )
                                     Rota.Conectar -> TelaParear(opcoes.pato) { voltar() }
                                     is Rota.Sessao -> TelaSessao(e, rota.id, opcoes.ferramentas, { voltar() }, { pilha.add(Rota.Computador) }, { id ->
@@ -201,7 +209,10 @@ class MainActivity : ComponentActivity() {
                                         pilha.removeAt(pilha.lastIndex)
                                         pilha.add(Rota.Sessao(id))
                                     }
-                                    Rota.Opcoes -> TelaOpcoes(e, { pilha.add(Rota.Automacoes) }, { pilha.add(Rota.Conectar) }) { voltar() }
+                                    Rota.Opcoes -> TelaOpcoes(e, { pilha.add(Rota.Automacoes) }, { pilha.add(Rota.Conectar) }, { pilha.add(Rota.Ajuda) }) { voltar() }
+                                    Rota.Ajuda -> TelaAjuda(e?.computador?.ok == true, { d ->
+                                        pilha.add(when (d) { "tela" -> Rota.Computador; "automacoes" -> Rota.Automacoes; "conectar" -> Rota.Conectar; else -> Rota.Opcoes })
+                                    }) { voltar() }
                                     Rota.Computador -> TelaComputador(e, { voltar() }) { id ->
                                         // a foto espera na caixa de mensagem da sessao escolhida
                                         pilha.remove(Rota.Sessao(id))

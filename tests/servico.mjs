@@ -20,7 +20,7 @@ ok(exec.startsWith('"/opt/node 22/bin/node" '), 'systemd: o Node vai entre aspas
 ok(exec.includes('duck \\"V\\" 100%% & <teste> çã/hub/server.mjs'), 'systemd: aspas escapadas e % dobrado no caminho do servidor');
 ok(exec.endsWith(' "--sem-qr"'), 'systemd: liga sem o QR no terminal (não há terminal)');
 ok(/^Restart=on-failure$/m.test(u) && /^RestartSec=5$/m.test(u), 'systemd: volta sozinho se cair');
-ok(/^WantedBy=default\.target$/m.test(u), 'systemd: liga com a sessão do usuário');
+ok(/^WantedBy=default\.target$/m.test(u), 'systemd: liga com a conversa do usuário');
 ok(/^StandardOutput=append:.*servico\.log$/m.test(u), 'systemd: registro em data/servico.log');
 
 // ---------------------------------------------------------------- macOS (LaunchAgent)
@@ -45,8 +45,8 @@ ok(/\^PAINEL_\(\?!DATA\$\|CONTAS\$\)/.test(vigia) && /cwd: ROOT, env,/.test(vigi
 const e = estadoServico();
 ok(typeof e.instalado === 'boolean' && typeof e.rodando === 'boolean', `estado do serviço neste sistema: ${e.instalado ? 'instalado' : 'não instalado'}`);
 
-// ---------------------------------------------------------------- sair do app com sessões abertas
+// ---------------------------------------------------------------- sair do app com conversas abertas
 const main = fs.readFileSync(path.join(ROOT, 'desktop', 'main.cjs'), 'utf8');
-ok(/label: 'Sair do duckV', click: pedirParaSair/.test(main), 'sair pela bandeja pergunta antes, se houver sessões abertas');
+ok(/label: 'Sair do duckV', click: pedirParaSair/.test(main), 'sair pela bandeja pergunta antes, se houver conversas abertas');
 ok(/'Esconder na bandeja', 'Sair mesmo assim', 'Cancelar'/.test(main) && /defaultId: 0/.test(main), 'a escolha padrão é esconder na bandeja (nada encerra sem querer)');
-ok(/ev\.sender !== janela\.webContents/.test(main.slice(main.indexOf("ipcMain.on('duckv:sessoes'"))), 'só a janela do duckV informa quantas sessões estão abertas');
+ok(/ev\.sender !== janela\.webContents/.test(main.slice(main.indexOf("ipcMain.on('duckv:sessoes'"))), 'só a janela do duckV informa quantas conversas estão abertas');

@@ -47,7 +47,7 @@ object Atalhos {
     fun pedidosDeTodos() = Hub.situacoes.value.values.sumOf { if (it.ligado == true) pedidos(it.estado) else 0 }
 
     fun subtitulo(n: Int) = when (n) {
-        0 -> "Nova sessão"
+        0 -> "Nova conversa"
         1 -> "1 pede você"
         else -> "$n pedem você"
     }

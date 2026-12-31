@@ -298,6 +298,33 @@ fun Chave(texto: String, marcado: Boolean, ajuda: String? = null, aoMudar: (Bool
     }
 }
 
+/** Uma acao com o que ela faz escrito embaixo. [confirmar]: apaga ou encerra, e pede um segundo toque. */
+@Composable
+fun LinhaAcao(icone: ImageVector, titulo: String, explica: String, aoTocar: () -> Unit, modifier: Modifier = Modifier, confirmar: Boolean = false) {
+    val c = cores
+    var armado by remember { mutableStateOf(false) }
+    LaunchedEffect(armado) {
+        if (armado) {
+            delay(3500)
+            armado = false
+        }
+    }
+    Row(
+        modifier.fillMaxWidth().background(if (armado) c.erroCont else Color.Transparent).clickable(role = Role.Button) {
+            io.github.duckv.app.Sons.clique()
+            if (confirmar && !armado) armado = true else { armado = false; aoTocar() }
+        }.heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val cor = if (armado) c.noErroCont else c.texto
+        Icon(icone, null, Modifier.size(22.dp), tint = if (armado) c.noErroCont else c.realce)
+        Column(Modifier.weight(1f)) {
+            Text(if (armado) "Toque de novo para confirmar" else titulo, style = Texto.rotulo, color = cor)
+            Text(explica, style = Texto.apoio, color = if (armado) cor else c.apoio)
+        }
+    }
+}
+
 @Composable
 fun Divisoria(modifier: Modifier = Modifier) {
     HorizontalDivider(modifier, thickness = 1.dp, color = cores.linha)
