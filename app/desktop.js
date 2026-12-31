@@ -4130,6 +4130,7 @@ function verificarPareamento() {
 }
 
 // O Tailscale embutido: a pessoa entra na conta dela pela pagina do Tailscale, sem instalar nada.
+const LOGIN_TAILSCALE = 'https://login.tailscale.com/';
 function blocoRede(r) {
   const botao = (texto, icon, onclick, classe = 'botao pequeno') => el('button', { class: classe, type: 'button', onclick }, icone(icon, 16), texto);
   const pedir = (m) => mandar(m, (e) => e && avisar(e));
@@ -4138,7 +4139,7 @@ function blocoRede(r) {
     desligada: ['Use o duckV fora de casa', 'Entre com a sua conta do Tailscale (é grátis) aqui e no celular. Não precisa instalar mais nada.', botao('Entrar com Tailscale', 'sign-in', () => pedir({ t: 'redeLigar' }))],
     baixando: ['Preparando a conexão…', 'Baixo uma vez só o que falta para este computador entrar na sua rede.'],
     ligando: ['Conectando ao Tailscale…', 'Leva alguns segundos.', desistir()],
-    entrar: ['Falta entrar na sua conta', 'Entre na página do Tailscale e volte para cá: o código aparece sozinho.', botao('Abrir a página de login', 'arrow-square-out', () => /^https:\/\/login\.tailscale\.com\//.test(r.url) && window.open(r.url)), desistir()],
+    entrar: ['Falta entrar na sua conta', 'Entre na página do Tailscale e volte para cá: o código aparece sozinho.', botao('Abrir a página de login', 'arrow-square-out', () => r.url.startsWith(LOGIN_TAILSCALE) && window.open(LOGIN_TAILSCALE + r.url.slice(LOGIN_TAILSCALE.length))), desistir()],
     aprovar: ['Falta aprovar este computador', 'Quem cuida da sua rede do Tailscale precisa aprovar o aparelho no painel dela.', desistir()],
     erro: ['Não consegui conectar', r.texto || 'Tente de novo.', botao('Tentar de novo', 'arrows-clockwise', () => pedir({ t: 'redeLigar' }))],
   }[r.estado];
