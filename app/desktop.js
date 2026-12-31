@@ -4131,17 +4131,31 @@ function verificarPareamento() {
 
 // O Tailscale embutido: a pessoa entra na conta dela pela pagina do Tailscale, sem instalar nada.
 const LOGIN_TAILSCALE = 'https://login.tailscale.com/';
+// Quem tocou em Entrar ve a pagina abrir sozinha quando o link chega.
+let querLoginTailscale = false;
+function abrirLoginTailscale(r, jaPediu = querLoginTailscale) {
+  if (!jaPediu || !r?.url?.startsWith(LOGIN_TAILSCALE)) return;
+  querLoginTailscale = false;
+  window.open(LOGIN_TAILSCALE + r.url.slice(LOGIN_TAILSCALE.length));
+}
 function blocoRede(r) {
   const botao = (texto, icon, onclick, classe = 'botao pequeno') => el('button', { class: classe, type: 'button', onclick }, icone(icon, 16), texto);
   const pedir = (m) => mandar(m, (e) => e && avisar(e));
-  const desistir = () => botao('Cancelar', 'x', () => pedir({ t: 'redeDesligar' }), 'botao texto pequeno');
+  const entrar = () => {
+    querLoginTailscale = true;
+    pedir({ t: 'redeLigar' });
+  };
+  const desistir = () => botao('Cancelar', 'x', () => {
+    querLoginTailscale = false;
+    pedir({ t: 'redeDesligar' });
+  }, 'botao texto pequeno');
   const passos = {
-    desligada: ['Use o duckV fora de casa', 'Entre com a sua conta do Tailscale (é grátis) aqui e no celular. Não precisa instalar mais nada.', botao('Entrar com Tailscale', 'sign-in', () => pedir({ t: 'redeLigar' }))],
+    desligada: ['Use o duckV fora de casa', 'Entre com a sua conta do Tailscale (é grátis) aqui e no celular. Não precisa instalar mais nada.', botao('Entrar com Tailscale', 'sign-in', entrar)],
     baixando: ['Preparando a conexão…', 'Baixo uma vez só o que falta para este computador entrar na sua rede.'],
     ligando: ['Conectando ao Tailscale…', 'Leva alguns segundos.', desistir()],
-    entrar: ['Falta entrar na sua conta', 'Entre na página do Tailscale e volte para cá: o código aparece sozinho.', botao('Abrir a página de login', 'arrow-square-out', () => r.url.startsWith(LOGIN_TAILSCALE) && window.open(LOGIN_TAILSCALE + r.url.slice(LOGIN_TAILSCALE.length))), desistir()],
+    entrar: ['Falta entrar na sua conta', 'Entre na página do Tailscale e volte para cá: o código aparece sozinho.', botao('Abrir a página de login', 'arrow-square-out', () => abrirLoginTailscale(r, true)), desistir()],
     aprovar: ['Falta aprovar este computador', 'Quem cuida da sua rede do Tailscale precisa aprovar o aparelho no painel dela.', desistir()],
-    erro: ['Não consegui conectar', r.texto || 'Tente de novo.', botao('Tentar de novo', 'arrows-clockwise', () => pedir({ t: 'redeLigar' }))],
+    erro: ['Não consegui conectar', r.texto || 'Tente de novo.', botao('Tentar de novo', 'arrows-clockwise', entrar)],
   }[r.estado];
   return passos && el('div', { class: 'aviso-faixa neutra', role: 'status' }, icone(r.estado === 'erro' ? 'warning-circle' : 'device-mobile', 20), el('div', null, el('b', { text: passos[0] }), el('p', { text: passos[1] }), el('div', { class: 'chips' }, ...passos.slice(2))));
 }
@@ -4242,7 +4256,8 @@ function criarCelulares() {
   function atualizar() {
     const dk = S.desktop;
     // o texto entra na marca: "ha 5 min" anda sozinho, e "visto" mudar sem mudar o texto nao refaz a lista
-    const nova = JSON.stringify([dk?.link, dk?.aparelhos.map((a) => [a.id, a.nome, situacao(a)]), !!dk]);
+    abrirLoginTailscale(dk?.rede);
+    const nova = JSON.stringify([dk?.link, dk?.rede, dk?.aparelhos.map((a) => [a.id, a.nome, situacao(a)]), !!dk]);
     if (nova === marca) return;
     marca = nova;
     if (!dk) {

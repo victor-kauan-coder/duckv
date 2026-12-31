@@ -17,6 +17,9 @@ const ok = (c, m) => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// A tela Celulares so se refaz quando esta lista muda: sem a rede nela, "Entrar com Tailscale" parece nao fazer nada.
+ok(/const nova = JSON\.stringify\(\[dk\?\.link, dk\?\.rede,/.test(fs.readFileSync(path.join(ROOT, 'app', 'desktop.js'), 'utf8')), 'a tela Celulares acompanha os passos do Tailscale');
+
 const P = 18781;
 const CODIGO = 'codigo-de-teste-desktop-0123456789ab';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'duckv-desk-'));
