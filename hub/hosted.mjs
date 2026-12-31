@@ -348,14 +348,14 @@ export function startHosted(opts) {
       const line = buf.getLine(buf.viewportY + y);
       lines.push(line ? line.translateToString(true) : '');
     }
-    return { lines, cx: buf.cursorX, cy: buf.cursorY, cols: term.cols, rows: term.rows, links: links() };
+    return { lines, cx: buf.cursorX, cy: buf.cursorY, cols: term.cols, rows: term.rows };
   }
   // Links que aparecem na tela (o de login, por exemplo). Linhas quebradas pelo terminal sao juntadas
   // antes, porque um link longo ocupa varias linhas de uma tela estreita.
   function links() {
     const buf = term.buffer.active;
     const juntas = [];
-    for (let y = 0; y < buf.length; y++) {
+    for (let y = Math.max(0, buf.length - 200); y < buf.length; y++) {
       const l = buf.getLine(y);
       if (!l) continue;
       const s = l.translateToString(true);
@@ -377,7 +377,7 @@ export function startHosted(opts) {
     const sig = `${snap.cols}x${snap.rows}:${snap.cx},${snap.cy}:${snap.lines.join('\n')}`;
     if (sig === last) return;
     last = sig;
-    opts.onScreen?.(snap);
+    opts.onScreen?.({ ...snap, links: links() });
   }
   const schedule = () => {
     if (!timer) timer = setTimeout(emit, 120);
@@ -679,7 +679,13 @@ export function startHosted(opts) {
       const rows = r >= 12 ? r : term.rows;
       if (cols !== term.cols || rows !== term.rows) return this.resize(cols, rows);
       proc.resize(cols - 1, rows);
-      setTimeout(() => alive && proc.resize(cols, rows), 60);
+      setTimeout(() => {
+        try {
+          if (alive) proc.resize(cols, rows);
+        } catch {
+          /* o programa acabou de sair */
+        }
+      }, 60);
     },
     // Teclas cruas do terminal da janela do notebook.
     escrever(data) {

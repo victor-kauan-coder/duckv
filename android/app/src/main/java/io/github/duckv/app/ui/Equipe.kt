@@ -180,7 +180,7 @@ fun CartaoEquipe(e: Estado, sessoes: List<Sessao>, pato: String, modifier: Modif
                     val faz = fazAgora(s)
                     Column(
                         Modifier.weight(1f).clip(FormaBotao)
-                            .clickable(role = Role.Button, onClickLabel = "Abrir a sessão de ${ct.nome}") { aoAbrir(s.id) }
+                            .clickable(role = Role.Button, onClickLabel = "Abrir a conversa de ${ct.nome}") { aoAbrir(s.id) }
                             .semantics(mergeDescendants = true) { contentDescription = "${ct.nome}: $faz" }
                             .heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 2.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -338,7 +338,7 @@ private fun ResultadoDaEquipe(e: Estado, eq: io.github.duckv.app.Equipe?, marcaD
                     }
                 }
                 Text(
-                    "Juntar traz o branch do pato para a pasta principal com um merge. Limpar apaga as cópias e os branches, depois que as sessões terminam.",
+                    "Juntar traz o branch do pato para a pasta principal com um merge. Limpar apaga as cópias e os branches, depois que as conversas terminam.",
                     style = Texto.pequeno, color = c.apoio, modifier = Modifier.padding(top = 10.dp, bottom = 8.dp),
                 )
                 BotaoConfirma("Limpar a equipe", Icons.Rounded.Delete, {

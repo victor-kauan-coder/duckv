@@ -105,6 +105,7 @@ fun TelaParear(pato: String, aoVoltar: (() -> Unit)? = null) {
                 PixelArte(CELULAR, Modifier.size(width = 40.dp, height = 46.dp), mapOf('#' to c.texto, 'o' to c.primario))
             }
             Text(if (aoVoltar == null) "Para começar" else "No outro computador", style = Texto.rotulo.copy(fontWeight = FontWeight.SemiBold), color = c.texto)
+            RedeNoCelular()
             Text("Abra o duckV no computador. Na janela, em Celulares, aparece um código QR: escaneie aqui.", style = Texto.apoio, color = c.apoio)
             Botao(
                 "Escanear código", {

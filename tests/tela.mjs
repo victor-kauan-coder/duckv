@@ -110,7 +110,7 @@ const p2 = usar('s2', 'ver_tela', { motivo: 'Conferir a planilha' });
 await responder('s2', 'allow');
 const f2 = await p2;
 ok(!!f2.imagem && /1280x720/.test(f2.texto) && !!(await ate(() => celular.estado.tela.uso?.sessao === 's2')), 'liberado: a foto chega com o tamanho dela');
-ok(/Outra sessão/.test((await usar('s1', 'clicar', { x: 1, y: 1 })).erro), 'uma sessao por vez');
+ok(/Outra conversa/.test((await usar('s1', 'clicar', { x: 1, y: 1 })).erro), 'uma sessao por vez');
 await usar('s2', 'clicar', { x: 100, y: 50 });
 ok(ordens().includes('@L 0 e 201 101 1'), 'as ordens do agente vao marcadas para passar pelas travas');
 const lote = await usar('s2', 'varias_acoes', { acoes: [{ acao: 'clicar', x: 10, y: 10 }, { acao: 'tecla', tecla: 'win+r' }, { acao: 'digitar', texto: 'segredo-digitado' }] });

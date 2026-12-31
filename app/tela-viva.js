@@ -9,7 +9,7 @@ const podeVerTela = () => !!S.computador?.ok && (S.computador.maquina || S.compu
 const podeMexerNaTela = () => !!S.computador?.ok && (S.computador.maquina || S.computador.celular === 'controlar');
 const quemUsaATela = (uso) => {
   const s = S.sessoes.find((x) => x.id === uso.sessao);
-  return s ? nomeDaSessao(s) : 'Uma sessão';
+  return s ? nomeDaSessao(s) : 'Uma conversa';
 };
 const faltaDaTela = (uso) => `${Math.max(1, Math.ceil((uso.ate - agora()) / 60000))} min`;
 
@@ -294,7 +294,7 @@ function criarTelaViva({ aoMandar, noChat } = {}) {
     const vivas = S.sessoes.filter((s) => s.status !== 'ended' && s.hosted);
     destinos.replaceChildren(
       el('img', { class: 'tv-foto', src: r.url, alt: 'Foto da tela que vai ser enviada' }),
-      el('p', { class: 'tv-nota', text: vivas.length ? 'Escolha a sessão. A foto entra na mensagem e só vai quando você enviar.' : 'Nenhuma sessão aberta para receber a foto. Abra uma e tente de novo.' }),
+      el('p', { class: 'tv-nota', text: vivas.length ? 'Escolha a conversa. A foto entra na mensagem e só vai quando você enviar.' : 'Nenhuma conversa aberta para receber a foto. Abra uma e tente de novo.' }),
       ...vivas.map((s) =>
         el('button', { class: 'tv-janela', type: 'button', onclick: () => (fotosDaTela.set(s.id, r), abrirGaveta(null), aoMandar(s.id)) }, icone('chat-text', 20), el('span', null, el('b', { text: nomeDaSessao(s) }), el('span', { text: S.contas.find((c) => c.id === s.account)?.nome || '' }))),
       ),

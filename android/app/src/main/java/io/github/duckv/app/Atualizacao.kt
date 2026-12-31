@@ -88,6 +88,7 @@ object Atualizacao {
     fun baixar(ctx: Context, v: VersaoApp) {
         if (etapa.value is Etapa.Baixando || etapa.value is Etapa.Conferindo) return
         cancelar = false
+        if (!Regex("\\d+(\\.\\d+)*").matches(v.versao)) return // vira nome de arquivo
         val f = destino(ctx, v)
         f.parentFile?.listFiles()?.filter { it.name != f.name }?.forEach { it.delete() }
         f.parentFile?.mkdirs()
@@ -141,6 +142,12 @@ object Atualizacao {
         if (!f.exists()) {
             etapa.value = Etapa.Parada
             return "O arquivo sumiu do celular. Baixe de novo."
+        }
+        // O Android recusa um duckV com outra assinatura, mas nao um app diferente no lugar dele.
+        if (ctx.packageManager.getPackageArchiveInfo(f.path, 0)?.packageName != ctx.packageName) {
+            f.delete()
+            etapa.value = Etapa.Parada
+            return "O arquivo que chegou não é o duckV. Nada foi instalado."
         }
         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.arquivos", f)
         val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")

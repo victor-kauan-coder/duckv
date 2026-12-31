@@ -190,7 +190,7 @@ fun Mudancas(s: Sessao, cor: Color) {
                 d == null && erro != null -> Vazio(Icons.Rounded.WarningAmber, if (erro!!.startsWith("Sem conexão")) "Sem conexão com o computador" else "Não deu para ler as mudanças", if (erro!!.startsWith("Sem conexão")) "Assim que o celular reconectar, tente de novo." else erro!!) {
                     Botao("Tentar de novo", carregar, icone = Icons.Rounded.Refresh, peso = Peso.Quieto)
                 }
-                d == null -> Vazio(Icons.Rounded.Difference, "Lendo as mudanças", "Comparando a pasta da sessão com o último commit.")
+                d == null -> Vazio(Icons.Rounded.Difference, "Lendo as mudanças", "Comparando a pasta da conversa com o último commit.")
                 !d.git -> Vazio(Icons.Rounded.FolderOff, "Esta pasta não usa git", d.msg.ifBlank { "Sem git não dá para saber o que o agente mudou." })
                 d.erro != null -> Vazio(Icons.Rounded.WarningAmber, "O git não respondeu", d.erro)
                 d.arquivos.isEmpty() -> Vazio(Icons.Rounded.CheckCircle, "Nada mudou desde o último commit", "Quando o agente mexer em algum arquivo desta pasta, a mudança aparece aqui.")
@@ -306,14 +306,14 @@ fun Mudancas(s: Sessao, cor: Color) {
             Divisoria()
             Column(Modifier.fillMaxWidth().background(c.fundo).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val n = comentarios.size
-                Text(if (!s.podeEnviar) "Esta sessão não recebe mensagens agora." else if (n == 1) "1 comentário pronto" else "$n comentários prontos", style = Texto.apoio, color = c.apoio)
+                Text(if (!s.podeEnviar) "Esta conversa não recebe mensagens agora." else if (n == 1) "1 comentário pronto" else "$n comentários prontos", style = Texto.apoio, color = c.apoio)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Botao("Descartar", { comentarios.clear() }, peso = Peso.Quieto)
                     Botao(if (n == 1) "Enviar 1 comentário" else "Enviar $n comentários", {
                         enviando = true
                         Hub.enviar(s.id, comentarios.values.toList().joinToString("\n\n", transform = ::linhaDoComentario)) { e, _ ->
                             enviando = false
-                            aviso(e ?: "Comentários enviados para a sessão")
+                            aviso(e ?: "Comentários enviados para a conversa")
                             if (e == null) comentarios.clear()
                         }
                     }, Modifier.weight(1f), peso = Peso.Principal, habilitado = s.podeEnviar && !enviando, linhas = 1)

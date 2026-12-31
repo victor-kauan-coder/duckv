@@ -90,7 +90,22 @@ fun iconeFerramenta(nome: String?): ImageVector {
     }
 }
 
-fun nomeFerramenta(nome: String?): String = nome.orEmpty().let { if (it.startsWith("mcp__")) it.split("__").drop(1).joinToString(": ") else it }
+// O que o agente fez e o que ele pede para fazer, em portugues. Ferramenta que nao esta aqui aparece com o proprio nome.
+private val FERRAMENTAS = mapOf(
+    "Bash" to ("Rodou" to "rodar um comando"), "PowerShell" to ("Rodou" to "rodar um comando"),
+    "Read" to ("Leu" to "ler um arquivo"), "Write" to ("Escreveu" to "escrever um arquivo"),
+    "Edit" to ("Editou" to "editar um arquivo"), "MultiEdit" to ("Editou" to "editar um arquivo"), "NotebookEdit" to ("Editou" to "editar um arquivo"),
+    "Grep" to ("Procurou" to "procurar nos arquivos"), "Glob" to ("Procurou" to "procurar arquivos"),
+    "WebSearch" to ("Pesquisou" to "pesquisar na internet"), "WebFetch" to ("Abriu a página" to "abrir uma página"),
+    "Task" to ("Ajudante" to "chamar um ajudante"), "Agent" to ("Ajudante" to "chamar um ajudante"),
+    "TodoWrite" to ("Tarefas" to "organizar as tarefas"), "TaskCreate" to ("Nova tarefa" to "criar uma tarefa"), "TaskUpdate" to ("Tarefa" to "atualizar uma tarefa"),
+    "AskUserQuestion" to ("Perguntou" to "fazer uma pergunta"),
+)
+
+fun nomeFerramenta(nome: String?): String = nome.orEmpty().let { FERRAMENTAS[it]?.first ?: if (it.startsWith("mcp__")) it.split("__").drop(1).joinToString(": ") else it }
+
+/** "Quer rodar um comando", para o titulo de um pedido de permissao. */
+fun querFazer(nome: String): String = "Quer " + (FERRAMENTAS[nome]?.second ?: "usar ${nomeFerramenta(nome)}")
 
 /** Abre um link por cima do duckV (ou no app Claude, se ele cuidar desse link). */
 fun abrirLink(ctx: android.content.Context, url: String) {
@@ -160,7 +175,7 @@ fun CartaoGithub(g: io.github.duckv.app.GithubEstado, compacto: Boolean = false)
                 }
             }
             else -> {
-                LinhaGithub(Icons.Rounded.Language, "Entre no GitHub", "Para escolher os seus repositórios ao criar sessões na nuvem.")
+                LinhaGithub(Icons.Rounded.Language, "Entre no GitHub", "Para escolher os seus repositórios ao criar conversas na nuvem.")
                 Botao("Entrar no GitHub", { pedi = true; mandar("githubEntrar") }, Modifier.fillMaxWidth(), Icons.AutoMirrored.Rounded.Login, Peso.Principal)
                 g.erro?.let { Text(it, style = Texto.apoio, color = c.perigo) }
             }

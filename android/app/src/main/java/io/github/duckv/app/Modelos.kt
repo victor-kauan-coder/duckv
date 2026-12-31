@@ -102,7 +102,7 @@ data class Sessao(
 ) {
     val viva get() = status != "ended"
     val precisa get() = status == "waiting" || perms.isNotEmpty()
-    val titulo get() = nome?.takeIf { it.isNotBlank() } ?: pasta(cwd).ifEmpty { "Sessão" }
+    val titulo get() = nome?.takeIf { it.isNotBlank() } ?: pasta(cwd).ifEmpty { "Conversa" }
     /** Roda fora deste computador: na nuvem da Anthropic ou no Cowork do app Claude. */
     val remota get() = origem == "nuvem" || origem == "cowork"
 }

@@ -104,7 +104,7 @@ ok(r1.t === 'ack' && r1.git && r1.arquivos.some((f) => f.caminho === 'frete.js' 
 const r2 = await ask({ t: 'diff', instance: s2.instance });
 ok(r2.t === 'ack' && r2.git === false && r2.msg, 'diff de sessao numa pasta sem git avisa que nao e repositorio');
 const outra = await ask({ t: 'diff', instance: s2.instance, cwd: repo });
-ok(outra.t === 'err' && /própria sessão/.test(outra.msg), 'pedir o diff da pasta de outra sessao e recusado');
+ok(outra.t === 'err' && /própria conversa/.test(outra.msg), 'pedir o diff da pasta de outra sessao e recusado');
 ok((await ask({ t: 'diff', instance: 'nao-existe' })).t === 'err', 'diff de sessao que nao existe e recusado');
 const arq = await ask({ t: 'arquivos', instance: id, q: 'fre' });
 ok(arq.t === 'ack' && arq.itens[0] === 'frete.js', 'mensagem arquivos (o @) busca na pasta da sessao');

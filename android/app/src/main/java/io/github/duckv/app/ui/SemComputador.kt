@@ -50,8 +50,8 @@ fun PainelNuvemSemComputador(modifier: Modifier = Modifier) {
         val l = guardada
         Text(
             when {
-                l == null -> "As sessões na nuvem continuam rodando com o computador desligado. Elas aparecem aqui depois que o duckV vê o computador ao menos uma vez."
-                l.itens.isEmpty() -> "Nenhuma sessão na nuvem aberta da última vez que o duckV viu o computador (${quando(l.vistaEm)})."
+                l == null -> "As conversas na nuvem continuam rodando com o computador desligado. Elas aparecem aqui depois que o duckV vê o computador ao menos uma vez."
+                l.itens.isEmpty() -> "Nenhuma conversa na nuvem aberta da última vez que o duckV viu o computador (${quando(l.vistaEm)})."
                 else -> "Continuam rodando com o computador desligado. Lista de ${quando(l.vistaEm)}; o estado de agora está no app Claude."
             },
             style = Texto.apoio, color = c.apoio,
@@ -96,7 +96,7 @@ fun PainelNuvemSemComputador(modifier: Modifier = Modifier) {
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Botao("Nova sessão na nuvem", { NuvemGuardada.abrir(ctx, "https://claude.ai/code") }, Modifier.weight(1f), Icons.Rounded.Add, Peso.Principal, linhas = 1)
+            Botao("Nova conversa na nuvem", { NuvemGuardada.abrir(ctx, "https://claude.ai/code") }, Modifier.weight(1f), Icons.Rounded.Add, Peso.Principal, linhas = 1)
             Botao(if (temApp) "App Claude" else "claude.ai", { NuvemGuardada.abrirAppClaude(ctx) }, icone = Icons.AutoMirrored.Rounded.OpenInNew, peso = Peso.Quieto, linhas = 1)
         }
     }

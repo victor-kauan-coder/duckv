@@ -56,7 +56,7 @@ export function criarAtualizacao({ raiz, dados, aoMudar, automatico = true }) {
     }
     const esperado = String(apk.digest || '').replace(/^sha256:/, '');
     const obtido = sha256(tmp);
-    if (esperado && esperado !== obtido) {
+    if (esperado !== obtido) {
       fs.rmSync(tmp, { force: true });
       throw new Error('O APK baixado não confere com o publicado no GitHub. Tento de novo mais tarde.');
     }

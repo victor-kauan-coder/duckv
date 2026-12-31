@@ -371,14 +371,14 @@ function conferirDados(bruto, { pastaOk, contas }) {
   const nome = limpar(bruto?.nome, 60);
   if (!nome) return { err: 'Dê um nome à automação.', campo: 'nome' };
   const texto = String(bruto?.texto ?? '').trim();
-  if (texto.length < 3) return { err: 'Escreva a primeira mensagem da sessão (pelo menos 3 caracteres).', campo: 'texto' };
+  if (texto.length < 3) return { err: 'Escreva a primeira mensagem da conversa (pelo menos 3 caracteres).', campo: 'texto' };
   if (texto.length > 8000) return { err: 'Mensagem longa demais (máximo de 8000 caracteres).', campo: 'texto' };
   const q = validarQuando(bruto?.quando);
   if (q.err) return { ...q, campo: 'quando' };
   const pasta = pastaOk(String(bruto?.pasta || ''));
   if (!pasta) {
     return {
-      err: 'Pasta não encontrada ou fora das pastas permitidas. Abra uma sessão nela pelo computador uma vez, ou inclua a pasta em "pastasPermitidas" no arquivo data/config.json.',
+      err: 'Pasta não encontrada ou fora das pastas permitidas. Abra uma conversa nela pelo computador uma vez, ou inclua a pasta em "pastasPermitidas" no arquivo data/config.json.',
       campo: 'pasta',
     };
   }

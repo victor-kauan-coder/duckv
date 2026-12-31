@@ -46,6 +46,18 @@ r = res();
 pv.servirDaPasta(q0, r, inst, '..%2F..%2Fwindows%2Fwin.ini', {});
 ok(r.code === 404, 'caminho para fora do projeto nao e servido');
 
+r = res();
+pv.servirDaPasta(q0, r, inst, 'index.html', {}, [path.join(proj, 'nao-existe'), proj]);
+ok(r.code === 404, 'nada sai da pasta de login das contas nem da pasta de chaves do duckV');
+{
+  fs.writeFileSync(path.join(proj, 'vazio.css'), '');
+  const s = http.createServer((q, x) => pv.servirDaPasta(q, x, inst, q.url.slice(1), {}, [path.join(proj, 'nao-existe')])).listen(0);
+  await new Promise((f) => s.once('listening', f));
+  const v = await fetch(`http://127.0.0.1:${s.address().port}/vazio.css`);
+  ok(v.status === 200 && (await v.text()) === '', 'arquivo vazio abre vazio, sem derrubar o servidor');
+  s.close();
+}
+
 // repasse para o servidor de desenvolvimento
 const dev = http.createServer((q, s) => s.end(`pagina ${q.url} cookie=${q.headers.cookie || 'nenhum'}`)).listen(0);
 await new Promise((f) => dev.once('listening', f));

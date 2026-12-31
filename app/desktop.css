@@ -1176,6 +1176,7 @@ input.mono { font-family: var(--mono); }
 .aviso-faixa { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 16px; background: var(--erro-c); color: var(--no-erro-c); }
 .aviso-faixa.neutra { background: var(--pessego); color: var(--no-pessego); }
 .aviso-faixa b { display: block; font-weight: 500; }
+.aviso-faixa .chips { margin-top: 10px; }
 /* tela do computador: a faixa de uso e as permissoes, em duas colunas quando ha espaco */
 .area > .tv-faixa { margin: 4px 20px 8px; }
 .comp-permissoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }

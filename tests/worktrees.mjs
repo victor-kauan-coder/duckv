@@ -88,7 +88,7 @@ if (!estado.host.available) {
   await ate(() => r.instances.every((id) => estado.instances.some((i) => i.id === id)));
   const insts = r.instances.map((id) => estado.instances.find((i) => i.id === id));
   const norm = (p) => path.resolve(String(p || '')).toLowerCase();
-  ok(insts.every((i) => norm(i.cwd) === norm(dirPato(i.account))), 'cada sessão abre na pasta do seu pato');
+  ok(insts.every((i) => norm(i.cwd) === norm(dirPato(i.account))), 'cada conversa abre na pasta do seu pato');
   ok(insts.every((i) => i.equipe?.isolado && i.equipe.branch === `duckv/${eq}-${i.account}`), 'o estado diz o branch de cada pato');
 
   // ---------------------------------------------------------------- resultado
@@ -114,7 +114,7 @@ if (!estado.host.available) {
 
   // ---------------------------------------------------------------- limpar
   const cedo = await pedir({ t: 'equipeLimpar', equipe: eq });
-  ok(cedo.t === 'err' && /Encerre/.test(cedo.msg), 'limpar com as sessões vivas recusa');
+  ok(cedo.t === 'err' && /Encerre/.test(cedo.msg), 'limpar com as conversas vivas recusa');
   for (const id of r.instances) await pedir({ t: 'stop', instance: id });
   await ate(() => r.instances.every((id) => estado.instances.find((i) => i.id === id)?.status === 'ended'));
   await sleep(500);
@@ -126,7 +126,7 @@ if (!estado.host.available) {
   const sg = await pedir({ t: 'equipe', cwd: semGit, texto: 'Faça uma lista de tarefas.' });
   ok(sg.t === 'ack' && sg.isolamento?.isolado === false && /git/i.test(sg.isolamento.porque || ''), `pasta sem git: todos na mesma pasta, e a resposta diz por quê (${sg.isolamento?.porque})`);
   await ate(() => sg.instances.every((id) => estado.instances.some((i) => i.id === id)));
-  ok(sg.instances.every((id) => norm(estado.instances.find((i) => i.id === id).cwd) === norm(semGit)), 'as sessões abrem na própria pasta');
+  ok(sg.instances.every((id) => norm(estado.instances.find((i) => i.id === id).cwd) === norm(semGit)), 'as conversas abrem na própria pasta');
   const des = await pedir({ t: 'equipe', cwd: repo, texto: 'Sem cópias desta vez.', isolar: false });
   ok(des.t === 'ack' && des.isolamento?.isolado === false && git(repo, 'branch', '--list', 'duckv/*') === '', 'com isolar desligado, nenhuma cópia é criada');
   const ultimas = [...sg.instances, ...des.instances];

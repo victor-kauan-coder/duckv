@@ -143,7 +143,7 @@ export function sessaoDaApi(s, cowork, agoraMs = Date.now()) {
     origem: doCowork ? 'cowork' : 'nuvem',
     // Ponte do Controle Remoto: e uma sessao deste computador vista pela nuvem (o duckV ja mostra).
     ponte: tipo === 'bridge',
-    titulo: clip(s.title || resumo.title || s.session_context?.title || '', 90) || (doCowork ? 'Tarefa do Cowork' : 'Sessão na nuvem'),
+    titulo: clip(s.title || resumo.title || s.session_context?.title || '', 90) || (doCowork ? 'Tarefa do Cowork' : 'Conversa na nuvem'),
     estado,
     pendente: estado === 'waiting' ? clip(resumo.needs_action || pedido?.description || pedido?.tool_name || resumo.status_detail || '', 140) || null : null,
     resumo: clip(resumo.recent_action || resumo.status_detail || RESUMOS[String(resumo.status_category || s.status_bucket || '').toLowerCase()] || '', 140) || null,
@@ -247,7 +247,7 @@ export function eventosParaLinhas(eventos) {
 }
 
 export async function eventos({ token, org, sid, fetcher = fetch, limite = 4000 }) {
-  if (!idValido(sid)) throw new Error('Sessão inválida.');
+  if (!idValido(sid)) throw new Error('Conversa inválida.');
   return eventosParaLinhas(await paginas(fetcher, `${API}/v1/sessions/${sid}/events`, cabecalhos(token, org), limite));
 }
 
@@ -325,7 +325,7 @@ export function lerCriacao(saida) {
   const m = /\b(session_[A-Za-z0-9]{8,60})\b/.exec(t);
   if (m && /Created cloud session|claude\.ai\/code\//i.test(t)) return { sid: m[1], link: `https://claude.ai/code/${m[1]}` };
   const linhas = t.split('\n').map((l) => l.trim()).filter(Boolean);
-  const erro = linhas.find((l) => /^error[:\s]/i.test(l)) || linhas.at(-1) || 'O Claude Code não criou a sessão.';
+  const erro = linhas.find((l) => /^error[:\s]/i.test(l)) || linhas.at(-1) || 'O Claude Code não criou a conversa.';
   return { erro: erro.replace(/^error:\s*/i, '').slice(0, 300) };
 }
 
@@ -333,7 +333,7 @@ export function criar({ exe, texto, cwd, env, executar }) {
   return new Promise((resolve) => {
     executar(exe, ['--cloud', texto], { cwd, env, timeout: 120_000, windowsHide: true, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
       const r = lerCriacao(`${stdout || ''}\n${stderr || ''}`);
-      if (!r.sid && err?.killed) r.erro = 'O Claude Code demorou demais para criar a sessão.';
+      if (!r.sid && err?.killed) r.erro = 'O Claude Code demorou demais para criar a conversa.';
       resolve(r);
     });
   });

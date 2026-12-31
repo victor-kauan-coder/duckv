@@ -63,7 +63,7 @@ function ligar() {
 }
 
 const contaDe = (s) => S.contas.find((c) => c.id === s.account) || { nome: s.account, cor: '#ff7a1a' };
-const nomeDaSessao = (s) => s.name || String(s.cwd || '').split(/[\\/]/).filter(Boolean).pop() || 'Sessão';
+const nomeDaSessao = (s) => s.name || String(s.cwd || '').split(/[\\/]/).filter(Boolean).pop() || 'Conversa';
 
 // O pedido mais antigo: permissao (Aceitar/Recusar) ou pergunta de uma sessao aberta pelo duckV (opcoes).
 function primeiro() {
@@ -100,7 +100,7 @@ function desenhar() {
   let corpo;
   if (item.tipo === 'perm') {
     const p = item.p;
-    const aceitar = el('button', { class: 'botao principal', type: 'button' }, icone('check', 18), 'Aceitar');
+    const aceitar = el('button', { class: 'botao principal', type: 'button' }, icone('check', 18), p.preview?.endsWith('…') ? 'Ver inteiro' : 'Aceitar');
     const recusar = el('button', { class: 'botao', type: 'button' }, icone('x', 18), 'Recusar');
     const responder = (behavior) => {
       aceitar.disabled = recusar.disabled = true;
@@ -114,10 +114,14 @@ function desenhar() {
         }
       });
     };
-    aceitar.addEventListener('click', () => responder('allow'));
+    // Um pedido toma o lugar do outro no mesmo canto da tela: sem esta pausa, o clique dado no anterior aceitaria este sem ninguem ler.
+    aceitar.disabled = recusar.disabled = true;
+    setTimeout(() => (aceitar.disabled = recusar.disabled = false), 700);
+    const cortado = p.preview?.endsWith('…');
+    aceitar.addEventListener('click', () => (cortado ? app.avisoAbrir?.(s.id) : responder('allow')));
     recusar.addEventListener('click', () => responder('deny'));
     corpo = [
-      el('h3', null, icone('shield-check', 18), `Pode usar ${p.tool}?`),
+      el('h3', null, icone('shield-check', 18), `Pode ${p.quer}?`),
       p.desc ? el('p', { class: 'oque', text: p.desc }) : null,
       p.preview ? el('pre', { text: p.preview }) : null,
       el('div', { class: 'botoes' }, aceitar, recusar, el('span', { class: 'espaco' }), abrir),

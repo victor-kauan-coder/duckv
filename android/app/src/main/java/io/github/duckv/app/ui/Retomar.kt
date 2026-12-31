@@ -45,7 +45,7 @@ fun FaixaRetomar(e: Estado, modifier: Modifier = Modifier) {
     var ocupado by remember { mutableStateOf(false) }
     val lista = e.retomaveis
     val n = lista.size
-    val nomes = lista.take(3).joinToString(", ") { "${it.nome ?: pasta(it.cwd).ifEmpty { "Sessão" }} (${e.conta(it.conta).nome})" } +
+    val nomes = lista.take(3).joinToString(", ") { "${it.nome ?: pasta(it.cwd).ifEmpty { "Conversa" }} (${e.conta(it.conta).nome})" } +
         if (n > 3) " e mais ${n - 3}" else ""
     Column(
         modifier.fillMaxWidth().clip(FormaCartao).background(c.invFundo).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 6.dp)
@@ -54,7 +54,7 @@ fun FaixaRetomar(e: Estado, modifier: Modifier = Modifier) {
         Row(verticalAlignment = Alignment.Top) {
             Icon(Icons.Rounded.History, null, tint = c.invTexto, modifier = Modifier.padding(top = 2.dp).size(20.dp))
             Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
-                Text(if (n == 1) "Uma sessão estava aberta quando o duckV desligou" else "$n sessões estavam abertas quando o duckV desligou", style = Texto.rotulo, color = c.invTexto)
+                Text(if (n == 1) "Uma conversa estava aberta quando o duckV desligou" else "$n conversas estavam abertas quando o duckV desligou", style = Texto.rotulo, color = c.invTexto)
                 Text("$nomes. Retomar continua cada conversa de onde parou.", style = Texto.apoio, color = c.invApoio, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -75,7 +75,7 @@ fun FaixaRetomar(e: Estado, modifier: Modifier = Modifier) {
                         val abertas = r?.optJSONArray("instances")?.length() ?: 0
                         val falhas = r?.optJSONArray("falhas")?.length() ?: 0
                         aviso(
-                            (if (abertas == 1) "Uma sessão retomada" else "$abertas sessões retomadas") +
+                            (if (abertas == 1) "Uma conversa retomada" else "$abertas conversas retomadas") +
                                 if (falhas > 0) ". ${if (falhas == 1) "Uma não pôde" else "$falhas não puderam"} voltar: a conversa não está mais no histórico." else "",
                         )
                     }

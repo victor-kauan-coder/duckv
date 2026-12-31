@@ -112,7 +112,7 @@ ok(saiu.t === 'ack' && !fs.existsSync(path.join(c3, '.credentials.json')) && !re
 await sleep(300);
 ok(state.accounts.find((a) => a.id === 'conta3')?.usage?.erro === 'login', 'depois de sair, a conta aparece pedindo para entrar');
 const comSessao = await pedirWs({ t: 'conta', op: 'sair', id: 'conta2' });
-ok(comSessao.t === 'err' && /Encerre as sessões/.test(comSessao.msg), 'sair de uma conta com sessao aberta pede para encerrar antes');
+ok(comSessao.t === 'err' && /Encerre as conversas/.test(comSessao.msg), 'sair de uma conta com sessao aberta pede para encerrar antes');
 ok((await pedirWs({ t: 'conta', op: 'sair', id: 'nao-existe' })).t === 'err', 'sair de uma conta que nao existe da erro');
 
 // --- historico + linha de status + eventos

@@ -141,7 +141,7 @@ export function enviarArquivo(req, res, caminho, tamanho, base) {
     }
     res.writeHead(206, { ...base, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${ini}-${fim}/${tamanho}`, 'Content-Length': fim - ini + 1 });
   } else res.writeHead(200, { ...base, 'Accept-Ranges': 'bytes', 'Content-Length': tamanho });
-  if (req.method === 'HEAD') return res.end();
+  if (req.method === 'HEAD' || !tamanho) return res.end();
   const fluxo = fs.createReadStream(caminho, { start: ini, end: fim });
   fluxo.on('error', () => res.destroy());
   req.on('close', () => fluxo.destroy());
@@ -178,8 +178,20 @@ export function repassar(req, res, inst, porta, caminho, cabecalhosSeguros) {
   pedido.end();
 }
 
-/** GET /api/pasta/<caminho>: um arquivo da pasta do projeto (e o que a pagina dele carrega junto). */
-export function servirDaPasta(req, res, inst, caminho, cabecalhosSeguros) {
+const dentroDe = (alvo, pasta) => {
+  try {
+    const r = path.relative(fs.realpathSync.native(pasta), alvo);
+    return !r.startsWith('..') && !path.isAbsolute(r);
+  } catch {
+    return false; // a pasta nao existe
+  }
+};
+
+/**
+ * GET /api/pasta/<caminho>: um arquivo da pasta do projeto (e o que a pagina dele carrega junto).
+ * reservadas: onde ficam o login das contas e as chaves do duckV; de la nada sai, mesmo que a sessao tenha sido aberta ali.
+ */
+export function servirDaPasta(req, res, inst, caminho, cabecalhosSeguros, reservadas = []) {
   const rel = dentroDoProjeto(inst, decodeURIComponent(caminho || ''));
   const tipo = rel && TIPOS[path.extname(rel).toLowerCase()];
   if (!tipo) {
@@ -195,6 +207,8 @@ export function servirDaPasta(req, res, inst, caminho, cabecalhosSeguros) {
     const real = path.relative(fs.realpathSync.native(inst.cwd), fs.realpathSync.native(alvo));
     if (!real || real.startsWith('..') || path.isAbsolute(real)) throw new Error('fora');
     if (dentroDoProjeto(inst, real) === null || TIPOS[path.extname(real).toLowerCase()] !== tipo) throw new Error('escondido');
+    const inteiro = fs.realpathSync.native(alvo);
+    if (reservadas.some((p) => dentroDe(inteiro, p))) throw new Error('reservado');
     st = fs.statSync(alvo);
     if (!st.isFile() || st.size > 50 * 1024 * 1024) throw new Error('grande');
   } catch {

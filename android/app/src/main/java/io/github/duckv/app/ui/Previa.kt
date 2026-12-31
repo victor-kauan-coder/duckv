@@ -213,7 +213,7 @@ fun ListaPrevias(s: Sessao, aoFechar: () -> Unit) {
             if (p.portas.isNotEmpty()) Grupo("Prévias rodando no computador") {
                 for (porta in p.portas) Item(Icons.Rounded.Language, "localhost:$porta", "Servidor de desenvolvimento") { aberto = Alvo("localhost:$porta", "http://localhost:$porta/") }
             }
-            if (p.arquivos.isNotEmpty()) Grupo("Arquivos criados nesta sessão") {
+            if (p.arquivos.isNotEmpty()) Grupo("Arquivos criados nesta conversa") {
                 for (f in p.arquivos) Item(Icons.Rounded.Description, f.substringAfterLast('/'), f.substringBeforeLast('/', "").ifEmpty { null }) {
                     aberto = Alvo(f.substringAfterLast('/'), "http://$PASTA/" + f.split('/').joinToString("/") { Uri.encode(it) })
                 }
@@ -269,6 +269,7 @@ fun TelaPrevia(s: Sessao, alvo: Alvo, aoFechar: () -> Unit) {
     }
     var podeVoltar by remember { mutableStateOf(false) }
     var carregando by remember { mutableStateOf(true) }
+    var fora by remember { mutableStateOf<String?>(null) } // a pagina saiu para outro site: o titulo diz qual
     var web by remember { mutableStateOf<WebView?>(null) }
     Dialog(aoFechar, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         // esta janela tem a propria barra do sistema: relogio e bateria escuros no tema claro
@@ -277,10 +278,15 @@ fun TelaPrevia(s: Sessao, alvo: Alvo, aoFechar: () -> Unit) {
             (vista.parent as? DialogWindowProvider)?.window?.let { WindowCompat.getInsetsController(it, vista).run { isAppearanceLightStatusBars = !c.escuro; isAppearanceLightNavigationBars = !c.escuro } }
         }
         BackHandler(podeVoltar) { web?.goBack() }
+        // com o duckV fora da tela, a pagina para de rodar
+        androidx.lifecycle.compose.LifecycleResumeEffect(web) {
+            web?.onResume()
+            onPauseOrDispose { web?.onPause() }
+        }
         Column(Modifier.fillMaxSize().background(c.fundo).imePadding()) {
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(aoFechar) { Icon(Icons.Rounded.Close, "Fechar", tint = c.texto) }
-                Text(alvo.titulo, style = Texto.conta, color = c.texto, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(fora ?: alvo.titulo, style = Texto.conta, color = c.texto, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (!pdf) IconButton({ web?.reload() }) { Icon(Icons.Rounded.Refresh, "Recarregar", tint = c.texto) }
             }
             if (pdf) return@Column Pdf(s.id, inicio)
@@ -302,7 +308,10 @@ fun TelaPrevia(s: Sessao, alvo: Alvo, aoFechar: () -> Unit) {
                             override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): WebResourceResponse? = interceptar(s.id, req)
                             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) { carregando = true }
                             override fun onPageFinished(view: WebView, url: String?) { carregando = false }
-                            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) { podeVoltar = view.canGoBack() }
+                            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                                podeVoltar = view.canGoBack()
+                                fora = Uri.parse(url.orEmpty()).host?.takeIf { it != "localhost" && it != "127.0.0.1" && it != PASTA }
+                            }
                         }
                         loadUrl(inicio)
                         web = this

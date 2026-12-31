@@ -51,9 +51,13 @@ object Hub {
         .pingInterval(20, TimeUnit.SECONDS)
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
+        .proxySelector(RedePropria.caminho)
+        .dns(RedePropria.dns)
         .build()
+    /** Pedidos comuns: sem resposta por um minuto, a rede caiu (o parear, o mais demorado, responde em 25 s). */
+    private val pedidos = cliente.newBuilder().readTimeout(60, TimeUnit.SECONDS).followRedirects(false).build()
     private val ligacoes = HashMap<String, Ligacao>()
-    private var visivel = true
+    private var visivel = false // o Android pode religar so o servico, sem tela: quem abre o app avisa
     private var querLigado = false
 
     /** Conta escolhida na folha rapida ("auto", "todas" ou o id da conta): a proxima vez abre nela. */
@@ -159,7 +163,7 @@ object Hub {
             var chave: String? = null
             val erro = try {
                 val corpo = JSONObject().put("k", k).put("nome", android.os.Build.MODEL).toString().toRequestBody(json)
-                val (codigo, resposta) = cliente.newCall(Request.Builder().url("$b/api/parear").post(corpo).build()).execute().use { it.code to (it.body?.string() ?: "") }
+                val (codigo, resposta) = pedidos.newCall(Request.Builder().url("$b/api/parear").post(corpo).build()).execute().use { it.code to (it.body?.string() ?: "") }
                 when (codigo) {
                     200 -> chave = runCatching { JSONObject(resposta).optString("chave") }.getOrNull()?.takeIf { it.length >= 16 }
                     202 -> {
@@ -170,7 +174,7 @@ object Hub {
                         var estado = "pendente"
                         while (estado == "pendente") {
                             val pedido = JSONObject().put("espera", r.optString("espera")).toString().toRequestBody(json)
-                            val e = cliente.newCall(Request.Builder().url("$b/api/parear/espera").post(pedido).build()).execute().use { JSONObject(it.body?.string() ?: "{}") }
+                            val e = pedidos.newCall(Request.Builder().url("$b/api/parear/espera").post(pedido).build()).execute().use { JSONObject(it.body?.string() ?: "{}") }
                             estado = e.optString("estado", "expirado")
                             if (estado == "ok") chave = e.optString("chave").takeIf { it.length >= 16 }
                         }
@@ -211,7 +215,7 @@ object Hub {
     /** Pede ao computador que apague a chave deste celular. */
     private fun avisarSaida(p: Pc, pronto: (Boolean) -> Unit = {}) {
         thread {
-            val foi = runCatching { cliente.newCall(pedido(p, "/api/desparear").post(ByteArray(0).toRequestBody(null)).build()).execute().use { it.isSuccessful || it.code == 401 } }.getOrDefault(false)
+            val foi = runCatching { pedidos.newCall(pedido(p, "/api/desparear").post(ByteArray(0).toRequestBody(null)).build()).execute().use { it.isSuccessful || it.code == 401 } }.getOrDefault(false)
             principal.post { pronto(foi) }
         }
     }
@@ -227,13 +231,15 @@ object Hub {
 
     // ------------------------------------------------------------ imagens da conversa
 
-    private val imagens = android.util.LruCache<String, android.graphics.Bitmap>(24)
+    private val imagens = object : android.util.LruCache<String, android.graphics.Bitmap>(48 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: android.graphics.Bitmap) = value.byteCount
+    }
 
     /** GET num caminho do duckV com a chave deste celular (a tela de previa busca cada pedaco por aqui). [prazo] em segundos; 0 espera quanto for. Fora da thread principal. */
     fun buscar(caminho: String, prazo: Long = 0, trecho: String? = null): Response? {
         val p = pcAtivo ?: return null
         // O cabecalho X-DuckV-Previa abre as rotas de previa, que um link no navegador nao alcanca.
-        return runCatching { cliente.newCall(pedido(p, caminho).header("X-DuckV-Previa", "1").apply { trecho?.let { header("Range", it) } }.build()).apply { timeout().timeout(prazo, TimeUnit.SECONDS) }.execute() }.getOrNull()
+        return runCatching { pedidos.newCall(pedido(p, caminho).header("X-DuckV-Previa", "1").apply { trecho?.let { header("Range", it) } }.build()).apply { timeout().timeout(prazo, TimeUnit.SECONDS) }.execute() }.getOrNull()
     }
 
     // sem ping: um video em pausa segura a leitura, e isso nao e a conexao caindo
@@ -254,18 +260,18 @@ object Hub {
         val chave = p.id + caminho // dois computadores podem ter o mesmo caminho
         imagens.get(chave)?.let { return it }
         val bmp = runCatching {
-            cliente.newCall(pedido(p, caminho).build()).execute().use { r -> if (r.isSuccessful) r.body?.bytes()?.let(::decodificar) else null }
+            pedidos.newCall(pedido(p, caminho).build()).execute().use { r -> if (r.isSuccessful) r.body?.bytes()?.let(::decodificar) else null }
         }.getOrNull() ?: return null
         imagens.put(chave, bmp)
         return bmp
     }
 
-    // Prints de tela grandes estourariam a memoria: reduz para no maximo ~1600 px no lado maior.
+    // Prints de tela grandes estourariam a memoria: reduz ate o lado maior ficar abaixo de 2400 px.
     private fun decodificar(b: ByteArray): android.graphics.Bitmap? {
         val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
         android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size, o)
         var amostra = 1
-        while (maxOf(o.outWidth, o.outHeight) / (amostra * 2) >= 1600) amostra *= 2
+        while (maxOf(o.outWidth, o.outHeight) / amostra >= 2400) amostra *= 2
         return android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = amostra })
     }
 
@@ -285,7 +291,7 @@ object Hub {
     private fun baixar(caminho: String, jaTem: Long, destino: java.io.OutputStream, cancelado: () -> Boolean, progresso: (Long, Long) -> Unit): Result<Unit> = runCatching {
         val p = pcAtivo ?: error("Sem conexão com o computador.")
         val req = pedido(p, caminho).apply { if (jaTem > 0) header("Range", "bytes=$jaTem-") }.build()
-        cliente.newCall(req).execute().use { r ->
+        pedidos.newCall(req).execute().use { r ->
             if (!r.isSuccessful) error(runCatching { JSONObject(r.body?.string() ?: "{}").optString("erro") }.getOrNull()?.ifBlank { null } ?: "O computador recusou o download (${r.code}).")
             val corpo = r.body ?: error("O computador não mandou o arquivo.")
             val inicio = if (r.code == 206) jaTem else 0L
@@ -311,13 +317,16 @@ object Hub {
     /** Manda um arquivo do celular para o computador; devolve (nome, caminho no computador) ou o erro. Fora da thread principal. */
     fun anexar(ctx: Context, uri: Uri): Result<Pair<String, String>> = runCatching {
         val p = pcAtivo ?: error("Sem conexão com o computador.")
-        val nome = ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-            if (it.moveToFirst()) it.getString(0) else null
-        } ?: "arquivo"
+        // o tamanho vem antes: um video grande lido inteiro acabaria com a memoria
+        val (achado, tamanho) = ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) to it.getLong(1) else null
+        } ?: (null to 0L)
+        val nome = achado ?: "arquivo"
+        if (tamanho > 25 * 1024 * 1024) error("$nome passa de 25 MB.")
         val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Não consegui ler $nome.")
         if (bytes.size > 25 * 1024 * 1024) error("$nome passa de 25 MB.")
         val req = pedido(p, "/api/anexo?nome=${Uri.encode(nome)}").post(bytes.toRequestBody("application/octet-stream".toMediaType())).build()
-        cliente.newCall(req).execute().use { r ->
+        pedidos.newCall(req).execute().use { r ->
             val j = JSONObject(r.body?.string() ?: "{}")
             if (!r.isSuccessful) error(j.optString("erro").ifBlank { "O computador recusou $nome." })
             nome to j.getString("caminho")
@@ -359,6 +368,7 @@ object Hub {
 
     fun ligar() {
         querLigado = true
+        RedePropria.ligarSeUsa()
         for (p in pcs.value) ligacoes.getOrPut(p.id) { Ligacao(p.id) }.ligar()
     }
 
@@ -366,8 +376,16 @@ object Hub {
         querLigado = false
         for (l in ligacoes.values) l.fechar()
         ligacoes.clear()
+        RedePropria.pausar()
         situacoes.value = situacoes.value.mapValues { it.value.copy(ligado = null) }
         espelhar()
+    }
+
+    /** O Tailscale embutido acabou de ligar: quem estava fora do alcance tenta ja, sem esperar a vez. */
+    fun redeVoltou() {
+        if (!querLigado) return
+        for (l in ligacoes.values) l.espera = 800
+        ligar()
     }
 
     /** A ligacao viva com um computador. Tudo na thread principal, menos os avisos do OkHttp, que passam por ela. */
@@ -387,6 +405,9 @@ object Hub {
             val s = ws
             ws = null // o que ainda chegar por ela e ignorado
             s?.close(1000, null)
+            val esperando = pendentes.values.toList()
+            pendentes.clear()
+            for (f in esperando) f("Sem conexão com o computador.", null)
         }
 
         fun mandar(obj: JSONObject, resposta: Retorno? = null) {
@@ -408,7 +429,7 @@ object Hub {
                 espera = 800
                 situar(id) { it.copy(ligado = true) }
                 mandar(JSONObject().put("t", "vis").put("visible", visivel))
-                if (id == ativo.value) aberta?.let { mandar(JSONObject().put("t", "open").put("instance", it)) }
+                if (id == ativo.value) aberta?.let { pedirConversa(it) }
             }
         }
 
@@ -474,8 +495,8 @@ object Hub {
                 "ack", "err" -> pendentes.remove(m.optInt("ref"))?.invoke(if (m.optString("t") == "err") m.optString("msg") else null, m)
                 // conversa e tela de terminal so interessam as do computador que esta na tela
                 else -> if (id == ativo.value && m.optString("instance") == aberta) when (m.optString("t")) {
-                    "history" -> conversa.value = pronto as List<Msg>
-                    "msgs" -> conversa.value += pronto as List<Msg>
+                    "history" -> { conversa.value = pronto as List<Msg>; anteriores.value = m.optInt("faltam") }
+                    "msgs" -> conversa.value = (conversa.value + pronto as List<Msg>).takeLast(5000)
                     "screen" -> tela.value = lerTela(m)
                 }
             }
@@ -504,8 +525,24 @@ object Hub {
         if (aberta == id) return
         aberta = id
         conversa.value = emptyList()
+        anteriores.value = 0
+        inteira = false
         tela.value = null
-        mandar(JSONObject().put("t", "open").put("instance", id))
+        pedirConversa(id)
+    }
+
+    /** Quantas mensagens mais antigas ficaram no computador: a conversa chega pelo fim, e nao inteira a cada queda da rede. */
+    val anteriores = MutableStateFlow(0)
+    private var inteira = false
+
+    private fun pedirConversa(id: String) =
+        mandar(JSONObject().put("t", "open").put("instance", id).apply { if (!inteira) put("ultimas", 400) })
+
+    fun carregarAnteriores() {
+        val id = aberta ?: return
+        if (inteira || anteriores.value == 0) return
+        inteira = true
+        pedirConversa(id)
     }
 
     fun fechar(id: String) {
@@ -529,7 +566,7 @@ object Hub {
      * os botoes das notificacoes respondem com o app fechado. Devolve o erro, ou null. Fora da thread principal.
      */
     fun postar(p: Pc, caminho: String, corpo: JSONObject): String? = try {
-        cliente.newCall(pedido(p, caminho).post(corpo.toString().toRequestBody("application/json".toMediaType())).build()).apply { timeout().timeout(20, TimeUnit.SECONDS) }.execute().use { r ->
+        pedidos.newCall(pedido(p, caminho).post(corpo.toString().toRequestBody("application/json".toMediaType())).build()).apply { timeout().timeout(20, TimeUnit.SECONDS) }.execute().use { r ->
             if (r.isSuccessful) null
             else if (r.code == 404) "O duckV do computador está desatualizado. Atualize a pasta e abra de novo."
             else if (r.code == 401) "${p.nome} desconectou este celular."

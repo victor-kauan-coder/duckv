@@ -29,7 +29,7 @@ const primeiraLinha = (t) =>
 /** Roda o git numa pasta. Devolve sempre `{ ok, saida, erro }`, nunca lanca. */
 export function git(cwd, args, { tempo = TEMPO } = {}) {
   return new Promise((pronto) =>
-    execFile('git', args, { cwd, timeout: tempo, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, out, erro) =>
+    execFile('git', ['-c', 'core.fsmonitor=false', ...args], { cwd, timeout: tempo, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, out, erro) =>
       pronto({ ok: !err, saida: String(out || ''), erro: primeiraLinha(erro) || primeiraLinha(err?.message) }),
     ),
   );

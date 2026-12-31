@@ -33,7 +33,6 @@ export class Tail {
       start = st.size - MAX_INITIAL;
       dropFirstLine = true;
     }
-    this.first = false;
     const buf = Buffer.alloc(st.size - start);
     let fd;
     try {
@@ -45,20 +44,22 @@ export class Tail {
       if (fd !== undefined) fs.closeSync(fd);
     }
     this.pos = st.size;
+    this.first = false;
     const all = this.rest.length ? Buffer.concat([this.rest, buf]) : buf;
     const lastNl = all.lastIndexOf(0x0a);
     if (lastNl < 0) {
       this.rest = all;
       return [];
     }
-    this.rest = all.subarray(lastNl + 1);
+    this.rest = Buffer.from(all.subarray(lastNl + 1)); // copia: a fatia seguraria na memoria tudo o que foi lido
     const lines = all.subarray(0, lastNl).toString('utf8').split('\n');
     if (dropFirstLine) lines.shift();
     const out = [];
     for (const line of lines) {
       if (!line.trim()) continue;
       try {
-        out.push(JSON.parse(line));
+        const e = JSON.parse(line);
+        if (e && typeof e === 'object') out.push(e);
       } catch {
         /* linha incompleta ou corrompida */
       }
@@ -364,16 +365,54 @@ function walk(dir, out, depth = 0) {
   }
 }
 
-// A pasta padrao do Claude Code e somada para cada conta: numa mesma rodada, e percorrida uma vez so.
-let percorridas = { at: 0, map: new Map() };
-function historicosDe(dir) {
-  if (Date.now() - percorridas.at > 2000) percorridas = { at: Date.now(), map: new Map() };
-  if (!percorridas.map.has(dir)) {
-    const out = [];
-    walk(dir, out);
-    percorridas.map.set(dir, out);
+// O mesmo, sem parar o servidor: centenas de pastas levam meio segundo.
+async function andar(dir, out = [], depth = 0) {
+  for (const ent of await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    const full = path.join(dir, ent.name);
+    if (ent.isDirectory()) {
+      if (depth < 5) await andar(full, out, depth + 1);
+    } else if (ent.name.endsWith('.jsonl')) {
+      const st = await fs.promises.stat(full).catch(() => null);
+      if (st) out.push({ full, mtimeMs: st.mtimeMs, size: st.size });
+    }
   }
-  return percorridas.map.get(dir);
+  return out;
+}
+
+// Os historicos de uma pasta. A lista inteira se refaz ao fundo a cada 20 segundos; entre uma e outra, so os arquivos
+// mexidos nas ultimas horas sao conferidos. Uma conversa nova do duckV entra na hora, por conhecerHistorico.
+const listas = new Map();
+const RECENTE = 6 * 3600 * 1000;
+export function historicosDe(dir) {
+  const agora = Date.now();
+  let l = listas.get(dir);
+  if (!l) {
+    listas.set(dir, (l = { refeita: agora, conferida: agora, files: [], andando: false }));
+    walk(dir, l.files);
+    return l.files;
+  }
+  if (agora - l.refeita > 20_000 && !l.andando) {
+    l.andando = true;
+    andar(dir).then((files) => Object.assign(l, { files, refeita: Date.now(), conferida: Date.now(), andando: false }));
+  }
+  if (agora - l.conferida > 2000) {
+    l.conferida = agora;
+    for (const f of l.files) if (agora - f.mtimeMs < RECENTE) conferir(f);
+  }
+  return l.files;
+}
+function conferir(f) {
+  try {
+    const st = fs.statSync(f.full);
+    f.mtimeMs = st.mtimeMs;
+    f.size = st.size;
+  } catch {
+    f.mtimeMs = 0; // sumiu
+  }
+  return f;
+}
+export function conhecerHistorico(file) {
+  for (const [dir, l] of listas) if (file.startsWith(dir + path.sep) && !l.files.some((f) => f.full === file)) l.files.push(conferir({ full: file, mtimeMs: 0, size: 0 }));
 }
 
 const BLOCO = 4 * 1024 * 1024;

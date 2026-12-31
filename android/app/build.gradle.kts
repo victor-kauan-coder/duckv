@@ -19,8 +19,8 @@ android {
         applicationId = "io.github.duckv.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 42
-        versionName = "2.30.0"
+        versionCode = 43
+        versionName = "2.31.0"
     }
 
     signingConfigs {
@@ -48,6 +48,15 @@ android {
     }
     // o Kotlin segue o mesmo Java 17 de compileOptions (o antigo kotlinOptions saiu no Kotlin 2.4)
     buildFeatures { compose = true }
+
+    // O Tailscale embutido (tools/montar-rede.mjs) e um programa, e nao uma biblioteca: precisa existir como arquivo
+    // no celular para ser aberto, e o Android so deixa abrir o que veio dentro do APK.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            keepDebugSymbols += "**/libduckvrede.so"
+        }
+    }
 }
 
 // Os dados do app nunca mudam por dentro (data class com val): o Compose pula o que veio igual no estado novo.
