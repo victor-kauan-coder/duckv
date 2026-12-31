@@ -166,7 +166,7 @@ if (WIN) {
   fs.writeFileSync(path.join(pasta, 'package.json'), '{"repository":"github:dono/projeto"}');
   const [caminho, busca, pedidos] = [process.env.PATH, globalThis.fetch, []];
   process.env.PATH = '';
-  globalThis.fetch = async (u) => (pedidos.push(String(u)), String(u).includes('api.github.com') ? Response.json({ tag_name: 'v9.0.0', assets: [{ name: 'duckV.apk', digest: 'sha256:dd37c2d7274f7ea982cb83390c36918fee9ce8889073c44b68cdc00bdb8c3e04', browser_download_url: 'https://exemplo/duckV.apk' }] }) : new Response('apk'));
+  globalThis.fetch = async (u) => (pedidos.push(String(u)), String(u).startsWith('https://api.github.com/') ? Response.json({ tag_name: 'v9.0.0', assets: [{ name: 'duckV.apk', digest: 'sha256:dd37c2d7274f7ea982cb83390c36918fee9ce8889073c44b68cdc00bdb8c3e04', browser_download_url: 'https://exemplo/duckV.apk' }] }) : new Response('apk'));
   const at = criarAtualizacao({ raiz: pasta, dados: pasta, aoMudar() {}, automatico: false });
   await at.procurar(true);
   process.env.PATH = caminho;
@@ -250,10 +250,10 @@ ok(['{"command":"rm -rf…', '{}', '[1]', 'null', ''].every((x) => previaLegivel
 // ---------------------------------------------------------------- leitura do historico
 {
   const f = path.join(proj, 'conversa.jsonl');
-  fs.writeFileSync(f, '{"a":1}\nnull\n7\n{"b":2}\n{"c"');
+  fs.writeFileSync(f, `{"a":1}\nnull${' '.repeat(300_000)}\n7\n{"b":2}\n{"c"`);
   const cauda = new Tail(f);
   ok(JSON.stringify(cauda.read()) === '[{"a":1},{"b":2}]', 'linha do historico que nao e um registro e pulada');
-  ok(cauda.rest.length === 4 && cauda.rest.buffer.byteLength < 64 * 1024, 'o que ja foi lido nao fica preso na memoria');
+  ok(cauda.rest.length === 4 && cauda.rest.buffer.byteLength < 200_000, 'o que ja foi lido nao fica preso na memoria');
   fs.appendFileSync(f, ':3}\n');
   ok(JSON.stringify(cauda.read()) === '[{"c":3}]', 'a linha cortada se completa na leitura seguinte');
 }

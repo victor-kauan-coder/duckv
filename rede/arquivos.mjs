@@ -1,4 +1,5 @@
-{
+// Escrito por tools/montar-rede.mjs: a versao do GitHub e o SHA-256 que o duckV exige de cada programa.
+export default {
   "tag": "v2.31.0",
   "arquivos": {
     "win32-x64": {
@@ -26,4 +27,4 @@
       "sha256": "a03a3e8092bd18cd294eb642c5fcd9087162e22e2b171162ef8671860421b0df"
     }
   }
-}
+};

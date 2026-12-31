@@ -6,6 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import readline from 'node:readline';
 import { spawn } from 'node:child_process';
+import PUBLICADOS from '../rede/arquivos.mjs';
 
 const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex');
 export const linkDeEntrada = (u) => /^https:\/\/login\.tailscale\.com\/[\w\-./?=&%]+$/.test(String(u || ''));
@@ -13,7 +14,7 @@ export const linkDeEntrada = (u) => /^https:\/\/login\.tailscale\.com\/[\w\-./?=
 export const nomeNaRede = (maquina) =>
   `duckv-${String(maquina).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'pc'}`.replace(/-+$/, '');
 
-export function criarRede({ raiz, dados, porta, maquina, aoMudar, programa = null, buscar = fetch, plataforma = `${process.platform}-${process.arch}` }) {
+export function criarRede({ dados, porta, maquina, aoMudar, programa = null, publicados = PUBLICADOS, buscar = fetch, plataforma = `${process.platform}-${process.arch}` }) {
   const pasta = path.join(dados, 'rede');
   const marca = path.join(pasta, 'ligada');
   let filho = null;
@@ -28,13 +29,8 @@ export function criarRede({ raiz, dados, porta, maquina, aoMudar, programa = nul
   };
 
   function receita() {
-    try {
-      const { tag, arquivos } = JSON.parse(fs.readFileSync(path.join(raiz, 'rede', 'arquivos.json'), 'utf8'));
-      const a = arquivos[plataforma];
-      return tag && a && /^[a-f0-9]{64}$/.test(a.sha256) ? { ...a, tag } : null;
-    } catch {
-      return null;
-    }
+    const a = publicados.arquivos[plataforma];
+    return publicados.tag && a && /^[a-f0-9]{64}$/.test(a.sha256) ? { ...a, tag: publicados.tag } : null;
   }
 
   async function obterPrograma() {

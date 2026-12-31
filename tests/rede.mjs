@@ -29,7 +29,7 @@ ok(nomeNaRede('PC do João!') === 'duckv-pc-do-joao' && nomeNaRede('///') === 'd
 {
   const dados = path.join(tmp, 'a');
   const vistos = [];
-  const abrir = () => { const r = criarRede({ raiz: tmp, dados, porta: 4321, maquina: 'Casa', programa: [process.execPath, falso], aoMudar: () => setImmediate(() => vistos.push(r.publico())) }); return r; };
+  const abrir = () => { const r = criarRede({ dados, porta: 4321, maquina: 'Casa', programa: [process.execPath, falso], aoMudar: () => setImmediate(() => vistos.push(r.publico())) }); return r; };
   let rede = abrir();
   ok(rede.publico().estado === 'desligada' && !rede.host, 'sem ninguem pedir, nada liga');
   rede.ligar();
@@ -53,19 +53,16 @@ ok(nomeNaRede('PC do João!') === 'duckv-pc-do-joao' && nomeNaRede('///') === 'd
 }
 
 {
-  const raiz = path.join(tmp, 'raiz');
-  fs.mkdirSync(path.join(raiz, 'rede'), { recursive: true });
   const bom = Buffer.from('programa publicado');
-  const receita = (sha256) => fs.writeFileSync(path.join(raiz, 'rede', 'arquivos.json'), JSON.stringify({ tag: 'v9', arquivos: { teste: { nome: 'duckv-rede-teste', sha256 } } }));
-  const nova = (dados, corpo, pedidos = []) => criarRede({ raiz, dados: path.join(tmp, dados), porta: 1, maquina: 'x', plataforma: 'teste', aoMudar() {}, buscar: async (u) => (pedidos.push(u), new Response(corpo)) });
-  receita(crypto.createHash('sha256').update(bom).digest('hex'));
+  let publicados = { tag: 'v9', arquivos: { teste: { nome: 'duckv-rede-teste', sha256: crypto.createHash('sha256').update(bom).digest('hex') } } };
+  const nova = (dados, corpo, pedidos = []) => criarRede({ publicados, dados: path.join(tmp, dados), porta: 1, maquina: 'x', plataforma: 'teste', aoMudar() {}, buscar: async (u) => (pedidos.push(u), new Response(corpo)) });
   const pedidos = [];
   let r = nova('b', 'programa trocado no caminho', pedidos);
   ok(r.publico().existe && !pedidos.length, 'nada e baixado antes de a pessoa pedir');
   await r.ligar();
   ok(r.publico().estado === 'erro' && /não confere/.test(r.publico().texto) && !fs.readdirSync(path.join(tmp, 'b', 'rede')).length, 'arquivo com SHA-256 errado nao fica no disco nem roda');
   ok(pedidos[0].endsWith('/releases/download/v9/duckv-rede-teste'), 'o download vem da versao anotada no codigo');
-  fs.writeFileSync(path.join(raiz, 'rede', 'arquivos.json'), '{"tag":"","arquivos":{}}');
+  publicados = { tag: '', arquivos: {} };
   r = nova('c', bom);
   await r.ligar();
   ok(!r.publico().existe && r.publico().estado === 'erro', 'sem programa publicado para este sistema, avisa');

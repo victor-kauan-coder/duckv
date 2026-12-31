@@ -1,6 +1,6 @@
 // Monta o Tailscale embutido (pasta rede/) para os computadores e para o app do celular. Precisa do Go instalado.
 //   node tools/montar-rede.mjs            testa e monta tudo
-//   node tools/montar-rede.mjs v2.31.0    idem, e anota em rede/arquivos.json os SHA-256 que o duckV vai exigir
+//   node tools/montar-rede.mjs v2.31.0    idem, e anota em rede/arquivos.mjs os SHA-256 que o duckV vai exigir
 // Os programas dos computadores ficam em rede/dist (vao para a versao no GitHub); o do celular entra no APK.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -63,6 +63,6 @@ for (const d of [DIST, path.join(APP, 'main', 'assets')]) {
 console.log(`licencas de ${modulos.size} projetos`);
 
 if (tag) {
-  fs.writeFileSync(path.join(REDE, 'arquivos.json'), JSON.stringify({ tag, arquivos }, null, 2) + '\n');
-  console.log(`rede/arquivos.json anotado para ${tag}: publique junto os arquivos de rede/dist.`);
+  fs.writeFileSync(path.join(REDE, 'arquivos.mjs'), `// Escrito por tools/montar-rede.mjs: a versao do GitHub e o SHA-256 que o duckV exige de cada programa.\nexport default ${JSON.stringify({ tag, arquivos }, null, 2)};\n`);
+  console.log(`rede/arquivos.mjs anotado para ${tag}: publique junto os arquivos de rede/dist.`);
 }

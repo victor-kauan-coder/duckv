@@ -4024,7 +4024,7 @@ function conferirTailscale() {
   return conferindoTailscale;
 }
 // O Tailscale embutido (rede-embutida.mjs) ligou, caiu ou pediu login: o QR e a janela acompanham.
-const rede = TESTE_PAREAMENTO || process.env.PAINEL_DATA ? null : criarRede({ raiz: ROOT, dados: DATA, porta: PORT, maquina: os.hostname(), aoMudar: () => setImmediate(aoMudarRede) });
+const rede = TESTE_PAREAMENTO || process.env.PAINEL_DATA ? null : criarRede({ dados: DATA, porta: PORT, maquina: os.hostname(), aoMudar: () => setImmediate(aoMudarRede) });
 async function aoMudarRede() {
   dirty();
   await conferindoTailscale?.catch(() => {});
