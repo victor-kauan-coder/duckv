@@ -19,8 +19,8 @@ android {
         applicationId = "io.github.duckv.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 43
-        versionName = "2.31.0"
+        versionCode = 44
+        versionName = "2.31.1"
     }
 
     signingConfigs {
