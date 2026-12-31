@@ -127,6 +127,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -210,6 +211,8 @@ fun TelaSessao(e: Estado?, id: String, ferramentas: Boolean, aoVoltar: () -> Uni
                 var menu by remember { mutableStateOf(false) }
                 var verPrevias by remember { mutableStateOf(false) }
                 if (verPrevias) ListaPrevias(s) { verPrevias = false }
+                // so aparece quando o agente ja fez algo para ver
+                if (!s.previas.vazio) IconButton({ verPrevias = true }) { Icon(Icons.Rounded.Visibility, "Prévias e arquivos desta conversa", tint = c.texto) }
                 Box {
                     IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "Mais opções da conversa", tint = c.texto) }
                     androidx.compose.material3.DropdownMenu(menu, { menu = false }, shape = FormaCartao, containerColor = c.elevada) {
@@ -220,7 +223,6 @@ fun TelaSessao(e: Estado?, id: String, ferramentas: Boolean, aoVoltar: () -> Uni
                             )
                         }
                         item("Buscar na conversa", Icons.Rounded.Search) { buscaAberta = true }
-                        if (!s.previas.vazio) item("Prévias e arquivos", Icons.Rounded.Visibility) { verPrevias = true }
                         item("Controles da sessão", Icons.Rounded.Tune) { aba = "controles" }
                         if (s.hospedada) item("Ver o terminal", Icons.Rounded.Terminal) { aba = "terminal" }
                         item("Nova sessão nesta conta", Icons.Rounded.Add) { aoNova(s.conta) }
@@ -278,6 +280,17 @@ private fun Conversa(s: Sessao, cor: Color, ferramentas: Boolean, buscaAberta: B
     val c = cores
     val todas by Hub.conversa.collectAsState()
     val msgs = remember(todas, ferramentas) { agrupar(if (ferramentas) todas else todas.filter { it.papel != "tool" }) }
+    // onde o agente termina de falar: a proxima mensagem, sem contar ferramentas, e sua (ou nao existe)
+    val finsDeFala = remember(msgs) {
+        val fins = HashSet<Int>()
+        var proxima: String? = null
+        for (i in msgs.indices.reversed()) {
+            if (proxima == null || proxima == "user") fins += i
+            msgs[i].first().papel.let { if (it != "tool") proxima = it }
+        }
+        fins
+    }
+    val ultimaSua = remember(msgs) { msgs.indexOfLast { it.first().papel == "user" } }
     val pend by Hub.aCaminho.collectAsState()
     // o que ja espera na fila do computador aparece na fila, colada na caixa, nao aqui
     val acaminho = pend.filter { m -> m.sessao == s.id && s.fila.none { io.github.duckv.app.mesmoTexto(it.texto, m.texto) } }
@@ -340,7 +353,20 @@ private fun Conversa(s: Sessao, cor: Color, ferramentas: Boolean, buscaAberta: B
     // o item 0 e o resumo da sessao: a mensagem i fica no item i + 1
     LaunchedEffect(grupoAtual) { grupoAtual?.let { seguir = false; lista.animateScrollToItem(it + 1) } }
     Box(Modifier.fillMaxSize()) {
-    androidx.compose.runtime.CompositionLocalProvider(LocalBusca provides q) {
+    var previa by remember(s.id) { mutableStateOf<Alvo?>(null) }
+    previa?.let { TelaPrevia(s, it) { previa = null } }
+    val ctx = LocalContext.current
+    val abrir = remember(s.id, s.cwd) {
+        { t: String ->
+            val alvo = alvoDe(t, s.cwd)
+            when {
+                alvo != null -> previa = alvo
+                t.startsWith("http") -> abrirLink(ctx, t)
+                else -> aviso("Esse arquivo está fora da pasta do projeto. Peça ao agente para enviar ao celular.")
+            }
+        }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalBusca provides q, LocalAbrir provides abrir) {
     LazyColumn(
         Modifier.fillMaxSize(),
         state = lista,
@@ -369,9 +395,7 @@ private fun Conversa(s: Sessao, cor: Color, ferramentas: Boolean, buscaAberta: B
                 if (g.first().papel == "tool") GrupoFerramentas(g, cor, ativo = s.status == "working" && i == msgs.lastIndex)
                 else {
                     // a resposta ganha "Copiar" no fim de cada vez que o agente fala
-                    // o ultimo texto antes da proxima mensagem sua (as ferramentas no meio nao contam)
-                    val fimDaFala = msgs.drop(i + 1).firstOrNull { it.first().papel != "tool" }?.first()?.papel.let { it == null || it == "user" }
-                    val ultimaFala = fimDaFala && i > msgs.indexOfLast { it.first().papel == "user" }
+                    val ultimaFala = i in finsDeFala && i > ultimaSua
                     Mensagem(g.first(), cor, aoCopiar = copiar, aoReenviar = if (podeReenviar) reenviar else null, aoEditar = if (podeReenviar) editar else null, copiarAVista = ultimaFala && s.status != "working")
                 }
             }
@@ -547,12 +571,37 @@ private fun ContextoDetalhado(s: Sessao, cor: Color, sempreAberto: Boolean = fal
 }
 
 // Texto da conversa: separa blocos de codigo e marca negrito e `codigo` no meio do texto.
-private val INLINE = Regex("""\*\*([^*]+)\*\*|`([^`]+)`""")
+private val INLINE = Regex("""\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]\n]+)]\(([^)\s]+)\)|(https?://[^\s<>"'`*)\]]+)""")
+
+/** Abre um link ou arquivo citado na conversa; null onde nada e tocavel. */
+private val LocalAbrir = androidx.compose.runtime.staticCompositionLocalOf<((String) -> Unit)?> { null }
 
 @Composable
 private fun textoRico(t: String, c: Cores): AnnotatedString {
     val q = LocalBusca.current
-    return buildAnnotatedString {
+    val abrir = LocalAbrir.current
+    return remember(t, c, q, abrir) { buildAnnotatedString {
+    val estiloLink = SpanStyle(color = c.realce, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)
+    fun link(texto: String, destino: String, estilo: SpanStyle) {
+        if (abrir == null || !ehLink(destino)) withStyle(estilo) { append(texto) }
+        else withLink(androidx.compose.ui.text.LinkAnnotation.Clickable(destino, androidx.compose.ui.text.TextLinkStyles(estilo.merge(estiloLink))) { abrir(destino) }) { append(texto) }
+    }
+    fun pedacos(linha: String) {
+        var fim = 0
+        for (m in INLINE.findAll(linha)) {
+            append(linha.substring(fim, m.range.first))
+            fim = m.range.last + 1
+            val (negrito, codigo, rotulo, destino, solto) = m.destructured
+            when {
+                negrito.isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { pedacos(negrito) }
+                codigo.isNotEmpty() -> link(codigo, codigo, SpanStyle(fontFamily = Mono, fontSize = 14.sp, background = c.elevada, color = c.realce))
+                rotulo.isNotEmpty() -> link(rotulo, destino, SpanStyle())
+                // o ponto que fecha a frase nao faz parte do endereco
+                else -> solto.trimEnd('.', ',', ';', ':', '!', '?').let { link(it, it, SpanStyle()); append(solto.drop(it.length)) }
+            }
+        }
+        append(linha.substring(fim))
+    }
     t.lines().forEachIndexed { i, linhaCrua ->
         if (i > 0) append('\n')
         var linha = linhaCrua
@@ -563,14 +612,7 @@ private fun textoRico(t: String, c: Cores): AnnotatedString {
             linha = " ".repeat(recuo) + "•  " + linha.trimStart().drop(2)
         }
         if (titulo) pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
-        var fim = 0
-        for (m in INLINE.findAll(linha)) {
-            append(linha.substring(fim, m.range.first))
-            if (m.groupValues[1].isNotEmpty()) withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(m.groupValues[1]) }
-            else withStyle(SpanStyle(fontFamily = Mono, fontSize = 14.sp, background = c.elevada, color = c.realce)) { append(m.groupValues[2]) }
-            fim = m.range.last + 1
-        }
-        append(linha.substring(fim))
+        pedacos(linha)
         if (titulo) pop()
     }
     // o texto buscado (barra de busca da conversa) fica marcado em laranja
@@ -582,7 +624,7 @@ private fun textoRico(t: String, c: Cores): AnnotatedString {
             k = pronto.indexOf(q, k + q.length, ignoreCase = true)
         }
     }
-    }
+    } }
 }
 
 // Texto e blocos de codigo de uma mensagem: (linguagem, conteudo); linguagem null e texto corrido.
@@ -1663,7 +1705,7 @@ private fun Terminal(s: Sessao) {
     }
     DisposableEffect(s.id) { onDispose { Hub.mandar(JSONObject().put("t", "term").put("instance", s.id).put("on", false)) } }
 
-    val ctx = LocalContext.current
+    val pagina = lembrarPagina()
     var digitado by rememberSaveable(s.id) { mutableStateOf("") }
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         Espaco(8.dp)
@@ -1675,7 +1717,7 @@ private fun Terminal(s: Sessao) {
                 items(links) { u ->
                     Botao(
                         "Abrir " + (runCatching { android.net.Uri.parse(u).host }.getOrNull() ?: "link"),
-                        { runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u))) } },
+                        { pagina(u) },
                         icone = Icons.AutoMirrored.Rounded.OpenInNew, peso = Peso.Principal, altura = 42.dp,
                     )
                 }

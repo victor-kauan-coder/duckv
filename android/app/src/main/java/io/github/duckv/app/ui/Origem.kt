@@ -32,6 +32,8 @@ import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,15 +92,15 @@ fun iconeFerramenta(nome: String?): ImageVector {
 
 fun nomeFerramenta(nome: String?): String = nome.orEmpty().let { if (it.startsWith("mcp__")) it.split("__").drop(1).joinToString(": ") else it }
 
-/** Abre um link do claude.ai no navegador (ou no app Claude, se ele cuidar desses links). */
+/** Abre um link por cima do duckV (ou no app Claude, se ele cuidar desse link). */
 fun abrirLink(ctx: android.content.Context, url: String) {
-    runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+    runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).dentroDoApp()) }
 }
 
 /**
  * Login no GitHub do computador (pelo gh), para escolher repositorios das sessoes na nuvem.
- * Durante o login mostra o codigo de 8 letras e o botao que abre github.com/login/device aqui no
- * celular: autorizando por aqui mesmo, a tela atualiza sozinha. [compacto] tira as acoes de conta.
+ * Durante o login mostra o codigo de 8 letras, ja copiado, e abre a pagina do GitHub numa folha por cima do
+ * app: autorizando, ela fecha sozinha. [compacto] tira as acoes de conta.
  */
 @Composable
 fun CartaoGithub(g: io.github.duckv.app.GithubEstado, compacto: Boolean = false) {
@@ -107,6 +109,23 @@ fun CartaoGithub(g: io.github.duckv.app.GithubEstado, compacto: Boolean = false)
     val aviso = LocalAviso.current
     val mandar = { t: String -> io.github.duckv.app.Hub.mandar(org.json.JSONObject().put("t", t)) { er, _ -> if (er != null) aviso(er) } }
     val forma = FormaCartao
+    // tocou em Entrar aqui: quando o codigo chega, ele ja vai copiado e a pagina abre; ao autorizar, ela fecha
+    var pedi by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val area = androidx.compose.ui.platform.LocalClipboardManager.current
+    val pagina = lembrarPagina()
+    val abrirPagina = { cod: String, u: String? ->
+        area.setText(androidx.compose.ui.text.AnnotatedString(cod))
+        android.widget.Toast.makeText(ctx, "Código $cod copiado: é só colar", android.widget.Toast.LENGTH_LONG).show()
+        pagina(u ?: "https://github.com/login/device")
+    }
+    androidx.compose.runtime.LaunchedEffect(g.codigo, g.login) {
+        val cod = g.codigo
+        if (pedi && cod != null) abrirPagina(cod, g.url)
+        else if (pedi && g.login != null) {
+            pedi = false
+            fecharPagina(ctx)
+        }
+    }
     Column(
         Modifier.fillMaxWidth().clip(forma).background(c.cartao).padding(16.dp).animateContentSize(),
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
@@ -119,7 +138,6 @@ fun CartaoGithub(g: io.github.duckv.app.GithubEstado, compacto: Boolean = false)
             }
             codigo != null -> {
                 Text("No GitHub, digite este código para liberar o duckV:", style = Texto.apoio, color = c.apoio)
-                val area = androidx.compose.ui.platform.LocalClipboardManager.current
                 Row(
                     Modifier.clip(FormaBotao).background(c.invFundo)
                         .clickable(onClickLabel = "Copiar o código") { area.setText(androidx.compose.ui.text.AnnotatedString(codigo)); aviso("Código copiado") }
@@ -129,22 +147,21 @@ fun CartaoGithub(g: io.github.duckv.app.GithubEstado, compacto: Boolean = false)
                     Text(codigo, style = Texto.codigo.copy(fontSize = 26.sp, lineHeight = 30.sp, letterSpacing = 3.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = c.invTexto)
                     Icon(Icons.Rounded.ContentCopy, null, Modifier.padding(start = 12.dp).size(18.dp), tint = c.invApoio)
                 }
-                val url = g.url ?: "https://github.com/login/device"
-                Botao("Abrir github.com/login/device", { abrirLink(ctx, url) }, Modifier.fillMaxWidth(), Icons.AutoMirrored.Rounded.OpenInNew, Peso.Principal)
+                Botao("Copiar e abrir o GitHub", { pedi = true; abrirPagina(codigo, g.url) }, Modifier.fillMaxWidth(), Icons.AutoMirrored.Rounded.Login, Peso.Principal)
                 val minutos = ((g.ate - System.currentTimeMillis()) / 60_000).coerceAtLeast(1)
-                Text("Vale por $minutos min. Quando você autorizar, esta tela atualiza sozinha.", style = Texto.pequeno, color = c.apoio)
+                Text("Vale por $minutos min. Quando você autorizar, a página fecha sozinha.", style = Texto.pequeno, color = c.apoio)
                 Botao("Cancelar", { mandar("githubCancelar") }, peso = Peso.Quieto)
             }
             g.login != null -> {
                 LinhaGithub(Icons.Rounded.CheckCircle, "Conectado como ${g.login}", if (compacto) null else "Pelo GitHub CLI do computador. O token fica lá, nunca no celular.", c.ok)
                 if (!compacto) Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-                    Botao("Trocar de conta", { mandar("githubEntrar") }, peso = Peso.Quieto)
+                    Botao("Trocar de conta", { pedi = true; mandar("githubEntrar") }, peso = Peso.Quieto)
                     BotaoConfirma("Sair do GitHub", Icons.AutoMirrored.Rounded.Logout, { mandar("githubSair") }, peso = Peso.Perigo)
                 }
             }
             else -> {
                 LinhaGithub(Icons.Rounded.Language, "Entre no GitHub", "Para escolher os seus repositórios ao criar sessões na nuvem.")
-                Botao("Entrar no GitHub", { mandar("githubEntrar") }, Modifier.fillMaxWidth(), Icons.AutoMirrored.Rounded.Login, Peso.Principal)
+                Botao("Entrar no GitHub", { pedi = true; mandar("githubEntrar") }, Modifier.fillMaxWidth(), Icons.AutoMirrored.Rounded.Login, Peso.Principal)
                 g.erro?.let { Text(it, style = Texto.apoio, color = c.perigo) }
             }
         }

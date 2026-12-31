@@ -1447,3 +1447,4 @@ body.corpo-aviso { background: transparent; overflow: hidden; padding: 0; user-s
 .mud-comentario .so-icone { color: var(--no-pessego); }
 .mud-rodape { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--contorno-v); background: var(--surface); }
 .mud-pronto { flex: 1; min-width: 0; font-size: 13px; color: var(--tinta-v); }
+.entrar-espera { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 16px; background: var(--pessego); color: var(--no-pessego); font-weight: 600; }

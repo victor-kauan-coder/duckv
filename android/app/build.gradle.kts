@@ -19,8 +19,8 @@ android {
         applicationId = "io.github.duckv.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 41
-        versionName = "2.29.0"
+        versionCode = 42
+        versionName = "2.30.0"
     }
 
     signingConfigs {
@@ -49,6 +49,9 @@ android {
     // o Kotlin segue o mesmo Java 17 de compileOptions (o antigo kotlinOptions saiu no Kotlin 2.4)
     buildFeatures { compose = true }
 }
+
+// Os dados do app nunca mudam por dentro (data class com val): o Compose pula o que veio igual no estado novo.
+composeCompiler { stabilityConfigurationFiles.add(layout.projectDirectory.file("estabilidade.conf")) }
 
 dependencies {
     val bom = platform("androidx.compose:compose-bom:2026.09.00")

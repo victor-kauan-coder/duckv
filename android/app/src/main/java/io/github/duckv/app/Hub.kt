@@ -230,11 +230,18 @@ object Hub {
     private val imagens = android.util.LruCache<String, android.graphics.Bitmap>(24)
 
     /** GET num caminho do duckV com a chave deste celular (a tela de previa busca cada pedaco por aqui). [prazo] em segundos; 0 espera quanto for. Fora da thread principal. */
-    fun buscar(caminho: String, prazo: Long = 0): Response? {
+    fun buscar(caminho: String, prazo: Long = 0, trecho: String? = null): Response? {
         val p = pcAtivo ?: return null
         // O cabecalho X-DuckV-Previa abre as rotas de previa, que um link no navegador nao alcanca.
-        return runCatching { cliente.newCall(pedido(p, caminho).header("X-DuckV-Previa", "1").build()).apply { timeout().timeout(prazo, TimeUnit.SECONDS) }.execute() }.getOrNull()
+        return runCatching { cliente.newCall(pedido(p, caminho).header("X-DuckV-Previa", "1").apply { trecho?.let { header("Range", it) } }.build()).apply { timeout().timeout(prazo, TimeUnit.SECONDS) }.execute() }.getOrNull()
     }
+
+    // sem ping: um video em pausa segura a leitura, e isso nao e a conexao caindo
+    private val clienteTunel by lazy { cliente.newBuilder().pingInterval(0, TimeUnit.SECONDS).build() }
+
+    /** Uma conexao ate localhost:[porta] do computador, para a previa. */
+    fun tunel(sessao: String, porta: Int, ouvinte: WebSocketListener): WebSocket? =
+        pcAtivo?.let { clienteTunel.newWebSocket(pedido(it, "/api/tunel/${Uri.encode(sessao)}/$porta").header("X-DuckV-Previa", "1").build(), ouvinte) }
 
     /** Baixa uma imagem da conversa (so celulares pareados conseguem). Chame fora da thread principal. */
     fun imagem(id: String): android.graphics.Bitmap? = baixarImagem("/api/img/$id")
@@ -407,7 +414,13 @@ object Hub {
 
         override fun onMessage(webSocket: WebSocket, text: String) {
             val m = runCatching { JSONObject(text) }.getOrNull() ?: return
-            principal.post { if (webSocket == ws) receber(m) }
+            // montar o estado e a conversa aqui, fora da linha que desenha a tela
+            val pronto: Any? = when (m.optString("t")) {
+                "state" -> lerEstado(m)
+                "history", "msgs" -> lerMsgs(m.optJSONArray("items"))
+                else -> null
+            }
+            principal.post { if (webSocket == ws) receber(m, pronto) }
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
@@ -441,10 +454,15 @@ object Hub {
             espera = (espera * 1.7).toLong().coerceAtMost(if (visivel) 10_000 else 120_000)
         }
 
-        private fun receber(m: JSONObject) {
+        @Suppress("UNCHECKED_CAST")
+        private fun receber(m: JSONObject, pronto: Any?) {
             when (m.optString("t")) {
                 "state" -> {
-                    val e = lerEstado(m)
+                    // a diferenca entre os relogios varia uns ms por envio: igual a de antes, o estado repetido nao redesenha nada
+                    val e = (pronto as Estado).let { n ->
+                        val antes = situacoes.value[id]?.estado?.desvio
+                        if (antes != null && kotlin.math.abs(n.desvio - antes) < 2000) n.copy(desvio = antes) else n
+                    }
                     situar(id) { it.copy(estado = e) }
                     // a lista da nuvem fica guardada para quando o computador estiver fora de alcance
                     if (id == ativo.value) NuvemGuardada.guardar(appCtx, id, e)
@@ -456,8 +474,8 @@ object Hub {
                 "ack", "err" -> pendentes.remove(m.optInt("ref"))?.invoke(if (m.optString("t") == "err") m.optString("msg") else null, m)
                 // conversa e tela de terminal so interessam as do computador que esta na tela
                 else -> if (id == ativo.value && m.optString("instance") == aberta) when (m.optString("t")) {
-                    "history" -> conversa.value = lerMsgs(m.optJSONArray("items"))
-                    "msgs" -> conversa.value += lerMsgs(m.optJSONArray("items"))
+                    "history" -> conversa.value = pronto as List<Msg>
+                    "msgs" -> conversa.value += pronto as List<Msg>
                     "screen" -> tela.value = lerTela(m)
                 }
             }

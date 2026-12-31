@@ -636,8 +636,15 @@ function dirty() {
     guardarOcultas();
     const snap = snapshot();
     avisarAppDaTela(snap.tela.uso);
-    for (const c of phones) send(c, estadoPara(c, snap));
-  }, 80);
+    for (const c of phones) {
+      // nada mudou alem da hora: nao manda, e o celular nao redesenha a toa
+      const est = estadoPara(c, snap);
+      const marca = JSON.stringify({ ...est, now: 0 });
+      if (marca === c.marca) continue;
+      c.marca = marca;
+      send(c, est);
+    }
+  }, 120);
 }
 
 // So o proprio aparelho aberto dispensa o aviso dele: com dois celulares, um na mao nao cala o outro, e a
@@ -933,26 +940,8 @@ function servirArquivo(req, res, id, a = arquivos.find((x) => x.id === id)) {
     return json(res, 410, { erro: 'O arquivo não está mais no computador.' });
   }
   const nomeHdr = `attachment; filename="${a.nome.replace(/[^\x20-\x7e]|"/g, '_')}"; filename*=UTF-8''${encodeURIComponent(a.nome)}`;
-  const base = { ...SEC_HEADERS, 'Content-Type': a.tipo, 'Content-Disposition': nomeHdr, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-store' };
-  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
-  let ini = 0;
-  let fim = st.size - 1;
-  if (m && (m[1] || m[2])) {
-    if (m[1]) {
-      ini = Number(m[1]);
-      if (m[2]) fim = Math.min(Number(m[2]), st.size - 1);
-    } else ini = Math.max(0, st.size - Number(m[2]));
-    if (ini > fim || ini >= st.size) {
-      res.writeHead(416, { ...base, 'Content-Range': `bytes */${st.size}` });
-      return res.end();
-    }
-    res.writeHead(206, { ...base, 'Content-Range': `bytes ${ini}-${fim}/${st.size}`, 'Content-Length': fim - ini + 1 });
-  } else res.writeHead(200, { ...base, 'Content-Length': st.size });
-  if (req.method === 'HEAD') return res.end();
-  const fluxo = fs.createReadStream(a.caminho, { start: ini, end: fim });
-  fluxo.on('error', () => res.destroy());
-  req.on('close', () => fluxo.destroy());
-  fluxo.pipe(res);
+  const base = { ...SEC_HEADERS, 'Content-Type': a.tipo, 'Content-Disposition': nomeHdr, 'Cache-Control': 'private, no-store' };
+  previas.enviarArquivo(req, res, a.caminho, st.size, base);
 }
 
 async function pushNotify(payload, sempre = false) {
@@ -1400,7 +1389,7 @@ async function onPhoneMessage(c, m) {
       logins.set(acc.id, l);
       setTimeout(() => logins.get(acc.id) === l && (l.fechar(), logins.delete(acc.id)), 15 * 60_000).unref();
       l.url.then(
-        (url) => send(c, { t: 'ack', ref: m.ref, url }),
+        async (url) => send(c, { t: 'ack', ref: m.ref, url, direto: await l.direto() }),
         (e) => {
           l.fechar();
           if (logins.get(acc.id) === l) logins.delete(acc.id);
@@ -1416,17 +1405,26 @@ async function onPhoneMessage(c, m) {
       if (!l) send(c, { t: 'err', ref: m.ref, msg: 'Comece de novo: toque em Entrar na conta.' });
       else if (!/^[A-Za-z0-9_#.\-]{8,400}$/.test(cod)) send(c, { t: 'err', ref: m.ref, msg: 'Esse não parece o código da página de entrada. Copie o código inteiro.' });
       else {
-        const ok = await l.codigo(cod);
-        l.fechar();
-        logins.delete(acc.id);
-        if (!ok) {
-          send(c, { t: 'err', ref: m.ref, msg: 'O Claude Code não aceitou o código. Toque em Entrar na conta e tente de novo.' });
-          break;
-        }
-        await consultarUso(acc).catch(() => false);
-        dirty();
-        send(c, { t: 'ack', ref: m.ref, email: acc.email });
+        await fimDoLogin(c, m, acc, l, await l.codigo(cod), 'O Claude Code não aceitou o código. Toque em Entrar na conta e tente de novo.');
       }
+      break;
+    }
+    // Entrada sem codigo: a pagina volta para localhost, que no celular e o proprio app; ele manda aqui o que chegou.
+    case 'loginVolta': {
+      const acc = accounts.get(m.account);
+      const l = acc && logins.get(acc.id);
+      const bom = (v) => typeof v === 'string' && /^[\w.~#-]{8,1000}$/.test(v);
+      if (!l) send(c, { t: 'err', ref: m.ref, msg: 'Comece de novo: toque em Entrar na conta.' });
+      else if (!bom(m.code) || !bom(m.state)) send(c, { t: 'err', ref: m.ref, msg: 'A página de entrada não confirmou. Tente de novo.' });
+      else await fimDoLogin(c, m, acc, l, await l.volta(m.code, m.state), 'O Claude Code não aceitou a entrada. Tente de novo.');
+      break;
+    }
+    // No proprio computador a pagina volta direto para o Claude Code: aqui so se espera ele terminar.
+    case 'loginEsperar': {
+      const acc = accounts.get(m.account);
+      const l = acc && logins.get(acc.id);
+      if (!l) send(c, { t: 'err', ref: m.ref, msg: 'Comece de novo: toque em Entrar na conta.' });
+      else await fimDoLogin(c, m, acc, l, (await l.terminou) === 0, 'A entrada não terminou. Tente de novo.');
       break;
     }
     case 'historico': {
@@ -2166,6 +2164,15 @@ function telaDe(inst, snap) {
   if (mudou) dirty();
 }
 
+async function fimDoLogin(c, m, acc, l, ok, msg) {
+  l.fechar();
+  if (logins.get(acc.id) === l) logins.delete(acc.id);
+  if (!ok) return send(c, { t: 'err', ref: m.ref, msg });
+  await consultarUso(acc).catch(() => false);
+  dirty();
+  send(c, { t: 'ack', ref: m.ref, email: acc.email });
+}
+
 // Entrar numa conta de outro agente: o proprio programa de login roda no terminal virtual e o
 // celular ve a tela, com os links para tocar, os menus como botoes e um campo para colar codigos.
 function iniciarLogin(acc, m) {
@@ -2458,7 +2465,7 @@ function pollInst(inst) {
   const items = [];
   let changed = false;
   for (const e of entries) {
-    if (e.type === 'user' && JSON.stringify(e.message?.content ?? '').includes('<channel source=')) {
+    if (!inst.canalOk && e.type === 'user' && JSON.stringify(e.message?.content ?? '').includes('<channel source=')) {
       inst.canalOk = true; // o Claude Code recebeu uma mensagem do celular
       clearTimeout(inst.canalTimer);
     }
@@ -2512,7 +2519,10 @@ function pollInst(inst) {
 }
 
 setInterval(() => {
+  const t0 = now();
   for (const inst of instances.values()) {
+    // abrir uma conversa grande leva uns 300 ms: varias de uma vez (ao ligar) se dividem entre as voltas
+    if (now() - t0 > 200) break;
     if (inst.status !== 'ended' || now() - inst.endedAt < 5000) pollInst(inst);
     conferirRespondidos(inst);
   }
@@ -3408,6 +3418,7 @@ function esquecerAparelho(id) {
   pushSubs = pushSubs.filter((s) => (s.aparelho || 'antigo') !== id);
   writeJson(PUSH_FILE, pushSubs);
   vendo.delete(id);
+  for (const t of wssTunel.clients) if (t.aparelho === id) t.terminate();
   for (const p of phones) {
     if (p.aparelho !== id) continue;
     phones.delete(p); // daqui em diante nada que chegue por esta ligacao vale, mesmo antes de ela fechar
@@ -3609,9 +3620,9 @@ const server = http.createServer(async (req, res) => {
         if (req.headers['x-duckv-previa'] !== '1' || req.headers['sec-fetch-mode'] === 'navigate') return json(res, 403, { erro: 'Abra a prévia pelo app do duckV.' });
         const previa = p.startsWith('/api/previa/');
         const partes = p.slice(previa ? 12 : 11).split('/');
-        const inst = instances.get(decodeURIComponent(partes.shift() || ''));
-        if (!inst || (naMaquina({ desktop: aparelho.desktop, local: local(req) }) && oculta(inst))) return json(res, 404, { erro: 'Sessão não encontrada.' });
-        if (!previa) return previas.servirDaPasta(res, inst, partes.join('/'), SEC_HEADERS);
+        const inst = sessaoDaPrevia(partes.shift(), req, aparelho);
+        if (!inst) return json(res, 404, { erro: 'Sessão não encontrada.' });
+        if (!previa) return previas.servirDaPasta(req, res, inst, partes.join('/'), SEC_HEADERS);
         const porta = Number(partes.shift());
         return previas.repassar(req, res, inst, porta, '/' + partes.join('/') + url.search, SEC_HEADERS);
       }
@@ -3714,7 +3725,21 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-const wssPhone = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+// O estado se repete quase igual a cada envio: comprimido com a memoria do anterior, vira uma fracao no 4G.
+const wssPhone = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024, perMessageDeflate: { threshold: 1024 } });
+const wssTunel = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
+const TUNEIS = 128;
+
+// A sessao de uma previa, se este aparelho pode ve-la.
+function sessaoDaPrevia(id, req, aparelho) {
+  let inst = null;
+  try {
+    inst = instances.get(decodeURIComponent(id || ''));
+  } catch {
+    /* endereco malfeito */
+  }
+  return inst && !(naMaquina({ desktop: aparelho.desktop, local: local(req) }) && oculta(inst)) ? inst : null;
+}
 const wssAgent = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
 
 server.on('upgrade', (req, socket, head) => {
@@ -3723,6 +3748,20 @@ server.on('upgrade', (req, socket, head) => {
     p = new URL(req.url, 'http://x').pathname;
   } catch {
     /* cai no destroy abaixo */
+  }
+  // Tunel da previa: so para o app, de um aparelho pareado, e so ate uma porta que apareceu naquela sessao.
+  if (p.startsWith('/api/tunel/') && req.headers['x-duckv-previa'] === '1' && hostOk(req) && originOk(req)) {
+    const quem = aparelhoDe(req);
+    const [id, porta] = p.slice(11).split('/');
+    const inst = quem && sessaoDaPrevia(id, req, quem);
+    if (inst && previas.temPorta(inst, Number(porta)) && wssTunel.clients.size < TUNEIS) {
+      return wssTunel.handleUpgrade(req, socket, head, (ws) => {
+        ws.aparelho = quem.id;
+        previas.tunel(ws, Number(porta));
+      });
+    }
+    socket.write(`HTTP/1.1 ${quem ? '404 Not Found' : '401 Unauthorized'}\r\nConnection: close\r\n\r\n`);
+    return socket.destroy();
   }
   const aparelho = p === '/ws' && hostOk(req) ? aparelhoDe(req) : null;
   if (aparelho && originOk(req)) {
